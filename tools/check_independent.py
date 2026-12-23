@@ -61,6 +61,16 @@ CONFIG = "finlet_config.hpp"  # the program's, found on its include path (types.
 FOREIGN = ("snakehead/",)
 
 
+def quoted_dirs(path: Path) -> list[Path]:
+    """Where a quoted include of `path` may be: beside it, the core's include/ and tests/
+    (the test runner), and the include/ of the backend it belongs to."""
+    dirs = [path.parent, ROOT / "include", ROOT / "tests"]
+    parts = path.relative_to(ROOT).parts
+    if parts[0] == "backends" and len(parts) > 2:
+        dirs.append(ROOT / "backends" / parts[1] / "include")
+    return dirs
+
+
 def check_cpp(path: Path, text: str) -> list[str]:
     bad = []
     for n, line in enumerate(text.splitlines(), 1):
@@ -72,7 +82,7 @@ def check_cpp(path: Path, text: str) -> list[str]:
         if ".." in Path(name).parts or name.startswith(FOREIGN):
             bad.append(where)
         elif kind == '"':
-            if not ((ROOT / "include" / name).exists() or (path.parent / name).exists()):
+            if not any((d / name).exists() for d in quoted_dirs(path)):
                 bad.append(f"{where} (not a file of finlet/)")
         elif (
             path.relative_to(ROOT).parts[0] in CORE_DIRS and name not in STANDARD and name != CONFIG

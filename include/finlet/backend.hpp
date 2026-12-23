@@ -10,7 +10,7 @@
  *   only answer later (the clipboard's text in a browser).
  *
  * Neither interface names a graphics API or a windowing library: those live in
- * the backends (an SDL3 + SDL_GPU pair, a game engine's adapter).
+ * the backends (backends/, a game engine's adapter).
  */
 #ifndef FINLET_BACKEND_HPP
 #define FINLET_BACKEND_HPP

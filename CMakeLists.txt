@@ -73,3 +73,48 @@ if(FINLET_TESTS)
     target_link_libraries(finlet_tests_foreign PRIVATE finlet_foreign finlet_flags)
     add_test(NAME finlet_tests_foreign COMMAND finlet_tests_foreign)
 endif()
+
+# The SDL3 backend (backends/sdl3): optional; nothing else in Finlet uses SDL.
+# SDL3 is the program's (an existing SDL3::SDL3 or SDL3::SDL3-static target, or
+# find_package with FINLET_SDL3_SYSTEM=ON), or fetched at a pinned release and linked
+# statically (FETCHCONTENT_SOURCE_DIR_SDL3 points it at a local checkout).
+option(FINLET_SDL3 "Build the SDL3 backend" OFF)
+option(FINLET_SDL3_SYSTEM "Use an installed SDL3 (find_package) for the SDL3 backend" OFF)
+if(FINLET_SDL3)
+    if(TARGET SDL3::SDL3)
+        set(FINLET_SDL3_TARGET SDL3::SDL3)
+    elseif(TARGET SDL3::SDL3-static)
+        set(FINLET_SDL3_TARGET SDL3::SDL3-static)
+    elseif(FINLET_SDL3_SYSTEM)
+        find_package(SDL3 REQUIRED CONFIG)
+        set(FINLET_SDL3_TARGET SDL3::SDL3)
+    else()
+        include(FetchContent)
+        set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "" FORCE)
+        set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+        set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(SDL3
+            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+            GIT_TAG release-3.4.20
+            GIT_SHALLOW TRUE)
+        FetchContent_MakeAvailable(SDL3)
+        set(FINLET_SDL3_TARGET SDL3::SDL3-static)
+    endif()
+
+    add_library(finlet_sdl3 STATIC
+        backends/sdl3/src/sdl3_platform.cpp
+        backends/sdl3/src/sdl3_renderer.cpp
+    )
+    add_library(finlet::sdl3 ALIAS finlet_sdl3)
+    target_include_directories(finlet_sdl3 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/backends/sdl3/include)
+    target_link_libraries(finlet_sdl3 PUBLIC finlet ${FINLET_SDL3_TARGET} PRIVATE finlet_flags)
+
+    if(FINLET_TESTS)
+        add_executable(finlet_sdl3_tests tests/main.cpp backends/sdl3/tests/test_sdl3.cpp)
+        target_include_directories(finlet_sdl3_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_link_libraries(finlet_sdl3_tests PRIVATE finlet_sdl3 finlet_flags)
+        add_test(NAME finlet_sdl3_tests COMMAND finlet_sdl3_tests)
+    endif()
+endif()

@@ -51,7 +51,7 @@ enum class PointerKind : std::uint8_t { mouse, touch, pen };
 
 enum class EventType : std::uint8_t {
     pointer_enter,   // the mouse entered the window; pos
-    pointer_leave,   // the mouse left the window
+    pointer_leave,   // the mouse left the window, or a pen its range (the pointer id ends then); pointer, kind
     pointer_move,    // pos; pointer, kind, pressure
     pointer_down,    // pos, button; pointer, kind, pressure
     pointer_up,      // pos, button; pointer, kind
@@ -88,7 +88,7 @@ struct Event {
     bool repeat = false;            // key_down: held down and repeating
     Key key = Key::unknown;
     char32_t codepoint = 0;         // key events: the character the layout gives the key without modifiers, 0 if none
-    std::uint16_t mods = mod_none;  // Modifiers
+    std::uint16_t mods = mod_none;  // Modifiers held: key and pointer events, wheel
     std::string text;               // text, composition, clipboard_text: UTF-8
     std::int32_t cursor = 0;        // composition: cursor position in code points
     std::int32_t selection_length = 0;  // composition: selected (being converted) code points from the cursor
