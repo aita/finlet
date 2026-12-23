@@ -66,6 +66,8 @@ def quoted_dirs(path: Path) -> list[Path]:
     (the test runner), stb, and the include/ of the backend it belongs to."""
     dirs = [path.parent, ROOT / "include", ROOT / "tests", ROOT / "third_party" / "stb"]
     parts = path.relative_to(ROOT).parts
+    if parts[0] != "tests":
+        dirs.append(ROOT / "window" / "include")
     if parts[0] == "backends" and len(parts) > 2:
         dirs.append(ROOT / "backends" / parts[1] / "include")
     return dirs

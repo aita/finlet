@@ -1,0 +1,253 @@
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <imm.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "check.hpp"
+#include "desktop.hpp"
+#include "finlet/router.hpp"
+#include "finlet/window.hpp"
+
+using namespace finlet;
+
+namespace {
+
+struct Fixture {
+    std::unique_ptr<WindowSystem> system;
+    HWND hwnd = nullptr;
+
+    Fixture() {
+        own_desktop();
+        system = make_window_system();
+        CHECK(system != nullptr);
+        if (!system) return;
+        CHECK(system->open({.title = "test", .rect = {50, 60, 300, 200}}));
+        hwnd = static_cast<HWND>(system->native(0).window);
+        events();
+    }
+    std::vector<Event> events() {
+        std::vector<Event> out;
+        for (Event e; system->poll(e);) out.push_back(e);
+        return out;
+    }
+    /* The events of one type that a message makes. */
+    std::vector<Event> send(UINT msg, WPARAM wp, LPARAM lp, EventType type) {
+        SendMessageW(hwnd, msg, wp, lp);
+        std::vector<Event> out = events();
+        std::erase_if(out, [type](const Event &e) { return e.type != type; });
+        return out;
+    }
+    float scale() const { return system->window_scale(0); }
+    LPARAM at(float x, float y) const {
+        return MAKELPARAM(std::lround(x * scale()), std::lround(y * scale()));
+    }
+};
+
+LPARAM key_bits(unsigned scan, bool extended = false, bool repeat = false, bool up = false) {
+    return static_cast<LPARAM>(1u | scan << 16 | (extended ? 1u << 24 : 0) | (repeat || up ? 1u << 30 : 0) |
+                               (up ? 1u << 31 : 0));
+}
+
+}  // namespace
+
+TEST(a_window_has_the_size_asked_for) {
+    Fixture f;
+    basic::Vec2 size = f.system->window_size(0);
+    CHECK_NEAR(size.x, 300, 1);
+    CHECK_NEAR(size.y, 200, 1);
+    CHECK(f.system->window_shown(0));
+    CHECK(f.system->native(0).kind == NativeWindow::Kind::win32);
+    CHECK(f.system->native(7).window == nullptr);
+    CHECK(!f.system->open({}));                       // there is one
+    CHECK(make_window_system() == nullptr);           // and one system
+    basic::Rect area = f.system->work_area(0);
+    CHECK(area.w > 300 && area.h > 200 && area.x < 0);
+}
+
+TEST(resizing_a_window_tells) {
+    Fixture f;
+    f.system->set_window_rect(0, {10, 20, 400, 250});
+    auto all = f.events();
+    auto e = std::find_if(all.begin(), all.end(), [](const Event &x) { return x.type == EventType::window_resize; });
+    CHECK(e != all.end());
+    if (e != all.end()) {
+        CHECK_NEAR(e->size.x, 400, 1);
+        CHECK_NEAR(e->size.y, 250, 1);
+    }
+    CHECK_EQ(f.send(WM_CLOSE, 0, 0, EventType::window_close).size(), 1);
+    CHECK(f.system->window_shown(0));                 // the program closes it
+}
+
+TEST(the_mouse_gives_events) {
+    Fixture f;
+    SendMessageW(f.hwnd, WM_MOUSEMOVE, 0, f.at(20, 30));
+    auto all = f.events();
+    CHECK(all.size() >= 2);
+    CHECK(all[0].type == EventType::pointer_enter && all[1].type == EventType::pointer_move);
+    CHECK_NEAR(all[1].pos.x, 20, 1);
+    CHECK_NEAR(all[1].pos.y, 30, 1);
+    auto down = f.send(WM_LBUTTONDOWN, MK_LBUTTON, f.at(20, 30), EventType::pointer_down);
+    CHECK(down.size() == 1 && down[0].button == PointerButton::left && down[0].pressure == 1.0f);
+    CHECK(GetCapture() == f.hwnd);
+    auto away = f.send(WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM(-40, -10), EventType::pointer_move);
+    CHECK(!away.empty() && away[0].pos.x < 0);
+    CHECK_EQ(f.send(WM_LBUTTONUP, 0, f.at(20, 30), EventType::pointer_up).size(), 1);
+    CHECK(GetCapture() == nullptr);
+    CHECK_EQ(f.send(WM_LBUTTONUP, 0, f.at(20, 30), EventType::pointer_up).size(), 0);   // its press was not ours
+    // Another window takes the mouse during a press.
+    f.send(WM_RBUTTONDOWN, MK_RBUTTON, f.at(5, 5), EventType::pointer_down);
+    ReleaseCapture();
+    auto rest = f.events();
+    CHECK(std::any_of(rest.begin(), rest.end(), [](const Event &e) { return e.type == EventType::pointer_cancel; }));
+    // (The system may have told already: the real mouse is elsewhere.)
+    auto left = f.send(WM_MOUSELEAVE, 0, 0, EventType::pointer_leave);
+    CHECK(left.size() <= 1);
+    CHECK_EQ(f.send(WM_MOUSELEAVE, 0, 0, EventType::pointer_leave).size(), 0);
+    auto x2 = f.send(WM_XBUTTONDOWN, MAKEWPARAM(MK_XBUTTON2, XBUTTON2), f.at(5, 5), EventType::pointer_down);
+    CHECK(x2.size() == 1 && x2[0].button == PointerButton::x2);
+}
+
+TEST(the_wheel_scrolls_up_and_right_for_positive_turns) {
+    Fixture f;
+    auto up = f.send(WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0, EventType::wheel);
+    CHECK(up.size() == 1 && up[0].delta.y > 0 && up[0].delta.x == 0 && !up[0].precise);
+    auto side = f.send(WM_MOUSEHWHEEL, MAKEWPARAM(0, 30), 0, EventType::wheel);
+    CHECK(side.size() == 1 && side[0].delta.x > 0 && side[0].precise);
+}
+
+TEST(keys_are_places_on_the_keyboard) {
+    Fixture f;
+    auto a = f.send(WM_KEYDOWN, 'A', key_bits(0x1E), EventType::key_down);
+    CHECK(a.size() == 1 && a[0].key == Key::a && !a[0].repeat && a[0].codepoint == U'a');
+    a = f.send(WM_KEYDOWN, 'A', key_bits(0x1E, false, true), EventType::key_down);
+    CHECK(a.size() == 1 && a[0].repeat);
+    a = f.send(WM_KEYUP, 'A', key_bits(0x1E, false, false, true), EventType::key_up);
+    CHECK(a.size() == 1 && a[0].key == Key::a && !a[0].repeat);
+    struct {
+        WPARAM vk;
+        unsigned scan;
+        bool extended;
+        Key key;
+    } keys[] = {{VK_LEFT, 0x4B, true, Key::left},       {VK_NUMPAD4, 0x4B, false, Key::kp_4},
+                {VK_RETURN, 0x1C, false, Key::enter},   {VK_RETURN, 0x1C, true, Key::kp_enter},
+                {VK_CONTROL, 0x1D, true, Key::right_ctrl}, {VK_DELETE, 0x53, true, Key::delete_},
+                {VK_F12, 0x58, false, Key::f12},        {VK_F13, 0x64, false, Key::f13},
+                {VK_TAB, 0x0F, false, Key::tab},        {VK_NUMLOCK, 0x45, true, Key::num_lock},
+                {VK_PAUSE, 0x45, false, Key::pause}};
+    for (auto &k : keys) {
+        auto e = f.send(WM_KEYDOWN, k.vk, key_bits(k.scan, k.extended), EventType::key_down);
+        CHECK(e.size() == 1 && e[0].key == k.key);
+    }
+    // Alt with a letter comes as a system key; a key an input method used does not come.
+    CHECK_EQ(f.send(WM_SYSKEYDOWN, 'F', key_bits(0x21), EventType::key_down).size(), 1);
+    CHECK_EQ(f.send(WM_KEYDOWN, VK_PROCESSKEY, key_bits(0x1E), EventType::key_down).size(), 0);
+}
+
+TEST(text_comes_while_a_field_asks_for_it) {
+    Fixture f;
+    CHECK_EQ(f.send(WM_CHAR, 'a', 0, EventType::text).size(), 0);
+    f.system->start_text_input(0, TextInputKind::text, {10, 10, 1, 20});
+    auto t = f.send(WM_CHAR, 'a', 0, EventType::text);
+    CHECK(t.size() == 1 && t[0].text == "a");
+    CHECK_EQ(f.send(WM_CHAR, '\r', 0, EventType::text).size(), 0);
+    CHECK_EQ(f.send(WM_CHAR, 0xD83D, 0, EventType::text).size(), 0);     // an emoji in two halves
+    t = f.send(WM_CHAR, 0xDE00, 0, EventType::text);
+    CHECK(t.size() == 1 && t[0].text == "\xF0\x9F\x98\x80");
+    HIMC on = ImmGetContext(f.hwnd);
+    f.system->stop_text_input(0);
+    CHECK(ImmGetContext(f.hwnd) == nullptr);          // keys do not go to an input method now
+    f.system->start_text_input(0, TextInputKind::password, {});
+    CHECK(ImmGetContext(f.hwnd) == nullptr);
+    if (on) ImmReleaseContext(f.hwnd, on);
+}
+
+TEST(an_input_method_composes) {
+    Fixture f;
+    f.system->start_text_input(0, TextInputKind::text, {40, 30, 1, 20});
+    HIMC c = ImmGetContext(f.hwnd);
+    if (!c) {
+        std::printf("  no input method here: not tested\n");
+        return;
+    }
+    SendMessageW(f.hwnd, WM_IME_STARTCOMPOSITION, 0, 0);
+    CANDIDATEFORM form{};
+    if (ImmGetCandidateWindow(c, 0, &form)) {
+        CHECK_EQ(form.dwStyle, CFS_EXCLUDE);
+        CHECK_NEAR(form.rcArea.left, 40 * f.scale(), 1);
+        CHECK_NEAR(form.rcArea.bottom, 50 * f.scale(), 1);
+    }
+    wchar_t kana[] = L"\u304B\u306A";
+    if (ImmSetCompositionStringW(c, SCS_SETSTR, kana, sizeof kana - sizeof(wchar_t), nullptr, 0)) {
+        auto all = f.events();
+        auto e = std::find_if(all.begin(), all.end(), [](const Event &x) { return x.type == EventType::composition; });
+        CHECK(e != all.end() && e->text == "\u304B\u306A");
+        ImmNotifyIME(c, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
+        all = f.events();
+        e = std::find_if(all.begin(), all.end(), [](const Event &x) { return x.type == EventType::text; });
+        CHECK(e != all.end() && e->text == "\u304B\u306A");
+    } else {
+        std::printf("  the input method takes no text from a program: only its window was tested\n");
+    }
+    ImmReleaseContext(f.hwnd, c);
+    auto end = f.send(WM_IME_ENDCOMPOSITION, 0, 0, EventType::composition);
+    CHECK(end.empty() || end.back().text.empty());
+}
+
+TEST(popups_and_windows_of_a_window) {
+    Fixture f;
+    CHECK_EQ(f.system->create_window({.rect = {0, 0, 50, 50}, .parent = 99, .popup = true}), 0);
+    WindowId tool = f.system->create_window({.title = "tool", .rect = {30, 40, 120, 80}, .parent = 0});
+    WindowId menu = f.system->create_window({.rect = {5, 6, 70, 90}, .parent = tool, .popup = true});
+    CHECK(tool != 0 && menu != 0 && tool != menu);
+    basic::Vec2 size = f.system->window_size(menu);
+    CHECK_NEAR(size.x, 70, 1);
+    CHECK_NEAR(size.y, 90, 1);
+    auto hwnd = [&](WindowId id) { return static_cast<HWND>(f.system->native(id).window); };
+    POINT a{0, 0}, b{0, 0};
+    ClientToScreen(hwnd(tool), &a);
+    ClientToScreen(hwnd(menu), &b);
+    CHECK_NEAR(b.x - a.x, 5 * f.scale(), 1);
+    CHECK_NEAR(b.y - a.y, 6 * f.scale(), 1);
+    CHECK(GetWindow(hwnd(menu), GW_OWNER) == hwnd(tool));
+    CHECK_EQ(SendMessageW(hwnd(menu), WM_MOUSEACTIVATE, 0, 0), MA_NOACTIVATE);
+    f.system->destroy_window(tool);                   // its menu goes with it
+    CHECK(f.system->native(tool).window == nullptr && f.system->native(menu).window == nullptr);
+    for (const Event &e : f.events()) CHECK_EQ(e.window, 0);
+    f.system->destroy_window(0);                      // the main one stays
+    CHECK(f.system->native(0).window != nullptr);
+}
+
+TEST(the_loop_sleeps_and_wakes) {
+    Fixture f;
+    double start = f.system->now();
+    f.system->wait(0.05);
+    CHECK(f.system->now() - start < 5.0);
+    f.system->wake();
+    f.system->wait(-1.0);                             // returns, or the test hangs
+    CHECK(!f.system->open_url("C:\\Windows\\System32\\calc.exe"));
+    CHECK(!f.system->open_url("file:///C:/x"));
+}
+
+TEST(a_frame_is_drawn_while_a_window_is_dragged) {
+    Fixture f;
+    int frames = 0;
+    f.system->set_frame([](void *n) { ++*static_cast<int *>(n); }, &frames);
+    SendMessageW(f.hwnd, WM_ENTERSIZEMOVE, 0, 0);
+    SendMessageW(f.hwnd, WM_TIMER, 1, 0);
+    CHECK_EQ(frames, 1);
+    SendMessageW(f.hwnd, WM_EXITSIZEMOVE, 0, 0);
+    SendMessageW(f.hwnd, WM_TIMER, 1, 0);
+    CHECK_EQ(frames, 1);
+}
+
+TEST(the_system_has_fonts) {
+    CHECK(!system_ui_fonts().empty());
+    CHECK(system_monospace_font().has_value());
+}

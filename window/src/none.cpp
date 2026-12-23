@@ -1,0 +1,10 @@
+// Systems without a windowing library of Finlet's yet.
+#include "finlet/window.hpp"
+
+namespace finlet {
+
+std::unique_ptr<WindowSystem> make_window_system() { return nullptr; }
+Vector<SystemFont> system_ui_fonts() { return {}; }
+std::optional<SystemFont> system_monospace_font() { return std::nullopt; }
+
+}  // namespace finlet
