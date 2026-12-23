@@ -118,17 +118,6 @@ bool Control::assign_length(float &field, float v) {
     return true;
 }
 
-bool Control::assign_edges(basic::Edges &field, Edges v, bool negative) {
-    const basic::Edges e{static_cast<float>(v.left), static_cast<float>(v.top), static_cast<float>(v.right),
-                         static_cast<float>(v.bottom)};
-    for (float x : {e.left, e.top, e.right, e.bottom})
-        if (!(negative ? finite(x) : length(x))) return false;
-    if (e.left == field.left && e.top == field.top && e.right == field.right && e.bottom == field.bottom) return true;
-    field = e;
-    mark_layout();
-    return true;
-}
-
 bool Control::set_position(Vec2 v) {
     auto p = as<basic::Vec2>(v);
     if (!finite(p.x) || !finite(p.y)) return false;
@@ -197,9 +186,17 @@ bool Control::set_anchor(std::optional<Anchor> v) {
     return true;
 }
 
-bool Control::set_offset(Edges v) { return assign_edges(offset_, v, true); }
-bool Control::set_padding(Edges v) { return assign_edges(padding_, v, false); }
-bool Control::set_margin(Edges v) { return assign_edges(margin_, v, false); }
+bool Control::set_offset(Edges v) {
+    const basic::Edges e{static_cast<float>(v.left), static_cast<float>(v.top), static_cast<float>(v.right),
+                         static_cast<float>(v.bottom)};
+    for (float x : {e.left, e.top, e.right, e.bottom})
+        if (!finite(x)) return false;
+    const basic::Edges &o = offset_;
+    if (e.left == o.left && e.top == o.top && e.right == o.right && e.bottom == o.bottom) return true;
+    offset_ = e;
+    mark_layout();
+    return true;
+}
 bool Control::set_grow(float v) { return assign_length(grow_, v); }
 bool Control::set_shrink(float v) { return assign_length(shrink_, v); }
 bool Control::set_basis(std::optional<float> v) {
@@ -209,7 +206,6 @@ bool Control::set_basis(std::optional<float> v) {
 }
 void Control::set_align_self(AlignSelf v) { assign(align_self_, v); }
 void Control::set_justify_self(AlignSelf v) { assign(justify_self_, v); }
-bool Control::set_gap(float v) { return assign_length(gap_, v); }
 void Control::set_direction(Direction v) { assign(direction_, v); }
 void Control::set_justify(Justify v) { assign(justify_, v); }
 void Control::set_align(Align v) { assign(align_, v); }
@@ -224,7 +220,12 @@ void Control::set_scroll_axes(bool x, bool y) {
     assign(scrolls_x_, x);
     assign(scrolls_y_, y);
 }
-bool Control::set_gutter(float v) { return assign_length(gutter_, v); }
+bool Control::set_gutter(float v) {
+    if (!length(v)) return false;
+    assign(gutter_, std::optional<float>(v));
+    return true;
+}
+void Control::clear_gutter() { assign(gutter_, std::optional<float>()); }
 
 basic::Vec2 Control::scroll_limit() const noexcept {
     return {scrolls_x_ ? std::max(0.0f, contents_.x - view_.x) : 0.0f,
@@ -283,9 +284,10 @@ bool Control::set_design_size(std::optional<Vec2> v) {
 
 void Control::set_scale_mode(ScaleMode v) { assign(scale_mode_, v); }
 
-basic::Rect Control::content_box() const noexcept {
-    return {padding_.left, padding_.top, std::max(0.0f, rect_.w - padding_.left - padding_.right),
-            std::max(0.0f, rect_.h - padding_.top - padding_.bottom)};
+basic::Rect Control::content_box() const {
+    const basic::Edges &in = box().padding;
+    return {in.left, in.top, std::max(0.0f, rect_.w - in.left - in.right),
+            std::max(0.0f, rect_.h - in.top - in.bottom)};
 }
 
 // ---- Tree ----
@@ -343,13 +345,16 @@ bool Tree::add_child(Control &parent, Control &child, std::size_t index) {
     kids.insert(kids.begin() + static_cast<std::ptrdiff_t>(std::min(index, kids.size())), &child);
     child.parent_ = &parent;
     child.root_transform_ = {};
-    child.mark_layout();
+    child.end_style_loop();
+    child.rematch();
     return true;
 }
 
 bool Tree::detach(Control &child) {
     if (!may_change(child)) return false;
     unlink(child);
+    child.end_style_loop();
+    child.rematch();
     child.dirty_ = true;
     return true;
 }
@@ -370,6 +375,10 @@ void Tree::destroy_now(Control &top) {
     }
     for (Control *c : gone)
         if (c->delegate_) c->delegate_->destroyed(*c);
+    if (style_links_) {   // a root that stays may have had its styles from one of these
+        ++style_rev_;
+        ++style_layout_;
+    }
     for (Control *c : gone) free(*c);
 }
 

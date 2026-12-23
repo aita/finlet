@@ -32,9 +32,11 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 
 #include "finlet/memory.hpp"
+#include "finlet/style.hpp"
 #include "finlet/types.hpp"
 
 namespace finlet {
@@ -42,8 +44,6 @@ namespace finlet {
 class Control;
 class Tree;
 
-/* The largest length, position or weight a control takes (either sign). */
-inline constexpr float max_length = 1.0e9f;
 /* For max_size: no limit. */
 inline constexpr float unlimited = std::numeric_limits<float>::infinity();
 
@@ -182,7 +182,7 @@ public:
        (a root's: the canvas's, or its design space). */
     Rect rect() const noexcept { return as<Rect>(rect_); }
     /* The part inside the padding, in its own space (0, 0: its top-left corner). */
-    Rect content_rect() const noexcept { return as<Rect>(content_box()); }
+    Rect content_rect() const { return as<Rect>(content_box()); }
     /* The least the layout gives it: measured now, or kept from this layout. */
     Vec2 min_size();
     /* The height it needs at `width` (its padding included in both). */
@@ -217,7 +217,7 @@ public:
     void set_takes_pointer(bool v) noexcept { takes_pointer_ = v; }
     /* A disabled control gets no events, and still hides what is behind it. */
     bool disabled() const noexcept { return disabled_; }
-    void set_disabled(bool v) noexcept { disabled_ = v; }
+    void set_disabled(bool v);
     /* A root that, while it is visible, takes all the input of its window: a dialog. */
     bool modal() const noexcept { return modal_; }
     void set_modal(bool v) noexcept { modal_ = v; }
@@ -262,11 +262,12 @@ public:
     Edges offset() const noexcept { return as_edges(offset_); }
     bool set_offset(Edges v);
 
-    /* Room between the edges and the content, and around the control in a container. */
-    Edges padding() const noexcept { return as_edges(padding_); }
-    bool set_padding(Edges v);
-    Edges margin() const noexcept { return as_edges(margin_); }
-    bool set_margin(Edges v);
+    /* Room between the edges and the content, and around the control in a container:
+       style values, as in effect. Setting one sets the control's own (see style). */
+    Edges padding() const { return as_edges(box().padding); }
+    bool set_padding(Edges v) { return set_style(style::padding, v); }
+    Edges margin() const { return as_edges(box().margin); }
+    bool set_margin(Edges v) { return set_style(style::margin, v); }
 
     // ---- in a flex or a grid ----
     /* The share of the free room it takes (0: none). */
@@ -286,9 +287,9 @@ public:
     void set_justify_self(AlignSelf v);
 
     // ---- as a container ----
-    /* Flex and grid: the room between children, and between lines. */
-    float gap() const noexcept { return gap_; }
-    bool set_gap(float v);
+    /* Flex and grid: the room between children, and between lines (a style value). */
+    float gap() const { return box().gap; }
+    bool set_gap(float v) { return set_style(style::gap, v); }
     /* Flex. */
     Direction direction() const noexcept { return direction_; }
     void set_direction(Direction v);
@@ -307,9 +308,11 @@ public:
     bool scrolls_x() const noexcept { return scrolls_x_; }
     bool scrolls_y() const noexcept { return scrolls_y_; }
     void set_scroll_axes(bool x, bool y);
-    /* The room a position bar takes beside contents that overflow. */
-    float gutter() const noexcept { return gutter_; }
+    /* The room a position bar takes beside contents that overflow: the style values
+       bar_width and bar_gap together, unless one was set. */
+    float gutter() const { return gutter_ ? *gutter_ : box().gutter; }
     bool set_gutter(float v);
+    void clear_gutter();
     /* The size the contents are seen through, and theirs, at the last layout. */
     Vec2 view_size() const noexcept { return as<Vec2>(view_); }
     Vec2 contents_size() const noexcept { return as<Vec2>(contents_); }
@@ -321,6 +324,41 @@ public:
     bool scroll_to(Vec2 v);
     /* Scrolls so that a control inside is in view. Whether the contents moved. */
     bool reveal(const Control &inside);
+
+    // ---- styles (see style.hpp) ----
+    /* A style value of the control as it is now, or of a part in the control's states. */
+    StyleResult style(StyleName name, StyleName part = {}) const { return style(name, part, states()); }
+    /* ... in these states. (An inherited value is the parent's, in the parent's.) */
+    StyleResult style(StyleName name, StyleName part, StateMask states) const;
+    /* The control's own value, which wins over every theme. False when it is not of the
+       value's kind, or no such value was declared. */
+    bool set_style(StyleName name, const StyleValue &value);
+    /* Gives the value back to the themes. */
+    void clear_style(StyleName name);
+    /* Its own value, or null. */
+    const StyleValue *own_style(StyleName name) const noexcept;
+
+    /* A theme for this control and everything inside it, or null. False for one of other
+       Styles than the tree's. */
+    const ThemeRef &theme() const noexcept { return theme_; }
+    bool set_theme(ThemeRef v);
+    /* The type that rules select: a declared one, or none. */
+    StyleName type() const noexcept { return type_; }
+    bool set_type(StyleName v);
+    /* The classes that rules select, each once, in the order given. As text: names with
+       spaces between. */
+    std::span<const StyleName> classes() const noexcept { return classes_; }
+    bool set_classes(std::span<const StyleName> v);
+    bool set_classes(std::string_view names);
+    /* The states it is in. The widget sets those it declared; the others follow the
+       Router and `disabled` (false for them). */
+    StateMask states() const noexcept;
+    bool set_state(StateMask which, bool on);
+    /* For a root opened for a control (a menu, a tooltip): it takes the inherited values
+       and the themes that this control has. False for a control inside it, or when it
+       would end in a loop; a change of the tree that makes one drops it. */
+    ControlId style_parent() const noexcept { return style_from_; }
+    bool set_style_parent(ControlId v);
 
     // ---- as a root ----
     /* Lays the root out for this size and scales it to the canvas, whose size it
@@ -336,14 +374,43 @@ public:
 
 private:
     friend class Tree;
+    friend class Router;   // (its states)
     friend struct LayoutPass;
+    struct Themes;
+
+    /* The style values the layout reads, as in effect. */
+    struct Box {
+        basic::Edges padding;
+        basic::Edges margin;
+        float gap = 0.0f;
+        float gutter = 0.0f;
+    };
+    /* What the themes give for a value: good in any states that agree with `states` in
+       the `relevant` ones. */
+    struct Kept {
+        StyleName name;
+        StyleName part;
+        StateMask relevant = state::none;
+        StateMask states = state::none;
+        bool inherits = false;   // no theme gives it: the parent's, or `result` at the top
+        StyleResult result;
+    };
 
     Control(Tree &tree, ControlId id, LayoutKind kind, ControlDelegate *delegate) noexcept
         : tree_(tree), id_(id), kind_(kind), delegate_(delegate), clips_(kind == LayoutKind::scroll) {}
     ~Control() = default;
 
     static constexpr Edges as_edges(basic::Edges e) noexcept { return edges(e.left, e.top, e.right, e.bottom); }
-    basic::Rect content_box() const noexcept;
+    basic::Rect content_box() const;
+    const Box &box() const;
+    const Kept &keep(StyleName name, StyleName part, StateMask states) const;
+    const Control *style_up() const noexcept;
+    bool end_style_loop() noexcept;
+    void assign_states(StateMask which, StateMask to);
+    void states_changed(StateMask old);
+    void restyled() noexcept;
+    void rematch() noexcept;
+    void forget_measures() noexcept;
     basic::Vec2 scroll_limit() const noexcept;
     template <class T>
     void assign(T &field, T v) {
@@ -352,7 +419,6 @@ private:
         mark_layout();
     }
     bool assign_length(float &field, float v);
-    bool assign_edges(basic::Edges &field, Edges v, bool negative);
 
     Tree &tree_;
     ControlId id_;
@@ -371,12 +437,9 @@ private:
     basic::Vec2 max_{unlimited, unlimited};
     std::optional<Anchor> anchor_;
     basic::Edges offset_;
-    basic::Edges padding_;
-    basic::Edges margin_;
     std::optional<float> basis_;
     float grow_ = 0.0f;
     float shrink_ = 1.0f;
-    float gap_ = 0.0f;
     std::uint32_t columns_ = 2;
     AlignSelf align_self_ = AlignSelf::automatic;
     AlignSelf justify_self_ = AlignSelf::automatic;
@@ -399,12 +462,26 @@ private:
     bool scrolls_y_ = true;
     bool dying_ = false;
     bool dirty_ = true;             // read on a root: its tree needs a layout
-    float gutter_ = 0.0f;
+    std::optional<float> gutter_;
     basic::Vec2 view_;
     basic::Vec2 contents_;
     basic::Vec2 scroll_;
     basic::Vec2 design_;            // 0, 0: none
     basic::Vec2 canvas_{-1.0f, -1.0f};   // a root's, at its last layout
+
+    StyleName type_;
+    Vector<StyleName> classes_;
+    Vector<std::pair<StyleName, StyleValue>> own_;
+    ThemeRef theme_;
+    ControlId style_from_;
+    StateMask states_ = state::none;    // but for `disabled`
+    std::uint64_t styled_ = 0;          // a root's: Tree::style_layout_ at its last layout
+    // Found styles, each with the Tree::style_rev_ it is of.
+    mutable std::uint64_t kept_rev_ = 0;
+    mutable std::uint64_t box_rev_ = 0;
+    mutable StateMask box_states_ = state::none;
+    mutable Vector<Kept> kept_;
+    mutable Box box_;
 
     // Measurements kept during one pass (Tree::pass_), each with the pass it is of.
     std::uint64_t min_pass_ = 0;
@@ -417,7 +494,9 @@ private:
 
 class Tree {
 public:
-    Tree() = default;
+    /* Its styles' names: a table of its own, or one that several trees share. */
+    explicit Tree(StylesRef styles = make_styles())
+        : styles_(styles ? std::move(styles) : make_styles()) {}
     /* Destroys every control (with ControlDelegate::destroyed for each). */
     ~Tree();
     Tree(const Tree &) = delete;
@@ -428,6 +507,11 @@ public:
     /* The control, or null when it is gone (or `id` is none). */
     Control *get(ControlId id) const noexcept;
     std::size_t size() const noexcept { return count_; }
+
+    const StylesRef &styles() const noexcept { return styles_; }
+    /* The theme every lookup ends in, or null. False for one of other Styles. */
+    const ThemeRef &default_theme() const noexcept { return default_theme_; }
+    bool set_default_theme(ThemeRef v);
 
     /* The changes below return false, and do nothing, for controls of another tree
        or being destroyed, and while a layout runs (except inside a control whose
@@ -475,6 +559,11 @@ private:
     static Transform child_transform(const Transform &parent, const Control &c) noexcept;
     static Control *hit(Control &c, const Transform &parent, basic::Vec2 p);
 
+    StylesRef styles_;
+    ThemeRef default_theme_;
+    std::uint64_t style_rev_ = 1;       // moves on when other rules may match
+    bool style_links_ = false;          // a root was styled as a control of another
+    std::uint64_t style_layout_ = 1;    // ... when a style value that a layout reads changes
     Vector<Slot> slots_{Slot{}};        // slot 0 is "none"
     Vector<std::uint32_t> free_slots_;
     std::size_t count_ = 0;

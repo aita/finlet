@@ -15,7 +15,11 @@ bool in(Rect r, Vec2 p) noexcept { return p.x >= r.x && p.y >= r.y && p.x <= r.x
 
 }  // namespace
 
-ScrollStyle ScrollDelegate::style(Control &) { return {}; }
+ScrollStyle ScrollDelegate::style(Control &scroll) {
+    ScrollStyle s;
+    s.bar_width = scroll.style(style::bar_width).value_or(s.bar_width);
+    return s;
+}
 
 // ---- the bars ----
 

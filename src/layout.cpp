@@ -223,8 +223,8 @@ struct LayoutPass {
     static V min_size(Control &c) {
         if (c.min_pass_ == c.tree_.pass_) return c.kept_min_;
         V s = content_size(c, std::nullopt);
-        s = {std::max(s.x + c.padding_.left + c.padding_.right, c.min_.x),
-             std::max(s.y + c.padding_.top + c.padding_.bottom, c.min_.y)};
+        const basic::Edges &in = c.box().padding;
+        s = {std::max(s.x + in.left + in.right, c.min_.x), std::max(s.y + in.top + in.bottom, c.min_.y)};
         c.min_pass_ = c.tree_.pass_;
         c.kept_min_ = s;
         return s;
@@ -238,8 +238,9 @@ struct LayoutPass {
         }
         for (const auto &[w, h] : c.kept_heights_)
             if (w == width) return h;
-        const float inner = positive(width - c.padding_.left - c.padding_.right);
-        const float h = std::max(content_size(c, inner).y + c.padding_.top + c.padding_.bottom, c.min_.y);
+        const basic::Edges &in = c.box().padding;
+        const float inner = positive(width - in.left - in.right);
+        const float h = std::max(content_size(c, inner).y + in.top + in.bottom, c.min_.y);
         c.kept_heights_.push_back({width, h});
         return h;
     }
@@ -247,7 +248,8 @@ struct LayoutPass {
     /* The room a control takes in a container: its minimum size and its margin. */
     static V outer(Control &k) {
         const V m = min_size(k);
-        return {m.x + k.margin_.left + k.margin_.right, m.y + k.margin_.top + k.margin_.bottom};
+        const basic::Edges &out = k.box().margin;
+        return {m.x + out.left + out.right, m.y + out.top + out.bottom};
     }
 
     static V content_size(Control &c, std::optional<float> width) {
@@ -291,7 +293,7 @@ struct LayoutPass {
     /* A child in a cell of w x h, less its margin: its box within the cell. The
        width is settled first, and the height is the one it needs at that width. */
     static Box in_cell(Control &k, float w, float h, Align across, Align down) {
-        const basic::Edges &m = k.margin_;
+        const basic::Edges &m = k.box().margin;
         const float room_w = positive(w - m.left - m.right);
         const float room_h = positive(h - m.top - m.bottom);
         Box b;
@@ -325,7 +327,7 @@ struct LayoutPass {
             ++n;
         });
         if (n == 0) return {};
-        const float between = gaps(c.gap_, n);
+        const float between = gaps(c.box().gap, n);
         Vector<Item> items;
         if (column) {
             if (c.wrap_) return most;   // (it wraps at the height it is given)
@@ -354,9 +356,9 @@ struct LayoutPass {
        (none: as much as they need). Returns the extents: x along, y across. */
     static V flex_solve(Control &c, std::optional<float> room, std::optional<float> across, Vector<Item> &items) {
         const bool column = c.direction_ == Direction::column;
-        const double gap = c.gap_;
+        const double gap = c.box().gap;
         each(c, [&](Control &k) {
-            const basic::Edges &m = k.margin_;
+            const basic::Edges &m = k.box().margin;
             const float min_w = min_size(k).x;
             Item it;
             it.k = &k;
@@ -419,7 +421,7 @@ struct LayoutPass {
         if (across) {
             if (!c.wrap_) {
                 lines[0].thick = *across;
-            } else if (const float spare = *across - thickness - gaps(c.gap_, lines.size()); spare > 0.0f) {
+            } else if (const float spare = *across - thickness - gaps(c.box().gap, lines.size()); spare > 0.0f) {
                 for (Line &line : lines) line.thick += spare / static_cast<float>(lines.size());
             }
         }
@@ -441,9 +443,9 @@ struct LayoutPass {
                 pos += it.outer(it.size) + gap + between;
             }
             extent = std::max(extent, start + line.used + between * static_cast<double>(line.count - 1));
-            at += line.thick + c.gap_;
+            at += line.thick + c.box().gap;
         }
-        return {static_cast<float>(extent), at - c.gap_};
+        return {static_cast<float>(extent), at - c.box().gap};
     }
 
     // ---- grid ----
@@ -472,14 +474,14 @@ struct LayoutPass {
             column_weights[col] = std::max(column_weights[col], k.grow_);
             g.row_weights[row] = std::max(g.row_weights[row], k.grow_);
         }
-        if (room) share(g.widths, column_weights, *room - sum(g.widths) - gaps(c.gap_, g.widths.size()));
+        if (room) share(g.widths, column_weights, *room - sum(g.widths) - gaps(c.box().gap, g.widths.size()));
         for (std::size_t i = 0; i < n; ++i) {
             Control &k = *g.kids[i];
             float &h = g.heights[i / columns];
             if (depends(k)) {
                 const Align across = own_or(k.justify_self_, Align::stretch);
                 const Box b = in_cell(k, g.widths[i % columns], 0.0f, across, Align::start);
-                h = std::max(h, b.h + k.margin_.top + k.margin_.bottom);
+                h = std::max(h, b.h + k.box().margin.top + k.box().margin.bottom);
             } else {
                 h = std::max(h, outer(k).y);
             }
@@ -490,16 +492,16 @@ struct LayoutPass {
     static V grid_size(Control &c, std::optional<float> width) {
         Cells g = grid_cells(c, std::nullopt);
         if (g.kids.empty()) return {};
-        const float w = sum(g.widths) + gaps(c.gap_, g.widths.size());
+        const float w = sum(g.widths) + gaps(c.box().gap, g.widths.size());
         if (width && depends(c)) g = grid_cells(c, width);
-        return {w, sum(g.heights) + gaps(c.gap_, g.heights.size())};
+        return {w, sum(g.heights) + gaps(c.box().gap, g.heights.size())};
     }
 
     static void grid_arrange(Control &c) {
         const basic::Rect in = c.content_box();
         Cells g = grid_cells(c, in.w);
         if (g.kids.empty()) return;
-        share(g.heights, g.row_weights, in.h - sum(g.heights) - gaps(c.gap_, g.heights.size()));
+        share(g.heights, g.row_weights, in.h - sum(g.heights) - gaps(c.box().gap, g.heights.size()));
         const std::size_t columns = c.columns_;
         float y = in.y;
         for (std::size_t row = 0; row < g.heights.size(); ++row) {
@@ -509,9 +511,9 @@ struct LayoutPass {
                 const Box b = in_cell(k, g.widths[col], g.heights[row], own_or(k.justify_self_, Align::stretch),
                                       own_or(k.align_self_, Align::stretch));
                 set_rounded(k, x + b.x, y + b.y, b.w, b.h);
-                x += g.widths[col] + c.gap_;
+                x += g.widths[col] + c.box().gap;
             }
-            y += g.heights[row] + c.gap_;
+            y += g.heights[row] + c.box().gap;
         }
     }
 
@@ -520,12 +522,13 @@ struct LayoutPass {
     /* The width a scroll's child takes, margin and all: the view's, up to its
        maximum, and at least what it needs where the scroll moves sideways. */
     static float scroll_width(const Control &c, Control &k, float view_w) {
-        const float w = std::min(view_w, k.max_.x + k.margin_.left + k.margin_.right);
+        const float w = std::min(view_w, k.max_.x + k.box().margin.left + k.box().margin.right);
         return c.scrolls_x_ ? std::max(outer(k).x, w) : w;
     }
     /* And the height it needs at that width (margin and all, both). */
     static float scroll_height(Control &k, float width) {
-        return height_for(k, positive(width - k.margin_.left - k.margin_.right)) + k.margin_.top + k.margin_.bottom;
+        const basic::Edges &m = k.box().margin;
+        return height_for(k, positive(width - m.left - m.right)) + m.top + m.bottom;
     }
 
     static V scroll_size(Control &c, std::optional<float> width) {
@@ -536,13 +539,13 @@ struct LayoutPass {
             s = {std::max(s.x, o.x), std::max(s.y, o.y)};
         });
         // Nothing along an axis that scrolls; across one, room for its position bar.
-        return {c.scrolls_x_ ? 0.0f : s.x + (c.scrolls_y_ ? c.gutter_ : 0.0f),
-                c.scrolls_y_ ? 0.0f : s.y + (c.scrolls_x_ ? c.gutter_ : 0.0f)};
+        return {c.scrolls_x_ ? 0.0f : s.x + (c.scrolls_y_ ? c.gutter() : 0.0f),
+                c.scrolls_y_ ? 0.0f : s.y + (c.scrolls_x_ ? c.gutter() : 0.0f)};
     }
 
     static void scroll_arrange(Control &c) {
         const basic::Rect in = c.content_box();
-        const float g = c.gutter_;
+        const float g = c.gutter();
         auto needed_height = [&c](float view_w) {
             float h = 0.0f;
             each(c, [&](Control &k) { h = std::max(h, scroll_height(k, scroll_width(c, k, view_w))); });
@@ -558,7 +561,7 @@ struct LayoutPass {
         c.view_ = {positive(in.w - (bar_y ? g : 0.0f)), positive(in.h - (bar_x ? g : 0.0f))};
         c.contents_ = {};
         each(c, [&c](Control &k) {
-            const basic::Edges &m = k.margin_;
+            const basic::Edges &m = k.box().margin;
             const float w = scroll_width(c, k, c.view_.x);
             const float h = std::max(scroll_height(k, w), std::min(c.view_.y, k.max_.y + m.top + m.bottom));
             c.contents_ = {std::max(c.contents_.x, w), std::max(c.contents_.y, h)};
@@ -567,7 +570,7 @@ struct LayoutPass {
         const V most = c.scroll_limit();
         c.scroll_ = {std::clamp(c.scroll_.x, 0.0f, most.x), std::clamp(c.scroll_.y, 0.0f, most.y)};
         each(c, [&](Control &k) {
-            const basic::Edges &m = k.margin_;
+            const basic::Edges &m = k.box().margin;
             set(k, in.x + m.left - c.scroll_.x, in.y + m.top - c.scroll_.y, positive(k.rect_.w - m.left - m.right),
                 positive(k.rect_.h - m.top - m.bottom));
         });
@@ -653,6 +656,7 @@ struct LayoutPass {
         // Before the pass: what changes during it, beyond what it still arranges, is
         // for the next one.
         r.dirty_ = false;
+        r.styled_ = r.tree_.style_layout_;
         r.canvas_ = canvas;
         r.root_transform_ = {};
         if (r.design_.x > 0.0f) design(r, canvas);
@@ -679,6 +683,8 @@ V usable(V canvas) noexcept { return {measured(canvas.x), measured(canvas.y)}; }
 bool Tree::needs_layout(const Control &root, Vec2 canvas) const noexcept {
     if (&root.tree_ != this || root.parent_ || root.dying_) return false;
     if (root.dirty_) return true;
+    // (Opened for a control in another root, whose styles it takes.)
+    if (!root.style_from_.none() && root.styled_ != style_layout_) return true;
     return (root.anchor_ || root.design_.x > 0.0f) && !equal(root.canvas_, usable(as<V>(canvas)));
 }
 

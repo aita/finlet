@@ -4,7 +4,8 @@
  *
  * One ScrollDelegate may serve every scroll of a tree. A widget that draws or styles
  * its scroll derives from it, and calls ScrollDelegate::event and destroyed from its
- * own. Set Control::gutter to the room of a bar and of the gap beside it.
+ * own. The style values bar_width and bar_gap say how wide a bar is and how much room is
+ * beside it (Control::gutter).
  *
  * - The wheel moves the contents ScrollStyle::step a line: down, or sideways for its
  *   delta.x, with Shift, or when only that axis scrolls. A scroll with nothing hidden
@@ -49,6 +50,7 @@ struct ScrollBar {
 
 class ScrollDelegate : public ControlDelegate {
 public:
+    /* By default: the bars as wide as the style value bar_width, when something gives it. */
     virtual ScrollStyle style(Control &scroll);
 
     /* An axis is Direction::column for up and down, Direction::row for sideways. */

@@ -235,6 +235,11 @@ constexpr std::uint32_t vertex_color(C c) noexcept {
     return mul(c.r) | mul(c.g) << 8 | mul(c.b) << 16 | a << 24;
 }
 
+// ---- limits ----
+
+/* The largest length, position or weight a control takes (either sign). */
+inline constexpr float max_length = 1.0e9f;
+
 // ---- ids (always Finlet's own) ----
 
 /*
