@@ -1,6 +1,7 @@
 #include "finlet/router.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace finlet {
 
@@ -8,7 +9,10 @@ namespace {
 
 /* What ends something a control was already told of: it hears it even when it was
    disabled since. */
-bool closes(ControlEventKind k) noexcept { return k == ControlEventKind::exit || k == ControlEventKind::cancel; }
+bool closes(ControlEventKind k) noexcept {
+    return k == ControlEventKind::exit || k == ControlEventKind::cancel || k == ControlEventKind::drag_leave ||
+           k == ControlEventKind::drag_end;
+}
 
 constexpr PointerButton buttons[] = {PointerButton::none, PointerButton::left, PointerButton::right,
                                      PointerButton::middle, PointerButton::x1, PointerButton::x2};
@@ -158,34 +162,52 @@ bool Router::is_held(const Control &control) const noexcept {
 
 // ---- giving events ----
 
-ControlEvent Router::event_of(const Pointer &p, ControlEventKind kind, PointerButton button) {
+ControlEvent Router::event_of(const Pointer &p, ControlEventKind kind, const Press *press) {
     ControlEvent e;
     e.kind = kind;
     e.window = p.window;
     e.pointer = p.id;
     e.pointer_kind = p.kind;
-    e.button = button;
+    e.start = as<Vec2>(press ? press->start : p.pos);
+    if (press) {
+        e.button = press->button;
+        e.clicks = press->clicks;
+    }
     e.pressure = p.pressure;
     e.mods = p.mods;
     e.time = p.time;
     return e;
 }
 
+ControlEvent Router::event_of(const Pointer &p, ControlEventKind kind, const Drag &drag) {
+    ControlEvent e = event_of(p, kind);
+    for (const Press &x : p.presses)
+        if (x.button == drag.button) e = event_of(p, kind, &x);
+    e.button = drag.button;
+    e.payload = drag.payload;
+    e.source = drag.source;
+    return e;
+}
+
 bool Router::send(Control &c, ControlEvent e, Phase phase, basic::Vec2 at) {
     if (!c.delegate() || (c.disabled() && !closes(e.kind))) return false;
     e.phase = phase;
+    if (phase == Phase::target) e.target = c.id();
     e.pos = c.from_window(as<Vec2>(at));
+    e.start = c.from_window(e.start);
     return c.delegate()->event(c, e);
 }
 
-bool Router::dispatch(Control &target, const ControlEvent &e, basic::Vec2 at) {
+ControlId Router::dispatch(Control &target, ControlEvent e, basic::Vec2 at) {
+    e.target = target.id();
     Vector<ControlId> path;   // from the target up
     for (const Control *c = &target; c; c = c->parent()) path.push_back(c->id());
     for (std::size_t i = path.size(); i-- > 1;)
-        if (Control *c = tree_.get(path[i]); c && send(*c, e, Phase::capture, at)) return true;
+        if (Control *c = tree_.get(path[i]); c && send(*c, e, Phase::capture, at)) return path[i];
     for (std::size_t i = 0; i < path.size(); ++i)
-        if (Control *c = tree_.get(path[i]); c && send(*c, e, i == 0 ? Phase::target : Phase::bubble, at)) return true;
-    return false;
+        if (Control *c = tree_.get(path[i]); c && send(*c, e, i == 0 ? Phase::target : Phase::bubble, at))
+            return path[i];
+    return {};
 }
 
 // ---- presses ----
@@ -198,7 +220,7 @@ void Router::give(std::uint64_t pointer, PointerButton button, ControlId to) {
     const ControlId old = x->holder;
     x->holder = to;
     x->no_click = true;
-    const ControlEvent e = event_of(*p, ControlEventKind::cancel, button);
+    const ControlEvent e = event_of(*p, ControlEventKind::cancel, x);
     if (Control *c = tree_.get(old)) send(*c, e, Phase::target, p->pos);
 }
 
@@ -208,9 +230,11 @@ void Router::drop_press(std::uint64_t pointer, PointerButton button) {
     Press *x = p ? find(*p, button) : nullptr;
     if (!x) return;
     const ControlId old = x->holder;
+    const ControlEvent e = event_of(*p, ControlEventKind::cancel, x);
+    const basic::Vec2 at = p->pos;
     p->presses.erase(p->presses.begin() + (x - p->presses.data()));
-    const ControlEvent e = event_of(*p, ControlEventKind::cancel, button);
-    if (Control *c = tree_.get(old)) send(*c, e, Phase::target, p->pos);
+    if (p->drag && p->drag->button == button) end_drag(pointer, false);
+    if (Control *c = tree_.get(old)) send(*c, e, Phase::target, at);
 }
 
 /* The control to tell of a held button; one that was hidden or disabled loses it. */
@@ -252,6 +276,208 @@ void Router::release(const Control &control, std::uint64_t pointer) {
     }
 }
 
+// ---- gestures ----
+
+/* How many presses in a row this is: quick, near each other, on one control. */
+std::uint32_t Router::count_click(const Event &e, ControlId target) {
+    const float slop = e.kind == PointerKind::touch ? gestures_.touch_click_distance : gestures_.click_distance;
+    const Click &l = last_click_;
+    const bool again = l.count > 0 && l.control == target && l.window == e.window && l.kind == e.kind &&
+                       l.button == e.button && e.time - l.time <= gestures_.click_time &&
+                       std::fabs(e.pos.x - l.pos.x) <= slop && std::fabs(e.pos.y - l.pos.y) <= slop;
+    last_click_ = {target, e.window, e.kind, e.button, e.pos, e.time, again ? l.count + 1 : 1};
+    return last_click_.count;
+}
+
+/* Gives a drag_start or a long_press, in which start_drag may name an ancestor. */
+ControlId Router::gesture(std::uint64_t pointer, PointerButton button, Control &target, const ControlEvent &e,
+                          basic::Vec2 at) {
+    gesture_ = {pointer, button, target.id()};
+    const ControlId handler = dispatch(target, e, at);
+    gesture_ = {};
+    return handler;
+}
+
+/* The pointer moved with this button held: drag_start once it is far enough, then drag. */
+void Router::drag_press(std::uint64_t pointer, PointerButton button) {
+    Control *c = usable_holder(pointer, button);
+    if (!c) return;
+    Pointer *p = find(pointer);
+    Press *x = p ? find(*p, button) : nullptr;
+    if (!x) return;
+    const basic::Vec2 at = p->pos;
+    const float far = p->kind == PointerKind::touch ? gestures_.touch_drag_distance : gestures_.drag_distance;
+    if (!x->started && std::hypot(at.x - x->start.x, at.y - x->start.y) >= far) {
+        x->started = true;
+        const ControlId held = c->id();
+        const ControlId handler = gesture(pointer, button, *c, event_of(*p, ControlEventKind::drag_start, x), at);
+        p = find(pointer);
+        x = p ? find(*p, button) : nullptr;
+        if (!x) return;
+        // An ancestor takes the drag, unless a handler gave the button to another already.
+        if (!handler.none() && !(handler == held) && x->holder == held && live(handler)) give(pointer, button, handler);
+        c = usable_holder(pointer, button);
+        p = find(pointer);
+        x = p ? find(*p, button) : nullptr;
+        if (!c || !x) return;
+    }
+    dispatch(*c, event_of(*p, ControlEventKind::drag, x), at);
+}
+
+/* A frame passed with this button held: long_press for a finger that rested. */
+void Router::rest_press(std::uint64_t pointer, PointerButton button, double time) {
+    Control *c = usable_holder(pointer, button);
+    Pointer *p = find(pointer);
+    Press *x = p ? find(*p, button) : nullptr;
+    if (!c || !x || p->kind != PointerKind::touch || x->started || x->rested ||
+        !(time - x->time >= gestures_.long_press_time))
+        return;
+    x->rested = true;
+    ControlEvent e = event_of(*p, ControlEventKind::long_press, x);
+    e.time = time;
+    if (gesture(pointer, button, *c, e, x->start).none()) return;
+    p = find(pointer);
+    x = p ? find(*p, button) : nullptr;
+    if (x) x->no_click = true;
+}
+
+std::optional<double> Router::next_update() const noexcept {
+    std::optional<double> at;
+    for (const Pointer &p : pointers_) {
+        if (p.kind != PointerKind::touch) continue;
+        for (const Press &x : p.presses) {
+            if (x.started || x.rested || !live(x.holder)) continue;
+            const double due = x.time + gestures_.long_press_time;
+            if (!at || due < *at) at = due;
+        }
+    }
+    return at;
+}
+
+// ---- drag and drop ----
+
+bool Router::start_drag(Control &source, std::uint64_t payload, std::uint64_t pointer) {
+    Pointer *p = find(pointer);
+    if (!p || p->drag || !shows(source) || source.disabled() || !source.shown()) return false;
+    const ControlId id = source.id();
+    PointerButton button = PointerButton::none;
+    bool any = false;
+    if (!gesture_.target.none() && gesture_.pointer == pointer) {
+        const Control *t = tree_.get(gesture_.target);
+        const Press *x = find(*p, gesture_.button);
+        if (x && !(x->holder == id) && x->holder == gesture_.target && t && t->inside(source))
+            give(pointer, gesture_.button, id);
+        p = find(pointer);
+        x = p ? find(*p, gesture_.button) : nullptr;
+        any = x && x->holder == id;
+        button = gesture_.button;
+    }
+    if (!p || p->drag || !tree_.get(id)) return false;   // (the cancel's handler may do anything)
+    for (const Press &x : p->presses) {
+        if (any) break;
+        any = x.holder == id;
+        button = x.button;
+    }
+    if (!any) return false;
+    Press *x = find(*p, button);
+    x->started = true;    // nobody may take the drag any more
+    x->no_click = true;
+    Drag d;
+    d.serial = ++last_drag_;
+    d.source = id;
+    d.payload = payload;
+    d.button = button;
+    p->drag = std::move(d);
+    return true;
+}
+
+bool Router::cancel_drag(std::uint64_t pointer) {
+    const Pointer *p = find(pointer);
+    if (!p || !p->drag) return false;
+    end_drag(pointer, false);
+    return true;
+}
+
+Vector<CarriedDrag> Router::drags() const {
+    Vector<CarriedDrag> out;
+    for (const Pointer &p : pointers_)
+        if (p.drag) out.push_back({p.id, p.drag->source, p.drag->payload, p.window, as<Vec2>(p.pos), p.drag->target});
+    return out;
+}
+
+bool Router::dragging(const Control &control) const noexcept {
+    return std::any_of(pointers_.begin(), pointers_.end(),
+                       [&](const Pointer &p) { return p.drag && p.drag->source == control.id(); });
+}
+
+Router::Drag *Router::find_drag(std::uint64_t pointer, std::uint64_t serial) noexcept {
+    Pointer *p = find(pointer);
+    return p && p->drag && p->drag->serial == serial ? &*p->drag : nullptr;
+}
+
+/* Tells the controls under the pointer of what it carries, and asks which accepts it. */
+void Router::drag_over(std::uint64_t pointer) {
+    Pointer *p = find(pointer);
+    if (!p || !p->drag) return;
+    if (!live(p->drag->source)) return end_drag(pointer, false);
+    const std::uint64_t serial = p->drag->serial;
+    layout(p->window);
+    p = find(pointer);
+    Drag *d = find_drag(pointer, serial);
+    if (!d) return;
+    Control *under = p->over ? hit_test(p->window, as<Vec2>(p->pos)) : nullptr;
+    Vector<ControlId> path;   // from the root down
+    for (const Control *c = under; c; c = c->parent())
+        if (c->delegate() && !c->disabled()) path.insert(path.begin(), c->id());
+    d->fresh = false;
+    d->under = under ? under->id() : ControlId{};
+    const ControlId asked = d->under;
+    const basic::Vec2 at = p->pos;
+    ControlEvent e = event_of(*p, ControlEventKind::drag_leave, *d);
+    const auto has = [](const Vector<ControlId> &v, ControlId id) {
+        return std::find(v.begin(), v.end(), id) != v.end();
+    };
+
+    // `over` always holds the controls that got an enter and no leave: a handler may end the drag.
+    const Vector<ControlId> old = d->over;
+    for (std::size_t i = old.size(); i-- > 0;) {
+        if (has(path, old[i])) continue;
+        std::erase(d->over, old[i]);
+        if (Control *c = tree_.get(old[i])) send(*c, e, Phase::target, at);
+        if (!(d = find_drag(pointer, serial))) return;
+    }
+    e.kind = ControlEventKind::drag_enter;
+    for (ControlId id : path) {
+        Control *c = tree_.get(id);
+        if (!c || c->disabled() || has(old, id)) continue;
+        d->over.push_back(id);
+        send(*c, e, Phase::target, at);
+        if (!(d = find_drag(pointer, serial))) return;
+    }
+    e.kind = ControlEventKind::drag_over;
+    Control *c = tree_.get(asked);
+    const ControlId target = c ? dispatch(*c, e, at) : ControlId{};
+    if ((d = find_drag(pointer, serial))) d->target = target;
+}
+
+void Router::end_drag(std::uint64_t pointer, bool drop) {
+    if (drop) drag_over(pointer);
+    Pointer *p = find(pointer);
+    if (!p || !p->drag) return;
+    const Drag d = std::move(*p->drag);
+    p->drag.reset();
+    const basic::Vec2 at = p->pos;
+    ControlEvent e = event_of(*p, ControlEventKind::drop, d);
+    if (Control *c = drop ? live(d.target) : nullptr; c && c->shown()) e.accepted = send(*c, e, Phase::target, at);
+    const bool accepted = std::exchange(e.accepted, false);
+    e.kind = ControlEventKind::drag_leave;
+    for (std::size_t i = d.over.size(); i-- > 0;)
+        if (Control *c = tree_.get(d.over[i])) send(*c, e, Phase::target, at);
+    e.kind = ControlEventKind::drag_end;
+    e.accepted = accepted;
+    if (Control *c = tree_.get(d.source)) send(*c, e, Phase::target, at);
+}
+
 // ---- hover ----
 
 /* Looks at what is under the pointer now: exit to the old control, enter to the new. */
@@ -291,7 +517,7 @@ bool Router::has_press(const Event &e) const noexcept {
     return p && !p->presses.empty();
 }
 
-/* Notes where the pointer is; then drags, then what it hovers. */
+/* Notes where the pointer is; then drags, what it hovers, and what it carries. */
 void Router::moved(const Event &e) {
     layout(e.window);
     Pointer *p = find(e.pointer);
@@ -320,12 +546,13 @@ void Router::moved(const Event &e) {
             const Press *x = p ? find(*p, b) : nullptr;
             // (In another window the position means nothing to the holder.)
             if (!x || x->window != e.window) continue;
-            const ControlEvent drag = event_of(*p, ControlEventKind::drag, b);
-            if (Control *c = usable_holder(e.pointer, b)) dispatch(*c, drag, e.pos);
+            drag_press(e.pointer, b);
         }
         layout(e.window);
     }
     hover(e.pointer);
+    p = find(e.pointer);
+    if (p && p->drag && (dragged || p->drag->fresh)) drag_over(e.pointer);
 }
 
 bool Router::pressed(const Event &e) {
@@ -336,22 +563,34 @@ bool Router::pressed(const Event &e) {
     if (!p) return false;
     Control *target = hit_test(e.window, as<Vec2>(e.pos));
     if (!target && !modal(e.window)) return false;
-    p->presses.push_back({e.button, e.window, target ? target->id() : ControlId{}, target == nullptr});
-    if (target) dispatch(*target, event_of(*p, ControlEventKind::down, e.button), e.pos);
+    Press x;
+    x.button = e.button;
+    x.window = e.window;
+    x.start = e.pos;
+    x.time = e.time;
+    x.no_click = target == nullptr;
+    if (target) {
+        x.holder = target->id();
+        x.clicks = count_click(e, x.holder);
+    }
+    p->presses.push_back(x);
+    if (target) dispatch(*target, event_of(*p, ControlEventKind::down, &x), e.pos);
     return true;
 }
 
 bool Router::released(const Event &e) {
     if (!find(e.pointer)) return false;
     moved(e);
-    Control *c = usable_holder(e.pointer, e.button);
+    usable_holder(e.pointer, e.button);
     Pointer *p = find(e.pointer);
     const Press *x = p ? find(*p, e.button) : nullptr;
     const bool ours = x != nullptr;
     if (x) {
         const Press press = *x;
+        ControlEvent up = event_of(*p, ControlEventKind::up, x);
         p->presses.erase(p->presses.begin() + (x - p->presses.data()));
-        ControlEvent up = event_of(*p, ControlEventKind::up, e.button);
+        if (p->drag && p->drag->button == e.button) end_drag(e.pointer, true);
+        Control *c = live(press.holder);
         if (c) dispatch(*c, up, e.pos);
         layout(e.window);
         if (c && !press.no_click && press.window == e.window) {
@@ -375,6 +614,7 @@ bool Router::wheeled(const Event &e) {
     w.window = e.window;
     w.pointer = e.pointer;
     w.pointer_kind = e.kind;
+    w.start = as<Vec2>(e.pos);
     w.delta = as<Vec2>(e.delta);
     w.precise = e.precise;
     w.mods = e.mods;
@@ -408,13 +648,16 @@ bool Router::handle(const Event &e) {
         return false;
     }
     case EventType::wheel: return wheeled(e);
-    case EventType::window_blur: drop_presses(e.window); return false;   // no release will come
+    case EventType::window_blur:   // no release will come
+        drop_presses(e.window);
+        last_click_ = {};
+        return false;
     case EventType::window_resize: set_window_size(e.window, as<Vec2>(e.size)); return false;
     default: return false;
     }
 }
 
-void Router::update() {
+void Router::update(double time) {
     if (busy_) return;
     const Busy busy(busy_);
     Vector<WindowId> windows;
@@ -424,8 +667,14 @@ void Router::update() {
     Vector<std::uint64_t> ids;
     for (const Pointer &p : pointers_) ids.push_back(p.id);
     for (std::uint64_t id : ids) {
-        for (PointerButton b : buttons) usable_holder(id, b);
+        for (PointerButton b : buttons) rest_press(id, b, time);
+        if (const Pointer *p = find(id)) layout(p->window);
         hover(id);
+        const Pointer *p = find(id);
+        if (!p || !p->drag) continue;
+        const Control *under = p->over ? hit_test(p->window, as<Vec2>(p->pos)) : nullptr;
+        if (p->drag->fresh || !live(p->drag->source) || !((under ? under->id() : ControlId{}) == p->drag->under))
+            drag_over(id);
     }
 }
 

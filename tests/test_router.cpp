@@ -20,6 +20,7 @@ struct Log : ControlDelegate {
 
     bool event(Control &c, const ControlEvent &e) override {
         static constexpr const char *kinds[] = {"enter", "exit", "down", "up", "click", "drag", "cancel", "wheel"};
+        if (e.kind > ControlEventKind::wheel) return false;   // test_gestures.cpp has the others
         if (!text.empty()) text += ' ';
         text += name(c);
         text += ':';
@@ -299,14 +300,14 @@ TEST(a_wheel_goes_to_the_control_under_it) {
 
 TEST(enter_and_exit_do_not_propagate) {
     Ui u;
-    u.router.update();                      // no pointer yet: nothing is hovered
+    u.router.update(0);                      // no pointer yet: nothing is hovered
     CHECK(same(u.took(), ""));
     CHECK(!u.move(40, 40));
     CHECK(u.router.is_hovered(u.leaf) && !u.router.is_hovered(u.mid));
     u.move(250, 250);
     CHECK(same(u.took(), "l:enter l:exit r:enter"));
     u.router.handle(Ui::event(EventType::pointer_leave, 0, 0));
-    u.router.update();
+    u.router.update(0);
     CHECK(same(u.took(), "r:exit"));
 }
 
@@ -315,10 +316,10 @@ TEST(update_sees_controls_move_under_a_resting_pointer) {
     u.move(40, 40);
     u.took();
     u.leaf.set_position(vec2(100, 100));
-    u.router.update();
+    u.router.update(0);
     CHECK(same(u.took(), "l:exit m:enter"));
     u.tree.destroy(u.mid);
-    u.router.update();
+    u.router.update(0);
     CHECK(same(u.took(), "r:enter"));       // no exit for one that is gone
 }
 
@@ -327,7 +328,7 @@ TEST(a_disabled_control_hears_only_what_ends) {
     u.down(40, 40);
     u.took();
     u.leaf.set_disabled(true);
-    u.router.update();                      // it loses the press
+    u.router.update(0);                      // it loses the press
     CHECK(same(u.took(), "l:cancel"));
     CHECK(u.up(40, 40));                    // still the UI's
     CHECK(same(u.took(), ""));
@@ -467,7 +468,7 @@ TEST(handlers_may_destroy_controls) {
     CHECK_EQ(u.tree.size(), 0);
     CHECK(same(u.took(), "r:down/c"));
     CHECK(u.up(40, 40));
-    u.router.update();
+    u.router.update(0);
 }
 
 TEST(handlers_may_remove_roots_and_windows) {
@@ -494,7 +495,7 @@ TEST(a_click_needs_the_control_still_there) {
     u.took();
     u.up(40, 40);
     CHECK(same(u.took(), "r:up/c m:up/c l:up m:up/b r:up/b"));
-    u.router.update();
+    u.router.update(0);
     CHECK(same(u.took(), "l:exit m:enter"));
 }
 
@@ -507,6 +508,6 @@ TEST(resizing_the_window_lays_its_roots_out_again) {
     e.type = EventType::window_resize;
     e.size = {500, 200};
     u.router.handle(e);
-    u.router.update();
+    u.router.update(0);
     CHECK(is(u.root.rect(), 0, 0, 500, 200));
 }
