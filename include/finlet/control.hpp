@@ -35,6 +35,7 @@
 #include <string_view>
 #include <utility>
 
+#include "finlet/backend.hpp"
 #include "finlet/memory.hpp"
 #include "finlet/style.hpp"
 #include "finlet/types.hpp"
@@ -110,6 +111,7 @@ struct Transform {
 };
 
 struct ControlEvent;   // router.hpp
+class Painter;         // paint.hpp
 
 /*
  * What a widget tells the core about its control. One delegate may serve many
@@ -142,6 +144,11 @@ public:
     /* An event for the control or for one inside it (see router.hpp). True: it is
        handled, and goes no further. */
     virtual bool event(Control &control, const ControlEvent &event);
+    /* Draws the control, in its own space, before the controls inside it (paint.hpp). By
+       default its box: background, border and focus ring. Must not change any control. */
+    virtual void draw(Control &control, Painter &painter);
+    /* Draws what is over the controls inside it, not clipped to it: the bars of a scroll. */
+    virtual void draw_over(Control &control, Painter &painter);
     /* The control is being destroyed: the last call for it. It is out of the
        tree, but still has its children; none of them can be moved or kept. */
     virtual void destroyed(Control &control);
@@ -206,6 +213,9 @@ public:
        by default, its middle. */
     Vec2 pivot() const noexcept { return as<Vec2>(pivot_); }
     bool set_pivot(Vec2 v);
+    /* It and what is inside it are drawn this much see-through: 0 (not at all) to 1. */
+    float opacity() const noexcept { return opacity_; }
+    bool set_opacity(float v);
     /* Whether what is inside it shows only within its rectangle: true for a
        LayoutKind::scroll by default. */
     bool clips() const noexcept { return clips_; }
@@ -215,6 +225,9 @@ public:
     /* Off: pointers go through it to what is behind (not through its children). */
     bool takes_pointer() const noexcept { return takes_pointer_; }
     void set_takes_pointer(bool v) noexcept { takes_pointer_ = v; }
+    /* The pointer's shape over it (and over the controls inside it that ask for none). */
+    std::optional<Cursor> cursor() const noexcept { return cursor_; }
+    void set_cursor(std::optional<Cursor> v) noexcept { cursor_ = v; }
     /* A disabled control gets no events, and still hides what is behind it. */
     bool disabled() const noexcept { return disabled_; }
     void set_disabled(bool v);
@@ -450,9 +463,11 @@ private:
     ControlId neighbors_[4];
     std::int32_t z_ = 0;
     float scale_ = 1.0f;
+    float opacity_ = 1.0f;
     basic::Vec2 pivot_{0.5f, 0.5f};
     bool clips_;
     bool takes_pointer_ = true;
+    std::optional<Cursor> cursor_;
     bool disabled_ = false;
     bool modal_ = false;
     bool focusable_ = false;

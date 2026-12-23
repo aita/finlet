@@ -69,6 +69,9 @@ public:
 
     bool event(Control &scroll, const ControlEvent &event) override;
     void destroyed(Control &scroll) override;
+    /* The bars: the background and radius of the parts "track" and "bar", when the styles
+       declare them (declare_widget_styles). */
+    void draw_over(Control &scroll, Painter &painter) override;
 
 private:
     enum class Mode : std::uint8_t {

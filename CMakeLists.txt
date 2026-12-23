@@ -12,15 +12,19 @@ option(FINLET_WERROR "Treat warnings as errors" OFF)
 option(FINLET_SANITIZE "Build with AddressSanitizer and UBSan (gcc, clang)" OFF)
 
 set(FINLET_SOURCES
+    src/bitmap.cpp
     src/draw.cpp
     src/fonts.cpp
     src/layout.cpp
+    src/paint.cpp
     src/router.cpp
     src/scroll.cpp
     src/shortcut.cpp
+    src/stb_image.cpp
     src/stb_truetype.cpp
     src/style.cpp
     src/text.cpp
+    src/theme.cpp
     src/tree.cpp
 )
 add_library(finlet STATIC ${FINLET_SOURCES})
@@ -63,7 +67,10 @@ if(FINLET_TESTS)
     set(FINLET_TEST_SOURCES
         tests/main.cpp
         tests/test_types.cpp
+        tests/test_bitmap.cpp
         tests/test_draw.cpp
+        tests/test_paint.cpp
+        tests/test_theme.cpp
         tests/test_backend.cpp
         tests/test_focus.cpp
         tests/test_gestures.cpp

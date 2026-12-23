@@ -65,6 +65,12 @@ bool Control::set_scale(float v) {
     return true;
 }
 
+bool Control::set_opacity(float v) {
+    if (!(v >= 0.0f) || !(v <= 1.0f)) return false;
+    opacity_ = v;
+    return true;
+}
+
 bool Control::set_pivot(Vec2 v) {
     const auto p = as<basic::Vec2>(v);
     if (!finite(p.x) || !finite(p.y)) return false;

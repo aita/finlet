@@ -225,6 +225,13 @@ constexpr C color_hex(std::uint32_t rgba) noexcept {
     return rgba8<C>(static_cast<std::uint8_t>(rgba >> 24), static_cast<std::uint8_t>(rgba >> 16),
                     static_cast<std::uint8_t>(rgba >> 8), static_cast<std::uint8_t>(rgba));
 }
+/* The same colour as another type. */
+template <ColorLike To, ColorLike From>
+constexpr To as(From c) noexcept {
+    using F = field_t<decltype(c.r)>;
+    auto b = [](F v) { return static_cast<std::uint8_t>(detail::channel_to_8<F>(v)); };
+    return rgba8<To>(b(c.r), b(c.g), b(c.b), b(c.a));
+}
 /* The vertex form: premultiplied by alpha (rounded), r in the low byte, then g,
    b, a (bytes R, G, B, A in memory on a little-endian machine). */
 template <ColorLike C>

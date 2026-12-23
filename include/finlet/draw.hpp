@@ -81,6 +81,11 @@ public:
     void fill_rounded_rect(Rect r, float radius, Color c);
     /* The outline of r, `width` thick, inside r. */
     void stroke_rect(Rect r, float width, Color c);
+    /* The same along rounded corners. */
+    void stroke_rounded_rect(Rect r, float radius, float width, Color c);
+    /* Segments from point to point, `width` thick, without overlaps at the corners (a sharp
+       one is cut short); with butt ends, or closed: back to the first point. */
+    void polyline(std::span<const Vec2> points, float width, Color c, bool closed = false);
     /* A segment `width` thick, with butt ends. */
     void line(Vec2 a, Vec2 b, float width, Color c);
     /* A convex polygon, its points in order (either winding). Fewer than 3 points draw nothing. */
