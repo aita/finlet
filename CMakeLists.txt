@@ -16,6 +16,7 @@ set(FINLET_SOURCES
     src/layout.cpp
     src/router.cpp
     src/scroll.cpp
+    src/shortcut.cpp
     src/tree.cpp
 )
 add_library(finlet STATIC ${FINLET_SOURCES})
