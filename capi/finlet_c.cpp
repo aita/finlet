@@ -847,6 +847,15 @@ Id fin_hovered(long long pointer) {
     Control *c = ui() ? ui()->router().hovered(static_cast<std::uint64_t>(pointer)) : nullptr;
     return c ? number(c->id()) : 0;
 }
+int fin_pointer_at(Id control, long long pointer, fin_vec2 *at) {
+    const Control *c = get(control);
+    const int window = fin_window_of(control);
+    if (!c || !at || window < 0) return 0;
+    std::optional<Vec2> p = ui()->router().position(window_of(window), static_cast<std::uint64_t>(pointer));
+    if (!p) return 0;
+    *at = pair(c->from_window(*p));
+    return 1;
+}
 void fin_text_input(Id control, int kind, float x, float y, float width, float height) {
     Control *c = get(control);
     if (c && kind >= 0 && kind <= static_cast<int>(TextInputKind::password))

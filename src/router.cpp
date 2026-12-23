@@ -157,6 +157,11 @@ Control *Router::hovered(std::uint64_t pointer) const noexcept {
     return p ? live(p->hover) : nullptr;
 }
 
+std::optional<Vec2> Router::position(WindowId window, std::uint64_t pointer) const noexcept {
+    const Pointer *p = find(pointer);
+    return p && p->over && p->window == window ? std::optional<Vec2>(as<Vec2>(p->pos)) : std::nullopt;
+}
+
 bool Router::is_hovered(const Control &control) const noexcept {
     return std::any_of(pointers_.begin(), pointers_.end(), [&](const Pointer &p) { return p.hover == control.id(); });
 }

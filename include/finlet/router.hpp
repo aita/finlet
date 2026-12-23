@@ -201,6 +201,8 @@ public:
     // ---- pointers ----
     /* The control under the pointer, or null. */
     Control *hovered(std::uint64_t pointer = 0) const noexcept;
+    /* Where a pointer is, in a window's space; nothing when it is not over that window. */
+    std::optional<Vec2> position(WindowId window = 0, std::uint64_t pointer = 0) const noexcept;
     bool is_hovered(const Control &control) const noexcept;
     /* The control that holds the pointer's button, or null. */
     Control *holder(std::uint64_t pointer, PointerButton button) const noexcept;

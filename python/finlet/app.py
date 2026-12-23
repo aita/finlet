@@ -80,7 +80,20 @@ class Timer:
 
 
 _timers: list[Timer] = []
-_frames: list[Callable[[], None]] = []
+
+
+class FrameCall:
+    """What `before_frames` calls, until `stop`."""
+
+    def __init__(self, action: Callable[[], None]) -> None:
+        self.action = action
+
+    def stop(self) -> None:
+        if self in _frames:
+            _frames.remove(self)
+
+
+_frames: list[FrameCall] = []
 hooks: list[Callable[[], None]] = []  # Finlet's own, before the program's
 
 
@@ -102,9 +115,11 @@ def every(seconds: float, action: Callable[[], None]) -> Timer:
     return t
 
 
-def on_frame(action: Callable[[], None]) -> None:
+def before_frames(action: Callable[[], None]) -> FrameCall:
     """Calls it before each frame is laid out and drawn: to keep what is shown up to date."""
-    _frames.append(action)
+    f = FrameCall(action)
+    _frames.append(f)
+    return f
 
 
 def animate() -> None:
@@ -329,10 +344,10 @@ def connect() -> None:
 def finlet_app(what: int, window: int) -> int:
     if what == lib.FIN_APP_FRAME:
         run_timers()
-        for f in hooks:
-            f()
+        for hook in hooks:
+            hook()
         for f in list(_frames):
-            f()
+            f.action()
         return 0
     w = windows.get(window)
     if w is None:

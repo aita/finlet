@@ -195,6 +195,8 @@ void fin_release(long long control, long long pointer);
 int fin_start_drag(long long control, long long payload, long long pointer);
 int fin_cancel_drag(long long pointer);
 long long fin_hovered(long long pointer);
+/* Where the pointer is, in the control's space, in `at`. 0: it is not over the window. */
+int fin_pointer_at(long long control, long long pointer, fin_vec2 *at);
 void fin_text_input(long long control, int kind, float x, float y, float width, float height);
 void fin_text_input_end(long long control);
 void fin_copy(const char *text);
