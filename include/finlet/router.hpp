@@ -1,6 +1,6 @@
 /*
- * Pointer input for the control tree: which control is under a pointer, which
- * holds its buttons, and the events they get.
+ * Input for the control tree: which control is under a pointer, which holds its
+ * buttons, which has the focus, and the events they get.
  *
  * A Router serves the windows of one Tree. The program tells it each window's
  * roots, gives it the platform's Events with `handle`, and calls `update` once a
@@ -31,6 +31,21 @@
  * release it gets drop, then the ones under the pointer drag_leave, then the source
  * drag_end.
  *
+ * Focus: one control of each window may have it, and gets that window's keys and
+ * text. A press gives it to the control pressed, or the nearest one around it that is
+ * focusable; one that nothing there takes leaves it where it was. A control that is
+ * hidden, disabled or outside a modal root loses it, with a blur. A scroll around the
+ * control that gets it brings it into view.
+ *
+ * A key_down goes, until something takes it, to
+ *   1. a drag and drop, which Escape ends;
+ *   2. the focused control and the ones around it: a `key`, in phases;
+ *   3. the shortcuts (shortcut.hpp);
+ *   4. the focus: Tab and Shift+Tab move it in tree order, the arrows from the focused
+ *      control to the nearest one that way; Enter and Space make a `confirm`, Escape a
+ *      `dismiss`. (Not with Ctrl, Alt or Super held.)
+ * A held key repeats the first three and the moves, but confirms and dismisses once.
+ *
  * Handlers may do anything to the tree and to the router's roots, windows and
  * captures; they must not call `handle` or `update` (those then do nothing).
  */
@@ -39,10 +54,12 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include "finlet/control.hpp"
 #include "finlet/input.hpp"
 #include "finlet/memory.hpp"
+#include "finlet/shortcut.hpp"
 #include "finlet/types.hpp"
 
 namespace finlet {
@@ -64,6 +81,15 @@ enum class ControlEventKind : std::uint8_t {
     drag_leave,   // one for each drag_enter: it left, or the drag ended (after the drop)
     drop,         // released, on the drop target; true: it took the payload
     drag_end,     // to the source, last: accepted says whether a target took it
+    // The focus and the keys. They have no pos.
+    focus,        // it got the focus
+    blur,         // it lost it: one for each focus, unless it was destroyed
+    key,          // a key was pressed, or repeats: key, codepoint, repeat. In phases
+    key_up,       // a key whose press the UI took was released. In phases
+    confirm,      // Enter or Space with the focus on it: press it. In phases, without the bubble
+    dismiss,      // Escape: close it, give it up. In phases
+    text,         // text was entered: text. In phases
+    composition,  // an input method composes: text, cursor, selection_length. In phases
 };
 
 enum class Phase : std::uint8_t { capture, target, bubble };
@@ -88,6 +114,12 @@ struct ControlEvent {
     std::uint64_t payload = 0;       // drag and drop: as given to start_drag
     ControlId source;                // drag and drop: the control that started it
     bool accepted = false;           // drag_end
+    Key key = Key::unknown;          // key, key_up
+    char32_t codepoint = 0;          // key, key_up: as Event::codepoint
+    bool repeat = false;             // key: held down and repeating
+    std::string_view text;           // text, composition: UTF-8, valid while the handler runs
+    std::int32_t cursor = 0;         // composition: as in Event
+    std::int32_t selection_length = 0;
 };
 
 /* When a press is a drag, a double click or a long press. Lengths in logical pixels
@@ -144,11 +176,12 @@ public:
     // ---- input ----
     /* Gives the UI one event. Whether the UI took it: a press or a wheel over a
        control (or anywhere, under a modal root), and the moves, release and cancel
-       of a press it took. A program that has other uses for input (a game) leaves
+       of a press it took; a key or text something took, and the repeats and the
+       release of such a key. A program that has other uses for input (a game) leaves
        those events alone. */
     bool handle(const Event &event);
-    /* Once a frame, before drawing: lays out every window, gives up presses whose
-       control was hidden or disabled, and looks again at what is under each pointer
+    /* Once a frame, before drawing: lays out every window, gives up presses and the
+       focus of controls that were hidden or disabled, and looks again at what is under each pointer
        (controls move under a pointer that rests). `time` is now, on the clock of
        Event::time: a finger that rested long enough makes a long_press. */
     void update(double time);
@@ -196,6 +229,25 @@ public:
     /* Whether one that the control started runs. */
     bool dragging(const Control &control) const noexcept;
 
+    // ---- the focus ----
+    /* The window's focused control, or null. */
+    Control *focused(WindowId window = 0) const noexcept;
+    bool is_focused(const Control &control) const noexcept;
+    /* Gives a control its window's focus. False when it cannot have it: not focusable,
+       disabled, not shown, or outside the window's modal root. */
+    bool focus(Control &control);
+    void clear_focus(WindowId window = 0);
+    /* Whether to draw a focus ring: the last input was a key, not a press. */
+    bool focus_visible() const noexcept { return by_keys_; }
+
+    /* What the keys do, for other devices (a gamepad). Whether anything did it. */
+    bool focus_next(WindowId window = 0, bool back = false);
+    bool move_focus(WindowId window, Arrow arrow);   // from the focused control
+    bool confirm(WindowId window = 0);
+    bool dismiss(WindowId window = 0);
+
+    Shortcuts &shortcuts() noexcept { return shortcuts_; }
+
 private:
     struct Root {
         ControlId id;
@@ -237,6 +289,15 @@ private:
         double time = 0.0;
         std::uint32_t count = 0;
     };
+    struct Focus {
+        WindowId window = 0;
+        ControlId control;
+    };
+    /* A key that is down and whose press the UI took. */
+    struct HeldKey {
+        WindowId window = 0;
+        Key key = Key::unknown;
+    };
     /* The drag_start or long_press being given. */
     struct Gesture {
         std::uint64_t pointer = 0;
@@ -269,7 +330,7 @@ private:
     static ControlEvent event_of(const Pointer &p, ControlEventKind kind, const Drag &drag);
 
     static bool send(Control &c, ControlEvent e, Phase phase, basic::Vec2 at);
-    ControlId dispatch(Control &target, ControlEvent e, basic::Vec2 at);   // which control handled it
+    ControlId dispatch(Control &target, ControlEvent e, basic::Vec2 at, bool bubble = true);   // who handled it
 
     void give(std::uint64_t pointer, PointerButton button, ControlId to);
     void drop_press(std::uint64_t pointer, PointerButton button);
@@ -287,6 +348,15 @@ private:
     void drag_over(std::uint64_t pointer);
     void end_drag(std::uint64_t pointer, bool drop);
 
+    bool may_focus(const Control &c, WindowId window) const noexcept;
+    void set_focus(WindowId window, ControlId to);
+    Control *usable_focus(WindowId window);
+    Vector<ControlId> focus_order(WindowId window) const;
+    bool give_focused(WindowId window, ControlEvent e, bool bubble = true);
+    bool key_down(const Event &e);
+    bool key_up(const Event &e);
+    bool typed(const Event &e);
+
     void moved(const Event &e);
     bool pressed(const Event &e);
     bool released(const Event &e);
@@ -301,6 +371,10 @@ private:
     Gestures gestures_;
     Click last_click_;
     Gesture gesture_;
+    Vector<Focus> focuses_;
+    Vector<HeldKey> keys_;
+    Shortcuts shortcuts_;
+    bool by_keys_ = false;
     std::uint64_t last_drag_ = 0;  // Drag::serial
     bool busy_ = false;            // handle or update runs
 };

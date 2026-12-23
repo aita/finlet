@@ -69,6 +69,9 @@ enum class LayoutKind : std::uint8_t {
 
 enum class Direction : std::uint8_t { row, column };
 
+/* Where a key moves the focus. */
+enum class Arrow : std::uint8_t { left, right, up, down };
+
 /* Where a control sits in the room it has across a line, or in a cell: over all
    of it, or at its own size at the start, the centre or the end. */
 enum class Align : std::uint8_t { stretch, start, center, end };
@@ -218,6 +221,13 @@ public:
     /* A root that, while it is visible, takes all the input of its window: a dialog. */
     bool modal() const noexcept { return modal_; }
     void set_modal(bool v) noexcept { modal_ = v; }
+    /* Whether it can take the focus: by a press, Tab, the arrow keys or Router::focus. */
+    bool focusable() const noexcept { return focusable_; }
+    void set_focusable(bool v) noexcept { focusable_ = v; }
+    /* The control that an arrow key goes to from this one, instead of the nearest that
+       way. None by default. */
+    ControlId neighbor(Arrow a) const noexcept { return neighbors_[static_cast<std::size_t>(a)]; }
+    void set_neighbor(Arrow a, ControlId id) noexcept { neighbors_[static_cast<std::size_t>(a)] = id; }
 
     // ---- what was asked ----
     /* The position in the parent: of an anchored control, how far it is moved from
@@ -374,6 +384,7 @@ private:
     Justify justify_ = Justify::start;
     Align align_ = Align::stretch;
     ScaleMode scale_mode_ = ScaleMode::expand;
+    ControlId neighbors_[4];
     std::int32_t z_ = 0;
     float scale_ = 1.0f;
     basic::Vec2 pivot_{0.5f, 0.5f};
@@ -381,6 +392,7 @@ private:
     bool takes_pointer_ = true;
     bool disabled_ = false;
     bool modal_ = false;
+    bool focusable_ = false;
     bool wrap_ = false;
     bool visible_ = true;
     bool scrolls_x_ = false;

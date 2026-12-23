@@ -11,7 +11,18 @@ namespace {
    disabled since. */
 bool closes(ControlEventKind k) noexcept {
     return k == ControlEventKind::exit || k == ControlEventKind::cancel || k == ControlEventKind::drag_leave ||
-           k == ControlEventKind::drag_end;
+           k == ControlEventKind::drag_end || k == ControlEventKind::blur;
+}
+
+/* Focus and key events come from no pointer. */
+bool has_pos(ControlEventKind k) noexcept { return k < ControlEventKind::focus; }
+
+bool is_modifier(Key k) noexcept { return k >= Key::left_ctrl && k <= Key::right_super; }
+
+const ControlId *window_focus(const auto &focuses, WindowId window) noexcept {
+    for (const auto &f : focuses)
+        if (f.window == window) return &f.control;
+    return nullptr;
 }
 
 constexpr PointerButton buttons[] = {PointerButton::none, PointerButton::left, PointerButton::right,
@@ -58,6 +69,8 @@ bool Router::remove_root(const Control &root) {
 
 void Router::forget_window(WindowId window) {
     drop_presses(window);
+    set_focus(window, {});
+    std::erase_if(keys_, [&](const HeldKey &k) { return k.window == window; });
     Vector<std::uint64_t> ids;
     for (const Pointer &p : pointers_)
         if (p.window == window) ids.push_back(p.id);
@@ -193,18 +206,20 @@ bool Router::send(Control &c, ControlEvent e, Phase phase, basic::Vec2 at) {
     if (!c.delegate() || (c.disabled() && !closes(e.kind))) return false;
     e.phase = phase;
     if (phase == Phase::target) e.target = c.id();
-    e.pos = c.from_window(as<Vec2>(at));
-    e.start = c.from_window(e.start);
+    if (has_pos(e.kind)) {
+        e.pos = c.from_window(as<Vec2>(at));
+        e.start = c.from_window(e.start);
+    }
     return c.delegate()->event(c, e);
 }
 
-ControlId Router::dispatch(Control &target, ControlEvent e, basic::Vec2 at) {
+ControlId Router::dispatch(Control &target, ControlEvent e, basic::Vec2 at, bool bubble) {
     e.target = target.id();
     Vector<ControlId> path;   // from the target up
     for (const Control *c = &target; c; c = c->parent()) path.push_back(c->id());
     for (std::size_t i = path.size(); i-- > 1;)
         if (Control *c = tree_.get(path[i]); c && send(*c, e, Phase::capture, at)) return path[i];
-    for (std::size_t i = 0; i < path.size(); ++i)
+    for (std::size_t i = 0; i < (bubble ? path.size() : 1); ++i)
         if (Control *c = tree_.get(path[i]); c && send(*c, e, i == 0 ? Phase::target : Phase::bubble, at))
             return path[i];
     return {};
@@ -510,6 +525,247 @@ void Router::end(std::uint64_t pointer) {
     std::erase_if(pointers_, [&](const Pointer &p) { return p.id == pointer; });
 }
 
+// ---- the focus ----
+
+Control *Router::focused(WindowId window) const noexcept {
+    const ControlId *id = window_focus(focuses_, window);
+    return id ? live(*id) : nullptr;
+}
+
+bool Router::is_focused(const Control &control) const noexcept {
+    return std::any_of(focuses_.begin(), focuses_.end(), [&](const Focus &f) { return f.control == control.id(); });
+}
+
+bool Router::may_focus(const Control &c, WindowId window) const noexcept {
+    if (!c.focusable() || c.disabled() || !c.shown()) return false;
+    const Control *top = &c;
+    while (top->parent()) top = top->parent();
+    const auto here = [&](const Root &r) { return r.id == top->id() && r.window == window; };
+    if (std::none_of(roots_.begin(), roots_.end(), here)) return false;
+    const Control *m = modal(window);
+    return !m || m == top;
+}
+
+/* Moves a window's focus, with a blur for each focus: none has it while the old one
+   gets its blur, whose handler may give it to another. */
+void Router::set_focus(WindowId window, ControlId to) {
+    const auto slot = [&]() -> Focus * {
+        for (Focus &f : focuses_)
+            if (f.window == window) return &f;
+        return nullptr;
+    };
+    if (Focus *f = slot()) {
+        const ControlId old = f->control;
+        if (old == to) return;
+        focuses_.erase(focuses_.begin() + (f - focuses_.data()));
+        ControlEvent e;
+        e.kind = ControlEventKind::blur;
+        e.window = window;
+        if (Control *c = tree_.get(old)) send(*c, e, Phase::target, {});
+        if (slot()) return;
+    }
+    if (to.none()) return;
+    layout(window);   // (to know where it is: it may be new)
+    Control *c = tree_.get(to);
+    if (!c || !may_focus(*c, window) || slot()) return;
+    focuses_.push_back({window, to});
+    for (Control *p = c->parent(); p; p = p->parent())
+        if (p->kind() == LayoutKind::scroll) p->reveal(*c);
+    ControlEvent e;
+    e.kind = ControlEventKind::focus;
+    e.window = window;
+    send(*c, e, Phase::target, {});
+}
+
+bool Router::focus(Control &control) {
+    if (&control.tree() != &tree_) return false;
+    const ControlId top = control.root().id(), id = control.id();
+    for (const Root &r : roots_) {
+        if (!(r.id == top)) continue;
+        const WindowId window = r.window;
+        if (!may_focus(control, window)) return false;
+        set_focus(window, id);
+        const ControlId *now = window_focus(focuses_, window);
+        return now && *now == id;
+    }
+    return false;
+}
+
+void Router::clear_focus(WindowId window) { set_focus(window, {}); }
+
+/* The window's focused control; one that can no longer have the focus loses it. */
+Control *Router::usable_focus(WindowId window) {
+    const ControlId *id = window_focus(focuses_, window);
+    if (!id) return nullptr;
+    if (Control *c = tree_.get(*id); c && may_focus(*c, window)) return c;
+    set_focus(window, {});
+    return nullptr;
+}
+
+/* The controls that can take the focus now, in tree order. */
+Vector<ControlId> Router::focus_order(WindowId window) const {
+    Vector<Control *> next;   // a stack
+    if (Control *m = modal(window)) next.push_back(m);
+    else next = roots(window);
+    std::reverse(next.begin(), next.end());
+    Vector<ControlId> out;
+    while (!next.empty()) {
+        const Control *c = next.back();
+        next.pop_back();
+        if (!c->visible()) continue;
+        if (c->focusable() && !c->disabled()) out.push_back(c->id());
+        next.insert(next.end(), c->children().rbegin(), c->children().rend());
+    }
+    return out;
+}
+
+bool Router::focus_next(WindowId window, bool back) {
+    by_keys_ = true;
+    const Control *from = usable_focus(window);
+    const Vector<ControlId> order = focus_order(window);
+    if (order.empty()) return false;
+    const std::size_t n = order.size();
+    std::size_t to = back ? n - 1 : 0;
+    if (from) {
+        const auto at = std::find(order.begin(), order.end(), from->id());
+        if (at != order.end()) to = (static_cast<std::size_t>(at - order.begin()) + (back ? n - 1 : 1)) % n;
+    }
+    set_focus(window, order[to]);
+    return true;
+}
+
+/* To the neighbour the control names, or to the control whose middle is nearest that
+   way: the distance along the arrow plus twice the distance across it. */
+bool Router::move_focus(WindowId window, Arrow arrow) {
+    by_keys_ = true;
+    layout(window);
+    const Control *from = usable_focus(window);
+    if (!from) return false;
+    if (const Control *named = tree_.get(from->neighbor(arrow))) {
+        if (!may_focus(*named, window)) return false;
+        set_focus(window, named->id());
+        return true;
+    }
+    const auto middle = [](const Control &c) {
+        const basic::Rect r = as<basic::Rect>(c.window_rect());
+        return basic::Vec2{r.x + r.w / 2.0f, r.y + r.h / 2.0f};
+    };
+    const basic::Vec2 start = middle(*from);
+    ControlId best;
+    float best_score = unlimited;
+    for (ControlId id : focus_order(window)) {
+        if (id == from->id()) continue;
+        const basic::Vec2 m = middle(*tree_.get(id));
+        const float dx = m.x - start.x, dy = m.y - start.y;
+        const bool sideways = arrow == Arrow::left || arrow == Arrow::right;
+        const bool less = arrow == Arrow::left || arrow == Arrow::up;
+        const float along = (sideways ? dx : dy) * (less ? -1.0f : 1.0f);
+        if (!(along > 0.5f)) continue;
+        const float score = along + 2.0f * std::fabs(sideways ? dy : dx);
+        if (score < best_score) {
+            best = id;
+            best_score = score;
+        }
+    }
+    if (best.none()) return false;
+    set_focus(window, best);
+    return true;
+}
+
+bool Router::give_focused(WindowId window, ControlEvent e, bool bubble) {
+    Control *c = usable_focus(window);
+    e.window = window;
+    return c && !dispatch(*c, e, {}, bubble).none();
+}
+
+bool Router::confirm(WindowId window) {
+    by_keys_ = true;
+    ControlEvent e;
+    e.kind = ControlEventKind::confirm;
+    return give_focused(window, e, false);   // (a button inside a button: the inner one's alone)
+}
+
+bool Router::dismiss(WindowId window) {
+    by_keys_ = true;
+    ControlEvent e;
+    e.kind = ControlEventKind::dismiss;
+    return give_focused(window, e);
+}
+
+// ---- keys ----
+
+bool Router::key_down(const Event &e) {
+    if (!is_modifier(e.key)) by_keys_ = true;
+    const auto held = [&](const HeldKey &k) { return k.key == e.key; };
+    const bool ours = std::any_of(keys_.begin(), keys_.end(), held);
+    const bool repeat = e.repeat || ours;
+    // (The repeats of a key that the program saw pressed stay out of keys_: its release is the program's.)
+    const auto take = [&] {
+        if (!repeat) keys_.push_back({e.window, e.key});
+        return true;
+    };
+
+    if (e.key == Key::escape) {
+        Vector<std::uint64_t> carrying;
+        for (const Pointer &p : pointers_)
+            if (p.drag && p.window == e.window) carrying.push_back(p.id);
+        if (!carrying.empty()) {
+            take();
+            if (!repeat)
+                for (std::uint64_t id : carrying) cancel_drag(id);
+            return true;
+        }
+    }
+
+    ControlEvent k;
+    k.kind = ControlEventKind::key;
+    k.key = e.key;
+    k.codepoint = e.codepoint;
+    k.repeat = repeat;
+    k.mods = e.mods;
+    k.time = e.time;
+    if (give_focused(e.window, k)) return take();
+    if (shortcuts_.run(tree_, usable_focus(e.window), e)) return take();
+    if (e.mods & (mod_ctrl | mod_alt | mod_super)) return ours;
+    bool taken = false;
+    switch (e.key) {
+    case Key::tab: taken = focus_next(e.window, (e.mods & mod_shift) != 0); break;
+    case Key::left: taken = move_focus(e.window, Arrow::left); break;
+    case Key::right: taken = move_focus(e.window, Arrow::right); break;
+    case Key::up: taken = move_focus(e.window, Arrow::up); break;
+    case Key::down: taken = move_focus(e.window, Arrow::down); break;
+    case Key::enter:
+    case Key::kp_enter:
+    case Key::space: taken = !repeat && confirm(e.window); break;
+    case Key::escape: taken = !repeat && dismiss(e.window); break;
+    default: break;
+    }
+    return taken ? take() : ours;
+}
+
+bool Router::key_up(const Event &e) {
+    if (std::erase_if(keys_, [&](const HeldKey &k) { return k.key == e.key; }) == 0) return false;
+    ControlEvent k;
+    k.kind = ControlEventKind::key_up;
+    k.key = e.key;
+    k.codepoint = e.codepoint;
+    k.mods = e.mods;
+    k.time = e.time;
+    give_focused(e.window, k);
+    return true;
+}
+
+bool Router::typed(const Event &e) {
+    ControlEvent t;
+    t.kind = e.type == EventType::text ? ControlEventKind::text : ControlEventKind::composition;
+    t.text = e.text;
+    t.cursor = e.cursor;
+    t.selection_length = e.selection_length;
+    t.mods = e.mods;
+    t.time = e.time;
+    return give_focused(e.window, t);
+}
+
 // ---- events ----
 
 bool Router::has_press(const Event &e) const noexcept {
@@ -574,7 +830,17 @@ bool Router::pressed(const Event &e) {
         x.clicks = count_click(e, x.holder);
     }
     p->presses.push_back(x);
-    if (target) dispatch(*target, event_of(*p, ControlEventKind::down, &x), e.pos);
+    by_keys_ = false;
+    if (!target) return true;
+    const ControlEvent down = event_of(*p, ControlEventKind::down, &x);
+    for (const Control *c = target; c && !c->disabled(); c = c->parent()) {
+        if (!may_focus(*c, e.window)) continue;
+        set_focus(e.window, c->id());
+        break;
+    }
+    // (The blur's and the focus's handlers may have taken the press, or the control.)
+    target = holder(e.pointer, e.button);
+    if (target && target->id() == x.holder) dispatch(*target, down, e.pos);
     return true;
 }
 
@@ -648,9 +914,14 @@ bool Router::handle(const Event &e) {
         return false;
     }
     case EventType::wheel: return wheeled(e);
+    case EventType::key_down: return key_down(e);
+    case EventType::key_up: return key_up(e);
+    case EventType::text:
+    case EventType::composition: return typed(e);
     case EventType::window_blur:   // no release will come
         drop_presses(e.window);
         last_click_ = {};
+        std::erase_if(keys_, [&](const HeldKey &k) { return k.window == e.window; });
         return false;
     case EventType::window_resize: set_window_size(e.window, as<Vec2>(e.size)); return false;
     default: return false;
@@ -664,6 +935,9 @@ void Router::update(double time) {
     for (const Root &r : roots_)
         if (std::find(windows.begin(), windows.end(), r.window) == windows.end()) windows.push_back(r.window);
     for (WindowId w : windows) layout(w);
+    windows.clear();
+    for (const Focus &f : focuses_) windows.push_back(f.window);
+    for (WindowId w : windows) usable_focus(w);
     Vector<std::uint64_t> ids;
     for (const Pointer &p : pointers_) ids.push_back(p.id);
     for (std::uint64_t id : ids) {

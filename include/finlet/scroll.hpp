@@ -1,6 +1,6 @@
 /*
- * What moves a LayoutKind::scroll control by pointer: the wheel, a drag on it or on
- * a control inside, and its position bars.
+ * What moves a LayoutKind::scroll control: the wheel, a drag on it or on a control
+ * inside, its position bars, and keys.
  *
  * One ScrollDelegate may serve every scroll of a tree. A widget that draws or styles
  * its scroll derives from it, and calls ScrollDelegate::event and destroyed from its
@@ -18,6 +18,9 @@
  *   decided once, as the drag starts.
  * - Dragging a bar's thumb moves the thumb with the pointer; a press beside it, on the
  *   track, moves a page that way.
+ * - PageUp and PageDown (a page), Home and End, when the focus is on it or inside it and
+ *   the focused control does not use them: up and down, or sideways when only that
+ *   scrolls.
  */
 #ifndef FINLET_SCROLL_HPP
 #define FINLET_SCROLL_HPP
@@ -86,6 +89,7 @@ private:
     static Control *owner(Control &target, Vec2 by) noexcept;
 
     bool wheel(Control &scroll, const ControlEvent &e);
+    bool key(Control &scroll, const ControlEvent &e);
     bool press(Control &scroll, const ControlEvent &e);
     bool drag_start(Control &scroll, const ControlEvent &e);
     bool drag(Control &scroll, const ControlEvent &e);

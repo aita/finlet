@@ -60,6 +60,7 @@ if(FINLET_TESTS)
         tests/test_types.cpp
         tests/test_draw.cpp
         tests/test_backend.cpp
+        tests/test_focus.cpp
         tests/test_gestures.cpp
         tests/test_config.cpp
         tests/test_layout.cpp

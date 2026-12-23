@@ -112,6 +112,20 @@ bool ScrollDelegate::wheel(Control &scroll, const ControlEvent &e) {
     return true;
 }
 
+/* Whether the contents moved: at their edge, the scroll around it may have the key. */
+bool ScrollDelegate::key(Control &scroll, const ControlEvent &e) {
+    if (e.mods & (mod_shift | mod_ctrl | mod_alt | mod_super)) return false;
+    const Direction axis = scroll.scrolls_x() && !scroll.scrolls_y() ? Direction::row : Direction::column;
+    const float most = along(scroll.max_scroll(), axis);
+    switch (e.key) {
+    case Key::page_up: return move_by(scroll, axis, -page(scroll, axis));
+    case Key::page_down: return move_by(scroll, axis, page(scroll, axis));
+    case Key::home: return move_by(scroll, axis, -most);
+    case Key::end: return move_by(scroll, axis, most);
+    default: return false;
+    }
+}
+
 bool ScrollDelegate::press(Control &scroll, const ControlEvent &e) {
     const std::optional<Direction> axis = bar_at(scroll, e.pos);
     if (!axis) {
@@ -175,6 +189,7 @@ bool ScrollDelegate::drag(Control &scroll, const ControlEvent &e) {
 
 bool ScrollDelegate::event(Control &scroll, const ControlEvent &e) {
     if (e.kind == ControlEventKind::wheel) return e.phase != Phase::capture && wheel(scroll, e);
+    if (e.kind == ControlEventKind::key) return e.phase != Phase::capture && key(scroll, e);
     if (e.button != PointerButton::left) return false;
     const bool target = e.phase == Phase::target;
     switch (e.kind) {
