@@ -1,0 +1,139 @@
+#include "finlet/app.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace finlet {
+
+App::App() : system_(make_window_system()), ui_(std::make_unique<Ui>(system_.get())) {}
+App::~App() { end(); }
+
+void App::end() {
+    if (system_) system_->set_frame(nullptr, nullptr);
+    renderer_.reset();
+}
+
+bool App::open(const WindowDesc &main, RendererKind renderer, AppDelegate *delegate) {
+    if (!system_ || renderer_ || !system_->open(main)) return false;
+    delegate_ = delegate;
+    kind_ = renderer;
+    renderer_ = make_renderer(*system_, renderer);
+    if (!renderer_) return false;
+    Fonts &fonts = ui_->fonts();
+    if (fonts.default_font() == 0) {
+        Vector<FontId> fallbacks;
+        for (const SystemFont &f : system_ui_fonts())
+            if (FontId id = fonts.add(f.file, f.face)) fallbacks.push_back(id);
+        if (!fallbacks.empty()) fallbacks.erase(fallbacks.begin());    // (the first is the default)
+        fonts.set_fallbacks(fallbacks);
+    }
+    add_window(0, 0);
+    system_->set_frame(
+        [](void *user) {
+            auto *app = static_cast<App *>(user);
+            app->handle_events();
+            app->draw();
+        },
+        this);
+    animating_ = true;
+    return true;
+}
+
+void App::add_window(WindowId window, WindowId parent) {
+    windows_.push_back({window, parent});
+    ui_->set_window(window, as<Vec2>(system_->window_size(window)), system_->window_scale(window));
+}
+
+WindowId App::open_window(const WindowDesc &desc) {
+    if (!is_open()) return 0;
+    WindowId w = system_->create_window(desc);
+    if (w != 0) add_window(w, desc.parent);
+    animating_ = true;
+    return w;
+}
+
+void App::close_window(WindowId window) {
+    for (Open &w : windows_)
+        if (w.id == window) w.closing = true;
+    animating_ = true;
+}
+
+void App::close_now(WindowId window) {
+    auto it = std::find_if(windows_.begin(), windows_.end(), [window](const Open &w) { return w.id == window; });
+    if (it == windows_.end()) return;
+    if (window == 0) {
+        ended_ = true;
+        return;
+    }
+    windows_.erase(it);
+    // Those that belong to it first.
+    for (;;) {
+        auto child = std::find_if(windows_.begin(), windows_.end(),
+                                  [window](const Open &w) { return w.id != 0 && w.parent == window; });
+        if (child == windows_.end()) break;
+        close_now(child->id);
+    }
+    renderer_->forget_window(window);
+    ui_->forget_window(window);
+    system_->destroy_window(window);
+    if (delegate_) delegate_->window_closed(window);
+}
+
+void App::handle_events() {
+    for (Event e; !ended_ && system_->poll(e);) {
+        if (e.type == EventType::window_close) {
+            if (!delegate_ || !delegate_->close_requested(e.window)) close_window(e.window);
+        } else if (!ui_->handle(e) && delegate_) {
+            delegate_->event(e);
+        }
+        animating_ = true;    // (something may move because of it)
+    }
+}
+
+void App::draw() {
+    if (ended_ || drawing_) return;
+    drawing_ = true;
+    if (delegate_) delegate_->frame(now());
+    if (renderer_->lost()) {
+        RendererOptions options = renderer_->options;
+        renderer_.reset();
+        renderer_ = make_renderer(*system_, kind_, options);
+        ui_->forget_textures();
+        if (!renderer_) ended_ = true;
+    }
+    if (renderer_) {
+        for (const Open &w : windows_) ui_->set_window_shown(w.id, system_->window_shown(w.id));
+        renderer_->render(ui_->frame(now()));
+    }
+    drawing_ = false;
+}
+
+bool App::step(double wait) {
+    if (!is_open()) return false;
+    double until = wait;
+    if (std::optional<double> next = ui_->router().next_update()) {
+        double left = std::max(0.0, *next - now());
+        until = until < 0.0 ? left : std::min(until, left);
+    }
+    // (With every window hidden no frame waits for the screen: not faster than 60 a second.)
+    bool shown = std::any_of(windows_.begin(), windows_.end(), [this](const Open &w) { return system_->window_shown(w.id); });
+    if (!std::exchange(animating_, false)) system_->wait(until);
+    else if (!shown) system_->wait(1.0 / 60.0);
+    handle_events();
+    // What an event changed is drawn now; one more frame only when somebody asks for it.
+    animating_ = false;
+    for (std::size_t i = 0; i < windows_.size();) {
+        if (!windows_[i].closing) {
+            ++i;
+            continue;
+        }
+        close_now(windows_[i].id);
+        if (ended_) break;
+        i = 0;
+    }
+    if (!ended_) draw();
+    if (ended_) end();
+    return !ended_;
+}
+
+}  // namespace finlet

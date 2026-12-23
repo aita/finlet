@@ -1,0 +1,116 @@
+/*
+ * Ui: everything a user interface has, put together. A control tree, its router, its fonts
+ * and pictures, and the windows they are shown in.
+ *
+ *     finlet::Ui ui(&platform);
+ *     ui.set_window(0, size, scale);
+ *     ui.router().add_root(root);
+ *     while (running) {
+ *         for (each event) ui.handle(event);
+ *         renderer.render(ui.frame(now));
+ *     }
+ *
+ * It keeps the pointer's shape, text input and the clipboard going through the Platform (or
+ * without one, for a test or an engine that does them itself). finlet::App (app/) also has the
+ * windows and the renderer.
+ */
+#ifndef FINLET_UI_HPP
+#define FINLET_UI_HPP
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "finlet/backend.hpp"
+#include "finlet/bitmap.hpp"
+#include "finlet/control.hpp"
+#include "finlet/draw.hpp"
+#include "finlet/input.hpp"
+#include "finlet/memory.hpp"
+#include "finlet/paint.hpp"
+#include "finlet/router.hpp"
+#include "finlet/style.hpp"
+#include "finlet/text.hpp"
+
+namespace finlet {
+
+class Ui {
+public:
+    /* The platform must outlive it. */
+    explicit Ui(Platform *platform = nullptr, StylesRef styles = make_styles());
+    Ui(const Ui &) = delete;
+    Ui &operator=(const Ui &) = delete;
+
+    Tree &tree() noexcept { return tree_; }
+    Router &router() noexcept { return router_; }
+    Fonts &fonts() noexcept { return fonts_; }
+    Textures &textures() noexcept { return textures_; }
+    Styles &styles() noexcept { return *tree_.styles(); }
+    Platform *platform() const noexcept { return platform_; }
+
+    // ---- windows ----
+    /* A window to draw, or its new size and scale. */
+    void set_window(WindowId window, Vec2 size, float scale);
+    /* One that is minimised or covered is left out of the frames. */
+    void set_window_shown(WindowId window, bool shown) noexcept;
+    void forget_window(WindowId window);
+    bool has_window(WindowId window) const noexcept { return find(window) != nullptr; }
+    Vec2 window_size(WindowId window) const noexcept;
+    float window_scale(WindowId window) const noexcept;
+
+    // ---- a frame ----
+    /* Input, and a window's changes. Whether the UI took it. */
+    bool handle(const Event &event);
+    /* Lays out and draws every window. What it returns is good until the next call. */
+    const Frame &frame(double now);
+    /* A new renderer needs every texture again. */
+    void forget_textures() noexcept;
+
+    // ---- text input and the clipboard ----
+    /* A control that text is typed into says so when it gets the focus, and whenever its
+       caret moves (`caret` in its own space). It ends when the focus goes elsewhere. */
+    void set_text_input(Control &control, TextInputKind kind, Rect caret);
+    void stop_text_input(const Control &control) noexcept;
+    /* The clipboard's text comes to the control, which has the focus, as a
+       ControlEventKind::text: later, not in this call. */
+    bool paste(Control &control);
+    void copy(std::string_view text);
+
+private:
+    struct Window {
+        WindowId id = 0;
+        basic::Vec2 size;
+        float scale = 1.0f;
+        bool shown = true;
+        Cursor cursor = Cursor::arrow;
+        bool typing = false;             // as told to the platform
+        TextInputKind kind = TextInputKind::text;
+        basic::Rect caret;
+        std::unique_ptr<DrawList> list;
+    };
+    struct TextInput {
+        ControlId control;
+        TextInputKind kind = TextInputKind::text;
+        basic::Rect caret;
+    };
+    Window *find(WindowId window) noexcept;
+    const Window *find(WindowId window) const noexcept;
+    void tell_platform(Window &window);
+
+    Platform *platform_;
+    Tree tree_;
+    Router router_;
+    Fonts fonts_;
+    Textures textures_;
+    Vector<Window> windows_;
+    TextInput input_;
+    ControlId pasting_;
+    std::string clipboard_;            // without a platform
+    std::optional<Event> answer_;      // ... to `paste`
+    Frame frame_;
+};
+
+}  // namespace finlet
+
+#endif

@@ -26,6 +26,7 @@ set(FINLET_SOURCES
     src/text.cpp
     src/theme.cpp
     src/tree.cpp
+    src/ui.cpp
 )
 add_library(finlet STATIC ${FINLET_SOURCES})
 add_library(finlet::finlet ALIAS finlet)
@@ -81,6 +82,7 @@ if(FINLET_TESTS)
         tests/test_style.cpp
         tests/test_text.cpp
         tests/test_tree.cpp
+        tests/test_ui.cpp
     )
     add_executable(finlet_tests ${FINLET_TEST_SOURCES})
     target_link_libraries(finlet_tests PRIVATE finlet finlet_flags)
@@ -200,5 +202,20 @@ if(FINLET_RENDERERS AND FINLET_WINDOW)
             ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/window/tests)
         target_link_libraries(finlet_renderer_tests PRIVATE finlet_renderers finlet_flags user32)
         add_test(NAME finlet_renderer_tests COMMAND finlet_renderer_tests)
+    endif()
+endif()
+
+# A program of its own (app/): windows, a renderer and the user interface together.
+if(FINLET_RENDERERS AND FINLET_WINDOW)
+    add_library(finlet_app STATIC app/src/app.cpp)
+    add_library(finlet::app ALIAS finlet_app)
+    target_include_directories(finlet_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app/include)
+    target_link_libraries(finlet_app PUBLIC finlet_renderers PRIVATE finlet_flags)
+    if(FINLET_TESTS AND WIN32)
+        add_executable(finlet_app_tests tests/main.cpp app/tests/test_app.cpp)
+        target_include_directories(finlet_app_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/window/tests)
+        target_link_libraries(finlet_app_tests PRIVATE finlet_app finlet_flags user32)
+        add_test(NAME finlet_app_tests COMMAND finlet_app_tests)
     endif()
 endif()

@@ -1,0 +1,130 @@
+#include <string>
+#include <vector>
+
+#include "controls.hpp"
+#include "finlet/ui.hpp"
+
+using namespace controls;
+
+namespace {
+
+struct Calls : Platform {
+    std::vector<std::string> log;
+    PlatformCapabilities capabilities() const override { return {}; }
+    void request_clipboard_text(WindowId w) override { log.push_back("paste " + std::to_string(w)); }
+    void set_clipboard_text(std::string_view t) override { log.push_back("copy " + std::string(t)); }
+    void set_cursor(WindowId w, Cursor c) override {
+        log.push_back("cursor " + std::to_string(w) + " " + std::to_string(static_cast<int>(c)));
+    }
+    void start_text_input(WindowId w, TextInputKind, basic::Rect r) override {
+        log.push_back("type " + std::to_string(w) + " " + std::to_string(static_cast<int>(r.x)));
+    }
+    void stop_text_input(WindowId w) override { log.push_back("stop " + std::to_string(w)); }
+    basic::Rect work_area(WindowId) override { return {}; }
+    WindowId create_window(const WindowDesc &) override { return 0; }
+    void destroy_window(WindowId) override {}
+    void set_window_rect(WindowId, basic::Rect) override {}
+    void set_window_title(WindowId, std::string_view) override {}
+    void focus_window(WindowId) override {}
+    bool open_url(std::string_view) override { return false; }
+    void wake() override {}
+    std::vector<std::string> take() { return std::exchange(log, {}); }
+};
+using Log = std::vector<std::string>;
+
+struct Typed : ControlDelegate {
+    std::string text;
+    bool event(Control &, const ControlEvent &e) override {
+        if (e.kind == ControlEventKind::text && e.phase == Phase::target) text += e.text;
+        return e.kind == ControlEventKind::text;
+    }
+};
+
+Event pointer(EventType type, WindowId w, float x, float y) {
+    Event e;
+    e.type = type;
+    e.window = w;
+    e.pos = {x, y};
+    if (type != EventType::pointer_move) e.button = PointerButton::left;
+    return e;
+}
+
+}  // namespace
+
+TEST(ui_many_windows) {
+    Typed typed;
+    Calls calls;
+    Ui ui(&calls);
+    ui.set_window(0, vec2(200, 100), 1);
+    ui.set_window(3, vec2(300, 200), 2);
+    for (WindowId w : {0u, 3u}) {
+        Control &root = ui.tree().create(LayoutKind::panel);
+        root.set_anchor(Anchor::full());
+        root.set_style(style::background, rgba8(1, 2, 3));
+        CHECK(ui.router().add_root(root, w));
+        Control &field = ui.tree().create(LayoutKind::place, &typed);
+        field.set_position(vec2(10, 10));
+        field.set_size(vec2(50, 20));
+        field.set_focusable(true);
+        field.set_cursor(Cursor::text);
+        ui.tree().add_child(root, field);
+        ui.set_text_input(field, TextInputKind::text, rect(5, 0, 1, 20));
+    }
+    const Frame &f = ui.frame(0);
+    CHECK_EQ(f.windows.size(), 2);
+    CHECK_EQ(f.windows[1].window, 3);
+    CHECK_EQ(f.windows[1].scale, 2);
+    CHECK_EQ(f.windows[1].lists[0]->vertices().size(), 4);
+    calls.take();
+
+    // The shape is that window's; so are the focus and the typing.
+    ui.handle(pointer(EventType::pointer_move, 3, 15, 15));
+    ui.handle(pointer(EventType::pointer_down, 3, 15, 15));
+    ui.handle(pointer(EventType::pointer_up, 3, 15, 15));
+    ui.frame(1);
+    CHECK((calls.take() == Log{"cursor 3 1", "type 3 15"}));
+    ui.frame(2);
+    CHECK(calls.take().empty());
+    Control &field = *ui.router().focused(3);
+    ui.set_text_input(field, TextInputKind::text, rect(9, 0, 1, 20));
+    ui.frame(3);
+    CHECK((calls.take() == Log{"type 3 19"}));
+
+    // The clipboard's answer goes to the control that asked.
+    CHECK(ui.paste(field));
+    Event answer;
+    answer.type = EventType::clipboard_text;
+    answer.window = 3;
+    answer.text = "hello";
+    CHECK(ui.handle(answer));
+    CHECK(typed.text == "hello");
+    CHECK(!ui.handle(answer));    // (nobody asked again)
+    CHECK((calls.take() == Log{"paste 3"}));
+    ui.router().clear_focus(3);
+    ui.handle(pointer(EventType::pointer_move, 3, 100, 100));
+    ui.frame(4);
+    CHECK((calls.take() == Log{"cursor 3 0", "stop 3"}));
+
+    ui.set_window_shown(0, false);
+    CHECK_EQ(ui.frame(5).windows.size(), 1);
+    ui.forget_window(3);
+    CHECK(!ui.has_window(3));
+    CHECK(ui.frame(6).windows.empty());
+}
+
+TEST(ui_clipboard_of_its_own) {
+    Typed typed;
+    Ui ui;
+    ui.set_window(0, vec2(200, 100), 1);
+    Control &c = ui.tree().create(LayoutKind::place, &typed);
+    c.set_focusable(true);
+    c.set_size(vec2(10, 10));
+    ui.router().add_root(c);
+    CHECK(!ui.paste(c));    // without the focus
+    CHECK(ui.router().focus(c));
+    ui.copy("abc");
+    CHECK(ui.paste(c));
+    ui.frame(0);
+    ui.frame(1);
+    CHECK(typed.text == "abc");
+}
