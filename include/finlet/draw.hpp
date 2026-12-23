@@ -108,6 +108,11 @@ enum class TextureFormat : std::uint8_t {
     a8,      // 1 byte a pixel, sampled as (a, a, a, a): white with that coverage, premultiplied
 };
 
+enum class TextureFilter : std::uint8_t {
+    linear,
+    nearest,   // big square pixels when it is drawn larger: pixel art, a picture zoomed in to edit
+};
+
 /*
  * A change to one of Finlet's own textures (TextureId::Owner::finlet). The
  * pixels belong to Finlet and stay valid until the next Frame is built; a
@@ -130,6 +135,7 @@ struct TextureRequest {
     std::uint32_t height = 0;
     const std::uint8_t *pixels = nullptr;
     std::uint32_t row_bytes = 0;   // bytes from one row of pixels to the next
+    TextureFilter filter = TextureFilter::linear;   // create
 };
 
 /* One window's part of a frame. */

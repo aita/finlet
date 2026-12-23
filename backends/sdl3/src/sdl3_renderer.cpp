@@ -66,6 +66,7 @@ void Renderer::apply(const TextureRequest &r) {
     if (r.kind == TextureRequest::Kind::create) {
         Texture &t = textures_[r.id.value];
         t.format = r.format;
+        t.filter = r.filter;
         t.width = r.width;
         t.height = r.height;
         t.rgba.assign(static_cast<std::size_t>(r.width) * r.height * 4, 0);
@@ -117,6 +118,7 @@ SDL_Texture *Renderer::texture_for(Target &target, TextureId id) {
                                        static_cast<int>(tex.width), static_cast<int>(tex.height));
         if (!up.texture) return nullptr;
         SDL_SetTextureBlendMode(up.texture, target.straight ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+        SDL_SetTextureScaleMode(up.texture, tex.filter == TextureFilter::nearest ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
         up.version = 0;
     }
     if (up.version != tex.version) {

@@ -63,11 +63,15 @@ FOREIGN = ("snakehead/",)
 
 def quoted_dirs(path: Path) -> list[Path]:
     """Where a quoted include of `path` may be: beside it, the core's include/ and tests/
-    (the test runner), stb, and the include/ of the backend it belongs to."""
+    (the test runner), stb, the include/ of the window library and the renderers, and that
+    of the backend it belongs to."""
     dirs = [path.parent, ROOT / "include", ROOT / "tests", ROOT / "third_party" / "stb"]
     parts = path.relative_to(ROOT).parts
     if parts[0] != "tests":
         dirs.append(ROOT / "window" / "include")
+        dirs.append(ROOT / "renderers" / "include")
+    if parts[1:2] == ("tests",):
+        dirs.append(ROOT / "window" / "tests")
     if parts[0] == "backends" and len(parts) > 2:
         dirs.append(ROOT / "backends" / parts[1] / "include")
     return dirs

@@ -159,3 +159,39 @@ if(FINLET_WINDOW)
         add_test(NAME finlet_window_tests COMMAND finlet_window_tests)
     endif()
 endif()
+
+# Finlet's renderers on graphics APIs (renderers/), for the windows of its windowing library:
+# OpenGL 3.3, Direct3D 11 and Vulkan 1.0. Nothing is linked for OpenGL and Vulkan: their
+# libraries are loaded when a program runs, and a system without one still starts. Vulkan needs
+# its headers to build (the Vulkan SDK, or FINLET_VULKAN_HEADERS); without them it is left out.
+option(FINLET_RENDERERS "Build Finlet's renderers" ON)
+option(FINLET_VULKAN "Build the Vulkan renderer, where its headers are" ON)
+if(FINLET_RENDERERS AND FINLET_WINDOW)
+    add_library(finlet_renderers STATIC renderers/src/renderers.cpp)
+    add_library(finlet::renderers ALIAS finlet_renderers)
+    target_include_directories(finlet_renderers PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/renderers/include)
+    target_link_libraries(finlet_renderers PUBLIC finlet_window PRIVATE finlet_flags)
+    if(WIN32)
+        target_sources(finlet_renderers PRIVATE renderers/src/opengl.cpp renderers/src/direct3d11.cpp)
+        target_compile_definitions(finlet_renderers PRIVATE FINLET_HAS_OPENGL FINLET_HAS_DIRECT3D11)
+        target_link_libraries(finlet_renderers PRIVATE user32 gdi32 opengl32 d3d11 dxgi d3dcompiler)
+        find_path(FINLET_VULKAN_HEADERS vulkan/vulkan.h
+            HINTS ENV VULKAN_SDK PATH_SUFFIXES Include include
+            DOC "The folder that has vulkan/vulkan.h")
+        if(FINLET_VULKAN AND FINLET_VULKAN_HEADERS)
+            target_sources(finlet_renderers PRIVATE renderers/src/vulkan.cpp)
+            target_compile_definitions(finlet_renderers PRIVATE FINLET_HAS_VULKAN)
+            target_include_directories(finlet_renderers SYSTEM PRIVATE ${FINLET_VULKAN_HEADERS})
+        elseif(FINLET_VULKAN)
+            message(STATUS "Finlet: no Vulkan headers, no Vulkan renderer")
+        endif()
+    endif()
+
+    if(FINLET_TESTS AND WIN32)
+        add_executable(finlet_renderer_tests tests/main.cpp renderers/tests/test_renderers.cpp)
+        target_include_directories(finlet_renderer_tests PRIVATE
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/window/tests)
+        target_link_libraries(finlet_renderer_tests PRIVATE finlet_renderers finlet_flags user32)
+        add_test(NAME finlet_renderer_tests COMMAND finlet_renderer_tests)
+    endif()
+endif()

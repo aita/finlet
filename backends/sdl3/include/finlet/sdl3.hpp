@@ -163,6 +163,7 @@ private:
 
     struct Texture {
         TextureFormat format = TextureFormat::rgba8;
+        TextureFilter filter = TextureFilter::linear;
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         Vector<std::uint8_t> rgba;   // premultiplied RGBA8, width * height * 4

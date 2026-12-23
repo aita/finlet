@@ -352,7 +352,6 @@ WindowId Win32::make(const WindowDesc &desc, WindowId id) {
     // Text input is off until a text field asks for it.
     ImmAssociateContextEx(hwnd, nullptr, 0);
     ShowWindow(hwnd, desc.popup ? SW_SHOWNOACTIVATE : SW_SHOW);
-    if (!desc.popup) SetForegroundWindow(hwnd);
     return id;
 }
 
