@@ -4,7 +4,7 @@ from typing import Final
 
 from _finlet import ffi, lib
 
-from finlet.control import Control, Root, controls, forget_names, shortcuts
+from finlet.control import Control, Root, controls, forget_names, name_index, shortcuts
 
 RENDERERS: Final = ("automatic", "opengl", "direct3d11", "vulkan")
 
@@ -243,7 +243,7 @@ class TestApp:
         """`what`: move, down, up, leave or wheel."""
         kinds = ("move", "down", "up", "leave", "wheel")
         e = ffi.new("fin_event *")
-        e.kind = kinds.index(what)
+        e.kind = name_index(kinds, what, "pointer")
         e.window = window
         e.x = x
         e.y = y
