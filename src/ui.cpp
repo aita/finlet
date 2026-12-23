@@ -95,13 +95,9 @@ void Ui::tell_platform(Window &w) {
     // The shape of the control that holds the mouse, or the one under it.
     Control *under = router_.holder(0, PointerButton::left);
     if (!under) under = router_.hovered();
-    WindowId shown_in = w.id;
-    bool here = false;
     Cursor cursor = Cursor::arrow;
-    if (under && router_.shows(*under)) {
-        const Control *root = &under->root();
-        for (Control *r : router_.roots(shown_in)) here = here || r == root;
-        for (Control *c = under; here && c; c = c->parent())
+    if (under && router_.window_of(*under) == w.id) {
+        for (const Control *c = under; c; c = c->parent())
             if (c->cursor() && !c->disabled()) {
                 cursor = *c->cursor();
                 break;

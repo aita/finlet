@@ -101,10 +101,12 @@ Control *Router::modal(WindowId window) const {
     return nullptr;
 }
 
-bool Router::shows(Control &control) const noexcept {
-    if (&control.tree() != &tree_) return false;
+std::optional<WindowId> Router::window_of(Control &control) const noexcept {
+    if (&control.tree() != &tree_) return std::nullopt;
     const ControlId top = control.root().id();
-    return std::any_of(roots_.begin(), roots_.end(), [&](const Root &r) { return r.id == top; });
+    for (const Root &r : roots_)
+        if (r.id == top) return r.window;
+    return std::nullopt;
 }
 
 bool Router::layout(WindowId window) {

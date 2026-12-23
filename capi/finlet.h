@@ -1,0 +1,288 @@
+/*
+ * Finlet for C, and through it for the languages that call C: python/ holds the widgets, in
+ * typed Python, for Snakehead and CPython.
+ *
+ * A program has one user interface at a time: `fin_open` makes it with a window, and
+ * `fin_step` runs it. `fin_open_test` makes one without windows, for tests.
+ *
+ * - A control, a window, a bitmap, a theme, a font and a name are numbers; 0 is none (window 0:
+ *   the main one). One that is gone is refused, never taken for another.
+ * - Text is UTF-8 and ends with a 0. A text that comes back is good until the next call.
+ * - Colours are 0xRRGGBBAA, alpha not multiplied in. Lengths are logical pixels.
+ * - Functions that return int give 1 when they did it and 0 when they did not, or a number.
+ * - All of it runs on the thread of `fin_open`. The callbacks run inside `fin_step`.
+ *
+ * The part between the two marks is also python/finlet_build.py's (tools/check_capi.py).
+ */
+#ifndef FINLET_H
+#define FINLET_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+#if defined(__GNUC__)
+#pragma GCC visibility push(default)
+#endif
+
+/* cdef begin */
+
+typedef struct { float x, y; } fin_vec2;
+typedef struct { float a, b, c, d; } fin_four;     /* x, y, width, height; or left, top, right, bottom */
+typedef struct { int font; float size; unsigned int color; } fin_text_look;
+
+enum { FIN_RENDERER_AUTO, FIN_RENDERER_OPENGL, FIN_RENDERER_DIRECT3D11, FIN_RENDERER_VULKAN };
+
+/* ---- what a control is told ---- */
+
+enum {
+    FIN_ENTER, FIN_EXIT, FIN_DOWN, FIN_UP, FIN_CLICK, FIN_DRAG, FIN_CANCEL, FIN_WHEEL, FIN_DRAG_START,
+    FIN_LONG_PRESS, FIN_DRAG_ENTER, FIN_DRAG_OVER, FIN_DRAG_LEAVE, FIN_DROP, FIN_DRAG_END, FIN_FOCUS,
+    FIN_BLUR, FIN_KEY, FIN_KEY_UP, FIN_CONFIRM, FIN_DISMISS, FIN_TEXT, FIN_COMPOSITION
+};
+enum { FIN_CAPTURE, FIN_TARGET, FIN_BUBBLE };
+
+typedef struct {
+    int kind, phase, window;
+    int pointer_kind;              /* 0 the mouse, 1 a finger, 2 a pen */
+    int button;                    /* 1 left, 2 right, 3 middle */
+    int clicks, mods, key, codepoint;
+    int repeat, precise, accepted;
+    int cursor, selection;         /* of a composition, in characters */
+    float x, y;                    /* in the control's space */
+    float start_x, start_y;
+    float delta_x, delta_y;
+    float pressure;
+    double time;
+    long long pointer, target, source, payload;
+    const char *text;
+} fin_event;
+
+/* What a control asks its callbacks for (fin_control_new); without, Finlet's own. */
+enum {
+    FIN_CALL_EVENT = 1, FIN_CALL_MEASURE = 2, FIN_CALL_WRAPS = 4, FIN_CALL_ARRANGE = 8,
+    FIN_CALL_DRAW = 16, FIN_CALL_DRAW_OVER = 32, FIN_CALL_HAS_POINT = 64, FIN_CALL_CAPTURE = 128
+};
+/* What happens to the program: a window's close button (1: the program decides), a window that
+   is gone, and each frame before it is drawn. */
+enum { FIN_APP_CLOSE, FIN_APP_CLOSED, FIN_APP_FRAME };
+
+/* `user` is the number given with the control or the shortcut. `width` below 0: not limited. */
+void fin_callbacks(
+    int (*event)(long long control, long long user, const fin_event *e),
+    fin_vec2 (*measure)(long long control, long long user, float width),
+    void (*arrange)(long long control, long long user, float x, float y, float width, float height),
+    void (*draw)(long long control, long long user, float width, float height, int over),
+    int (*has_point)(long long control, long long user, float x, float y),
+    void (*destroyed)(long long control, long long user),
+    int (*shortcut)(long long shortcut, long long user, int window),
+    int (*app)(int what, int window));
+
+/* ---- the program ---- */
+
+int fin_open(const char *title, float width, float height, int renderer);
+int fin_open_test(float width, float height, float scale);
+void fin_end(void);
+/* Waits at most `wait` seconds (below 0: no limit), handles what came and draws. 0: it ended. */
+int fin_step(double wait);
+void fin_animate(void);
+void fin_quit(void);
+double fin_now(void);
+const char *fin_renderer_name(void);
+/* Why the last call that can say so failed. */
+const char *fin_error(void);
+
+/* Without windows: gives an event (`kind` a FIN_IN_) as the system would; whether it was taken. */
+enum {
+    FIN_IN_MOVE, FIN_IN_DOWN, FIN_IN_UP, FIN_IN_LEAVE, FIN_IN_WHEEL, FIN_IN_KEY_DOWN, FIN_IN_KEY_UP,
+    FIN_IN_TEXT, FIN_IN_COMPOSITION, FIN_IN_RESIZE
+};
+int fin_test_send(const fin_event *e);
+int fin_test_frame(double now);
+int fin_test_triangles(int window);
+
+/* ---- windows ---- */
+
+enum { FIN_WINDOW_FIXED = 1, FIN_WINDOW_PLAIN = 2 };   /* not resizable; without a title bar */
+int fin_window_open(const char *title, float x, float y, float width, float height, int parent, int flags);
+int fin_window_close(int window);
+int fin_window_exists(int window);
+void fin_window_title(int window, const char *title);
+void fin_window_place(int window, float x, float y, float width, float height);
+void fin_window_focus(int window);
+fin_vec2 fin_window_size(int window);
+float fin_window_scale(int window);
+void fin_window_clear_color(unsigned int color);
+int fin_window_save_picture(int window, const char *path);
+
+/* ---- controls ---- */
+
+enum {
+    FIN_LAYOUT_PLACE, FIN_LAYOUT_PANEL, FIN_LAYOUT_FLEX, FIN_LAYOUT_GRID, FIN_LAYOUT_CENTER,
+    FIN_LAYOUT_SCROLL, FIN_LAYOUT_CUSTOM
+};
+/* Set with fin_set and read with fin_get: the numbers in a, b, c, d. */
+enum {
+    FIN_POSITION, FIN_SIZE, FIN_MIN_SIZE,
+    FIN_MAX_SIZE,                    /* below 0: no limit */
+    FIN_ANCHOR,                      /* fractions; a below 0: none */
+    FIN_OFFSET, FIN_VISIBLE, FIN_GROW, FIN_SHRINK,
+    FIN_BASIS,                       /* below 0: none */
+    FIN_ALIGN_SELF, FIN_JUSTIFY_SELF, FIN_DIRECTION, FIN_JUSTIFY, FIN_ALIGN, FIN_WRAP, FIN_COLUMNS,
+    FIN_SCROLL_AXES, FIN_SCROLL, FIN_Z, FIN_SCALE, FIN_PIVOT, FIN_OPACITY, FIN_CLIPS,
+    FIN_TAKES_POINTER,
+    FIN_CURSOR,                      /* below 0: none */
+    FIN_DISABLED, FIN_MODAL, FIN_FOCUSABLE,
+    FIN_DESIGN_SIZE,                 /* 0, 0: none */
+    FIN_PLACE,                       /* the position, now, without a layout */
+    /* read only */
+    FIN_RECT = 64, FIN_CONTENT_RECT, FIN_WINDOW_RECT, FIN_NEEDED_SIZE, FIN_VIEW_SIZE,
+    FIN_CONTENTS_SIZE, FIN_MAX_SCROLL, FIN_SHOWN
+};
+long long fin_control_new(int layout, int calls, long long user);
+int fin_control_exists(long long control);
+int fin_control_destroy(long long control);
+int fin_control_add(long long parent, long long child, int index);    /* below 0: last */
+int fin_control_detach(long long control);
+long long fin_control_parent(long long control);
+int fin_set(long long control, int what, float a, float b, float c, float d);
+fin_four fin_get(long long control, int what);
+void fin_mark_layout(long long control);
+int fin_place(long long control, float x, float y, float width, float height);    /* in `arrange` */
+fin_vec2 fin_to_window(long long control, float x, float y);
+fin_vec2 fin_from_window(long long control, float x, float y);
+int fin_reveal(long long scroll, long long inside);
+int fin_root_add(long long control, int window);
+int fin_root_remove(long long control);
+int fin_window_of(long long control);     /* below 0: it is not shown */
+
+/* ---- styles ---- */
+
+enum { FIN_STYLE_NUMBER, FIN_STYLE_LENGTH, FIN_STYLE_SIDES, FIN_STYLE_PAIR, FIN_STYLE_COLOR,
+       FIN_STYLE_BACKGROUND, FIN_STYLE_FONT };
+int fin_name(const char *text);
+int fin_declare_value(const char *name, int kind, int layout);
+int fin_declare_part(const char *name);
+long long fin_declare_state(const char *name);
+int fin_declare_type(const char *name, int base);
+int fin_set_type(long long control, int type);
+int fin_set_classes(long long control, const char *names);
+int fin_set_state(long long control, long long state, int on);
+long long fin_states(long long control);
+int fin_style_set_number(long long control, int name, float value);
+int fin_style_set_sides(long long control, int name, float left, float top, float right, float bottom);
+int fin_style_set_color(long long control, int name, unsigned int color);
+int fin_style_set_font(long long control, int name, int font);
+int fin_style_clear(long long control, int name);
+/* `states` below 0: as it is now. */
+float fin_style_number(long long control, int name, int part, long long states, float fallback);
+unsigned int fin_style_color(long long control, int name, int part, long long states, unsigned int fallback);
+fin_four fin_style_sides(long long control, int name, int part, long long states);
+fin_text_look fin_style_text(long long control, int part, long long states);
+int fin_theme_default(int light);
+int fin_theme_parse(const char *json, int base);     /* 0: see fin_error */
+void fin_theme_picture(const char *name, int bitmap);
+int fin_set_theme(long long control, int theme);     /* control 0: the program's */
+int fin_set_style_parent(long long root, long long control);
+
+/* ---- input ---- */
+
+int fin_focus(long long control);
+void fin_clear_focus(int window);
+long long fin_focused(int window);
+int fin_focus_next(int window, int back);
+int fin_capture(long long control, long long pointer);
+void fin_release(long long control, long long pointer);
+int fin_start_drag(long long control, long long payload, long long pointer);
+int fin_cancel_drag(long long pointer);
+long long fin_hovered(long long pointer);
+void fin_text_input(long long control, int kind, float x, float y, float width, float height);
+void fin_text_input_end(long long control);
+void fin_copy(const char *text);
+int fin_paste(long long control);
+/* `scope` 0: anywhere. */
+long long fin_shortcut(int character, int key, int mods, long long scope, long long user);
+int fin_shortcut_remove(long long shortcut);
+int fin_key(const char *name);     /* "f5", "delete"; 0: no such key */
+
+/* ---- the system ---- */
+
+/* `filters`: "Pictures|*.png;*.jpg|All files|*.*". NULL when the user gave up. */
+const char *fin_ask_open(int window, const char *title, const char *filters);
+const char *fin_ask_save(int window, const char *title, const char *name, const char *extension, const char *filters);
+int fin_open_url(const char *url);
+
+/* ---- text ---- */
+
+int fin_font_load(const char *path, int face);
+int fin_font_family(const char *name, int font);
+int fin_font_default(void);
+float fin_font_baseline(int font, float size);
+float fin_text_width(int font, float size, const char *text);
+int fin_text_offset(int font, float size, const char *text, float x);     /* in bytes */
+fin_vec2 fin_text_size(int font, float size, const char *text, float wrap);
+/* Each line's first and end byte, in `out`, up to `room` numbers. How many lines there are. */
+int fin_text_lines(int font, float size, const char *text, float wrap, int *out, int room);
+
+/* ---- drawing: in `draw`, in the control's space ---- */
+
+void fin_draw_save(void);
+void fin_draw_restore(void);
+void fin_draw_move(float x, float y);
+void fin_draw_zoom(float scale);
+void fin_draw_fade(float opacity);
+void fin_draw_clip(float x, float y, float width, float height);
+void fin_draw_unclip(void);
+void fin_draw_rect(float x, float y, float width, float height, float radius, unsigned int color);
+void fin_draw_frame(float x, float y, float width, float height, float radius, float line, unsigned int color);
+void fin_draw_line(float x0, float y0, float x1, float y1, float line, unsigned int color);
+/* `points`: x and y of each. */
+void fin_draw_lines(const float *points, int count, float line, unsigned int color, int closed);
+void fin_draw_shape(const float *points, int count, unsigned int color);
+void fin_draw_bitmap(int bitmap, float x, float y, float width, float height, unsigned int tint);
+void fin_draw_bitmap_part(int bitmap, float x, float y, float width, float height, float from_x, float from_y,
+                          float from_width, float from_height, unsigned int tint);
+void fin_draw_box(long long control, float x, float y, float width, float height, int part, long long states);
+void fin_draw_focus_ring(long long control, float x, float y, float width, float height);
+float fin_draw_text(int font, float size, const char *text, float x, float baseline, unsigned int color);
+enum { FIN_START, FIN_MIDDLE, FIN_STOP };
+enum { FIN_TEXT_WRAP = 1, FIN_TEXT_CLIP = 2, FIN_TEXT_SHORTEN = 4 };
+void fin_draw_text_box(int font, float size, const char *text, float x, float y, float width, float height,
+                       unsigned int color, int align_x, int align_y, int flags);
+
+/* ---- bitmaps: pixels that a program changes ---- */
+
+enum { FIN_BLEND_NORMAL, FIN_BLEND_ERASE, FIN_BLEND_MULTIPLY, FIN_BLEND_SCREEN, FIN_BLEND_ADD,
+       FIN_BLEND_REPLACE };
+/* `smooth` 0: big square pixels when it is drawn larger. */
+int fin_bitmap_new(int width, int height, int smooth);
+int fin_bitmap_load(const char *path, int smooth);
+int fin_bitmap_decode(const void *file, int size, int smooth);
+int fin_bitmap_save(int bitmap, const char *path);     /* PNG */
+int fin_bitmap_free(int bitmap);
+int fin_bitmap_width(int bitmap);
+int fin_bitmap_height(int bitmap);
+unsigned int fin_bitmap_pixel(int bitmap, int x, int y);
+/* RGBA, a byte each, alpha not multiplied in. */
+int fin_bitmap_read(int bitmap, int x, int y, int width, int height, void *pixels);
+int fin_bitmap_write(int bitmap, int x, int y, int width, int height, const void *pixels);
+void fin_bitmap_fill(int bitmap, int x, int y, int width, int height, unsigned int color, int blend);
+void fin_bitmap_flood(int bitmap, int x, int y, unsigned int color, int tolerance);
+/* The brush of the strokes that follow. */
+void fin_brush(unsigned int color, float hardness, float spacing, float flow, int blend);
+void fin_bitmap_dab(int bitmap, float x, float y, float diameter);
+/* Returns what to give as `carry` for the next piece; 0 starts a stroke. */
+float fin_bitmap_stroke(int bitmap, float x0, float y0, float diameter0, float x1, float y1, float diameter1,
+                        float carry);
+void fin_bitmap_blend(int to, int x, int y, int from, int from_x, int from_y, int width, int height,
+                      float opacity, int blend);
+
+/* cdef end */
+
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
+#ifdef __cplusplus
+}
+#endif
+
+#endif

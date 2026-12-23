@@ -169,7 +169,9 @@ public:
     /* The window's topmost visible modal root, or null: it alone takes the input. */
     Control *modal(WindowId window) const;
     /* Whether the control is in a root shown in some window. */
-    bool shows(Control &control) const noexcept;
+    bool shows(Control &control) const noexcept { return window_of(control).has_value(); }
+    /* The window it is shown in, or none. */
+    std::optional<WindowId> window_of(Control &control) const noexcept;
 
     /* Lays out the window's roots that need it. Whether one did. */
     bool layout(WindowId window);
