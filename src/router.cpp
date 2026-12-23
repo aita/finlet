@@ -173,6 +173,38 @@ bool Router::is_held(const Control &control) const noexcept {
     return false;
 }
 
+// ---- the states that styles select ----
+
+/* Brings a control's states up to date; before any handler hears of the change. */
+void Router::note_states(ControlId id) {
+    Control *c = tree_.get(id);
+    if (!c) return;
+    StateMask now = state::none;
+    if (is_hovered(*c)) now |= state::hover;
+    if (is_held(*c)) now |= state::held;
+    if (is_focused(*c)) now |= by_keys_ ? state::focus | state::focus_visible : state::focus;
+    c->assign_states(state::hover | state::held | state::focus | state::focus_visible, now);
+}
+
+/* The last input was a key, or a press. */
+void Router::note_input(bool by_keys) {
+    if (by_keys_ == by_keys) return;
+    by_keys_ = by_keys;
+    for (const Focus &f : focuses_) note_states(f.control);
+}
+
+Router::~Router() {
+    Vector<ControlId> ids;
+    for (const Focus &f : focuses_) ids.push_back(f.control);
+    for (const Pointer &p : pointers_) {
+        ids.push_back(p.hover);
+        for (const Press &x : p.presses) ids.push_back(x.holder);
+    }
+    focuses_.clear();
+    pointers_.clear();
+    for (ControlId id : ids) note_states(id);
+}
+
 // ---- giving events ----
 
 ControlEvent Router::event_of(const Pointer &p, ControlEventKind kind, const Press *press) {
@@ -235,6 +267,8 @@ void Router::give(std::uint64_t pointer, PointerButton button, ControlId to) {
     const ControlId old = x->holder;
     x->holder = to;
     x->no_click = true;
+    note_states(old);
+    note_states(to);
     const ControlEvent e = event_of(*p, ControlEventKind::cancel, x);
     if (Control *c = tree_.get(old)) send(*c, e, Phase::target, p->pos);
 }
@@ -248,6 +282,7 @@ void Router::drop_press(std::uint64_t pointer, PointerButton button) {
     const ControlEvent e = event_of(*p, ControlEventKind::cancel, x);
     const basic::Vec2 at = p->pos;
     p->presses.erase(p->presses.begin() + (x - p->presses.data()));
+    note_states(old);
     if (p->drag && p->drag->button == button) end_drag(pointer, false);
     if (Control *c = tree_.get(old)) send(*c, e, Phase::target, at);
 }
@@ -289,6 +324,7 @@ void Router::release(const Control &control, std::uint64_t pointer) {
             x.no_click = true;
         }
     }
+    note_states(control.id());
 }
 
 // ---- gestures ----
@@ -503,6 +539,8 @@ void Router::hover(std::uint64_t pointer) {
     const ControlId now = found ? found->id() : ControlId{}, old = p->hover;
     if (now == old) return;
     p->hover = now;
+    note_states(old);
+    note_states(now);
     const basic::Vec2 at = p->pos;
     ControlEvent e = event_of(*p, ControlEventKind::exit);
     if (Control *c = live(old)) send(*c, e, Phase::target, at);
@@ -558,6 +596,7 @@ void Router::set_focus(WindowId window, ControlId to) {
         const ControlId old = f->control;
         if (old == to) return;
         focuses_.erase(focuses_.begin() + (f - focuses_.data()));
+        note_states(old);
         ControlEvent e;
         e.kind = ControlEventKind::blur;
         e.window = window;
@@ -569,6 +608,7 @@ void Router::set_focus(WindowId window, ControlId to) {
     Control *c = tree_.get(to);
     if (!c || !may_focus(*c, window) || slot()) return;
     focuses_.push_back({window, to});
+    note_states(to);
     for (Control *p = c->parent(); p; p = p->parent())
         if (p->kind() == LayoutKind::scroll) p->reveal(*c);
     ControlEvent e;
@@ -620,7 +660,7 @@ Vector<ControlId> Router::focus_order(WindowId window) const {
 }
 
 bool Router::focus_next(WindowId window, bool back) {
-    by_keys_ = true;
+    note_input(true);
     const Control *from = usable_focus(window);
     const Vector<ControlId> order = focus_order(window);
     if (order.empty()) return false;
@@ -637,7 +677,7 @@ bool Router::focus_next(WindowId window, bool back) {
 /* To the neighbour the control names, or to the control whose middle is nearest that
    way: the distance along the arrow plus twice the distance across it. */
 bool Router::move_focus(WindowId window, Arrow arrow) {
-    by_keys_ = true;
+    note_input(true);
     layout(window);
     const Control *from = usable_focus(window);
     if (!from) return false;
@@ -679,14 +719,14 @@ bool Router::give_focused(WindowId window, ControlEvent e, bool bubble) {
 }
 
 bool Router::confirm(WindowId window) {
-    by_keys_ = true;
+    note_input(true);
     ControlEvent e;
     e.kind = ControlEventKind::confirm;
     return give_focused(window, e, false);   // (a button inside a button: the inner one's alone)
 }
 
 bool Router::dismiss(WindowId window) {
-    by_keys_ = true;
+    note_input(true);
     ControlEvent e;
     e.kind = ControlEventKind::dismiss;
     return give_focused(window, e);
@@ -695,7 +735,7 @@ bool Router::dismiss(WindowId window) {
 // ---- keys ----
 
 bool Router::key_down(const Event &e) {
-    if (!is_modifier(e.key)) by_keys_ = true;
+    if (!is_modifier(e.key)) note_input(true);
     const auto held = [&](const HeldKey &k) { return k.key == e.key; };
     const bool ours = std::any_of(keys_.begin(), keys_.end(), held);
     const bool repeat = e.repeat || ours;
@@ -830,7 +870,8 @@ bool Router::pressed(const Event &e) {
         x.clicks = count_click(e, x.holder);
     }
     p->presses.push_back(x);
-    by_keys_ = false;
+    note_states(x.holder);
+    note_input(false);
     if (!target) return true;
     const ControlEvent down = event_of(*p, ControlEventKind::down, &x);
     for (const Control *c = target; c && !c->disabled(); c = c->parent()) {
@@ -855,6 +896,7 @@ bool Router::released(const Event &e) {
         const Press press = *x;
         ControlEvent up = event_of(*p, ControlEventKind::up, x);
         p->presses.erase(p->presses.begin() + (x - p->presses.data()));
+        note_states(press.holder);
         if (p->drag && p->drag->button == e.button) end_drag(e.pointer, true);
         Control *c = live(press.holder);
         if (c) dispatch(*c, up, e.pos);
@@ -950,6 +992,11 @@ void Router::update(double time) {
         if (p->drag->fresh || !live(p->drag->source) || !((under ? under->id() : ControlId{}) == p->drag->under))
             drag_over(id);
     }
+    // (What the pointers and the focus did may have styles that change a layout.)
+    windows.clear();
+    for (const Root &r : roots_)
+        if (std::find(windows.begin(), windows.end(), r.window) == windows.end()) windows.push_back(r.window);
+    for (WindowId w : windows) layout(w);
 }
 
 }  // namespace finlet

@@ -493,3 +493,90 @@ TEST(style_parents_make_no_loop) {
     // A control's link counts once it is a root again.
     CHECK(in_b.set_style_parent(a.id()) && f.tree.detach(in_b) && in_b.style_parent() == a.id());
 }
+
+// ---- the router ----
+
+TEST(style_states_follow_the_router) {
+    Styled f;
+    f.tree.set_default_theme(f.theme({{"Button:hover", "padding", 5.0f}}));
+    Control &root = f.make(LayoutKind::place, nullptr, rect(0, 0, 200, 200));
+    Control &a = f.make(LayoutKind::place, &root, rect(0, 0, 50, 50)), &b = f.make(LayoutKind::place, &root, rect(100, 0, 50, 50));
+    a.set_type(f.button);
+    a.set_focusable(true);
+    b.set_focusable(true);
+    {
+        Router router(f.tree);
+        router.set_window_size(0, vec2(400, 300));
+        CHECK(router.add_root(root));
+        const auto pointer = [&](EventType t, float x) {
+            Event e;
+            e.type = t;
+            e.pos = {x, 10};
+            if (t != EventType::pointer_move) e.button = PointerButton::left;
+            router.handle(e);
+        };
+        const auto tab = [&] {
+            Event e;
+            e.type = EventType::key_down;
+            e.key = Key::tab;
+            router.handle(e);
+            e.type = EventType::key_up;
+            router.handle(e);
+        };
+        router.update(0);
+        pointer(EventType::pointer_move, 10);
+        CHECK(a.states() == state::hover && root.states() == 0);
+        router.update(0);
+        CHECK(is(a.padding(), 5, 5, 5, 5) && !f.tree.needs_layout(root, vec2(400, 300)));
+        pointer(EventType::pointer_down, 10);
+        CHECK(a.states() == (state::hover | state::held | state::focus));
+        pointer(EventType::pointer_move, 110);
+        CHECK(a.states() == (state::held | state::focus) && b.states() == state::hover);
+        a.set_disabled(true);
+        CHECK(a.states() == (state::focus | state::disabled));
+        a.set_disabled(false);
+        pointer(EventType::pointer_up, 110);
+        CHECK(a.states() == state::focus);
+        tab();
+        CHECK(a.states() == 0 && b.states() == (state::hover | state::focus | state::focus_visible));
+        pointer(EventType::pointer_down, 110);   // a press: no ring any more
+        CHECK(b.states() == (state::hover | state::held | state::focus));
+        router.release(b);
+        CHECK(b.states() == (state::hover | state::focus));
+        b.set_visible(false);
+        router.update(0);
+        CHECK(b.states() == 0);
+        tab();
+        CHECK(a.states() == (state::focus | state::focus_visible));
+    }
+    CHECK(a.states() == 0);   // no router, no states
+}
+
+TEST(style_a_handler_sees_the_states_of_its_event) {
+    struct Watch : ControlDelegate {
+        StateMask down = 0, up = 0, blur = 0;
+        bool event(Control &c, const ControlEvent &e) override {
+            if (e.kind == ControlEventKind::down) down = c.states();
+            if (e.kind == ControlEventKind::up) up = c.states();
+            if (e.kind == ControlEventKind::blur) blur = c.states() | 256;
+            return false;
+        }
+    } watch;
+    Tree tree;
+    Router router(tree);
+    router.set_window_size(0, vec2(100, 100));
+    Control &c = tree.create(LayoutKind::place, &watch);
+    c.set_size(vec2(50, 50));
+    c.set_focusable(true);
+    CHECK(router.add_root(c));
+    Event e;
+    e.button = PointerButton::left;
+    e.pos = {5, 5};
+    e.type = EventType::pointer_down;
+    router.handle(e);
+    e.type = EventType::pointer_up;
+    router.handle(e);
+    router.clear_focus();
+    CHECK(watch.down == (state::hover | state::held | state::focus));
+    CHECK(watch.up == (state::hover | state::focus) && watch.blur == (state::hover | 256));
+}

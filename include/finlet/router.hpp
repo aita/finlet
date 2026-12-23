@@ -147,6 +147,7 @@ class Router {
 public:
     /* The tree must outlive the router. */
     explicit Router(Tree &tree) noexcept : tree_(tree) {}
+    ~Router();
     Router(const Router &) = delete;
     Router &operator=(const Router &) = delete;
 
@@ -329,6 +330,8 @@ private:
     static ControlEvent event_of(const Pointer &p, ControlEventKind kind, const Press *press = nullptr);
     static ControlEvent event_of(const Pointer &p, ControlEventKind kind, const Drag &drag);
 
+    void note_states(ControlId id);
+    void note_input(bool by_keys);
     static bool send(Control &c, ControlEvent e, Phase phase, basic::Vec2 at);
     ControlId dispatch(Control &target, ControlEvent e, basic::Vec2 at, bool bubble = true);   // who handled it
 
