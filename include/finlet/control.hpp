@@ -1,0 +1,412 @@
+/*
+ * The control tree and its layout.
+ *
+ * A Tree owns its Controls. A Control is a rectangle: its place in the tree,
+ * what the program asked of its layout, and the rectangle the layout gave it.
+ * What a widget adds (its content's size, its own arrangement of children) it
+ * tells through a ControlDelegate; the core knows no widget.
+ *
+ * Names for controls: a Control * is valid until the control is destroyed. Code
+ * that keeps a control for longer (a binding, a widget in another language)
+ * keeps its ControlId, and asks Tree::get, which gives null once it is gone.
+ *
+ * The layout has two halves:
+ * - measure, from the leaves up: a control's minimum size is its content's size
+ *   plus its padding, raised to its min_size; a container's content is what its
+ *   visible children need, each with its margin. A control whose height depends
+ *   on its width (wrapped text, or a container holding some) is also measured at
+ *   the width it gets: widths go down, heights come back up.
+ * - arrange, from the root down: a container gives each visible child its place
+ *   inside its own padding; a child of a control that is no container is placed
+ *   by its anchor, or stays where it was put, as big as asked or as its minimum.
+ *
+ * Setters return false, and store nothing, for a value that makes no sense (not
+ * finite, a negative length, anchors out of order); lengths and positions are at
+ * most max_length. All of it runs on Finlet's one thread.
+ */
+#ifndef FINLET_CONTROL_HPP
+#define FINLET_CONTROL_HPP
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <utility>
+
+#include "finlet/memory.hpp"
+#include "finlet/types.hpp"
+
+namespace finlet {
+
+class Control;
+class Tree;
+
+/* The largest length, position or weight a control takes (either sign). */
+inline constexpr float max_length = 1.0e9f;
+/* For max_size: no limit. */
+inline constexpr float unlimited = std::numeric_limits<float>::infinity();
+
+/* A control by number; one that was destroyed is not taken for a later one. */
+struct ControlId {
+    std::uint32_t index = 0;        // 0: no control
+    std::uint32_t generation = 0;
+
+    constexpr bool none() const noexcept { return index == 0; }
+    friend constexpr bool operator==(ControlId, ControlId) noexcept = default;
+};
+
+/* How a control lays out its children. */
+enum class LayoutKind : std::uint8_t {
+    place,    // by their anchors, or where they were put; its content size is the delegate's
+    panel,    // the same, and its content size is what its anchored children need
+    flex,     // in a row or a column, by a subset of CSS flexbox
+    grid,     // in cells, filled left to right and top to bottom
+    center,   // at their minimum size, centred
+    scroll,   // at the view's size or their own when bigger, moved by scroll_offset
+    custom,   // by the delegate: content_size and arrange
+};
+
+enum class Direction : std::uint8_t { row, column };
+
+/* Where a control sits in the room it has across a line, or in a cell: over all
+   of it, or at its own size at the start, the centre or the end. */
+enum class Align : std::uint8_t { stretch, start, center, end };
+
+/* A child's own Align; `automatic` takes its container's. */
+enum class AlignSelf : std::uint8_t { automatic, stretch, start, center, end };
+
+/* Where the room nobody grew into goes along a flex line. */
+enum class Justify : std::uint8_t { start, center, end, space_between, space_around, space_evenly };
+
+/* What a root with a design size does with a canvas of another shape. */
+enum class ScaleMode : std::uint8_t {
+    expand,   // grows along the longer axis, to fill the canvas
+    fit,      // keeps the design size, centred, with empty bands
+};
+
+/* What a control's children fill, as fractions of its rectangle inside the
+   padding, 0..1. Equal left and right (or top and bottom): a point, where the
+   same fraction of the child sits. */
+struct Anchor {
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+
+    static constexpr Anchor full() noexcept { return {0.0f, 0.0f, 1.0f, 1.0f}; }
+    static constexpr Anchor point(float x, float y) noexcept { return {x, y, x, y}; }
+    friend constexpr bool operator==(Anchor, Anchor) noexcept = default;
+};
+
+/* From a root's own space to its canvas: canvas = offset + root * scale. */
+struct RootTransform {
+    float scale = 1.0f;
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+/*
+ * What a widget tells the core about its control. One delegate may serve many
+ * controls (Control::user tells them apart); it must outlive them.
+ *
+ * The measuring functions must not change any control. The tree refuses changes
+ * to its structure while it measures; a property set then takes effect at the
+ * next layout.
+ */
+class ControlDelegate {
+public:
+    virtual ~ControlDelegate() = default;
+
+    /* The room the content needs, inside the padding (LayoutKind::place, custom).
+       With a width: the height it needs at that width (its width is not read).
+       Without: the narrowest width it can take, and its height with nothing
+       wrapped. */
+    virtual Vec2 content_size(Control &control, std::optional<float> width);
+    /* Whether content_size's height depends on the width. */
+    virtual bool height_depends_on_width(Control &control);
+    /* LayoutKind::custom: gives the children their places, with Tree::place or
+       Tree::place_rounded, in `content` (the control's rectangle inside its
+       padding, in its own space). It may add, remove and change controls inside
+       this one: this layout still sees them. */
+    virtual void arrange(Control &control, Rect content);
+    /* The control is being destroyed: the last call for it. It is out of the
+       tree, but still has its children; none of them can be moved or kept. */
+    virtual void destroyed(Control &control);
+};
+
+class Control {
+public:
+    Control(const Control &) = delete;
+    Control &operator=(const Control &) = delete;
+
+    ControlId id() const noexcept { return id_; }
+    Tree &tree() const noexcept { return tree_; }
+    LayoutKind kind() const noexcept { return kind_; }
+    ControlDelegate *delegate() const noexcept { return delegate_; }
+    /* What the binding or widget keeps with the control; the core does not read it. */
+    std::uint64_t user() const noexcept { return user_; }
+    void set_user(std::uint64_t v) noexcept { user_ = v; }
+
+    // ---- the tree (changed through Tree) ----
+    Control *parent() const noexcept { return parent_; }
+    /* Back to front: a later child is drawn over an earlier one. */
+    std::span<Control *const> children() const noexcept { return children_; }
+    /* The top of the tree this control is in (itself without a parent). */
+    Control &root() noexcept;
+    /* Whether this is `ancestor` or a control inside it. */
+    bool inside(const Control &ancestor) const noexcept;
+
+    // ---- where it is ----
+    /* The rectangle the layout gave it, padding included, in its parent's space
+       (a root's: the canvas's, or its design space). */
+    Rect rect() const noexcept { return as<Rect>(rect_); }
+    /* The part inside the padding, in its own space (0, 0: its top-left corner). */
+    Rect content_rect() const noexcept { return as<Rect>(content_box()); }
+    /* The least the layout gives it: measured now, or kept from this layout. */
+    Vec2 min_size();
+    /* The height it needs at `width` (its padding included in both). */
+    float height_for(float width);
+    /* A root's space to the canvas; the identity without a design size. */
+    RootTransform root_transform() const noexcept { return root_transform_; }
+
+    // ---- what was asked ----
+    /* The position in the parent: of an anchored control, how far it is moved from
+       its anchor point (on an axis where it stretches: nothing, see offset). A
+       container ignores it. */
+    Vec2 position() const noexcept { return as<Vec2>(position_); }
+    bool set_position(Vec2 v);
+    /* Moves the control now, without a layout: set_position for a control that is
+       not anchored; an anchored one's position changes by as much as it moves. */
+    bool move_to(Vec2 v);
+    /* The size asked for, for a control that neither a container nor two anchors
+       size; its minimum size wins. */
+    Vec2 size() const noexcept { return as<Vec2>(size_); }
+    bool set_size(Vec2 v);
+
+    /* A control that is not visible takes no room (nor do the ones inside it). */
+    bool visible() const noexcept { return visible_; }
+    void set_visible(bool v);
+
+    /* At least this big, padding included, whatever the content. */
+    Vec2 min_size_asked() const noexcept { return as<Vec2>(min_); }
+    bool set_min_size(Vec2 v);
+    /* Growing and stretching stop here (`unlimited`: they do not); the minimum wins. */
+    Vec2 max_size() const noexcept { return {max_.x, max_.y}; }
+    bool set_max_size(Vec2 v);
+
+    std::optional<Anchor> anchor() const noexcept { return anchor_; }
+    bool set_anchor(std::optional<Anchor> v);
+    /* How far each edge is inset from its anchor, on an axis that stretches. */
+    Edges offset() const noexcept { return as_edges(offset_); }
+    bool set_offset(Edges v);
+
+    /* Room between the edges and the content, and around the control in a container. */
+    Edges padding() const noexcept { return as_edges(padding_); }
+    bool set_padding(Edges v);
+    Edges margin() const noexcept { return as_edges(margin_); }
+    bool set_margin(Edges v);
+
+    // ---- in a flex or a grid ----
+    /* The share of the free room it takes (0: none). */
+    float grow() const noexcept { return grow_; }
+    bool set_grow(float v);
+    /* The share of the missing room it gives up, times its basis (flex). */
+    float shrink() const noexcept { return shrink_; }
+    bool set_shrink(float v);
+    /* Its size along the line before growing or shrinking (none: its minimum size). */
+    std::optional<float> basis() const noexcept { return basis_; }
+    bool set_basis(std::optional<float> v);
+    /* Across a flex line; up and down in a grid cell. */
+    AlignSelf align_self() const noexcept { return align_self_; }
+    void set_align_self(AlignSelf v);
+    /* Along a grid cell. */
+    AlignSelf justify_self() const noexcept { return justify_self_; }
+    void set_justify_self(AlignSelf v);
+
+    // ---- as a container ----
+    /* Flex and grid: the room between children, and between lines. */
+    float gap() const noexcept { return gap_; }
+    bool set_gap(float v);
+    /* Flex. */
+    Direction direction() const noexcept { return direction_; }
+    void set_direction(Direction v);
+    Justify justify() const noexcept { return justify_; }
+    void set_justify(Justify v);
+    Align align() const noexcept { return align_; }
+    void set_align(Align v);
+    bool wrap() const noexcept { return wrap_; }
+    void set_wrap(bool v);
+    /* Grid: at least 1. */
+    std::uint32_t columns() const noexcept { return columns_; }
+    bool set_columns(std::uint32_t v);
+
+    // ---- LayoutKind::scroll ----
+    /* The axes that scroll: down only by default. */
+    bool scrolls_x() const noexcept { return scrolls_x_; }
+    bool scrolls_y() const noexcept { return scrolls_y_; }
+    void set_scroll_axes(bool x, bool y);
+    /* The room a position bar takes beside contents that overflow. */
+    float gutter() const noexcept { return gutter_; }
+    bool set_gutter(float v);
+    /* The size the contents are seen through, and theirs, at the last layout. */
+    Vec2 view_size() const noexcept { return as<Vec2>(view_); }
+    Vec2 contents_size() const noexcept { return as<Vec2>(contents_); }
+    /* How far the contents are moved left and up: 0..max_scroll. */
+    Vec2 scroll_offset() const noexcept { return as<Vec2>(scroll_); }
+    Vec2 max_scroll() const noexcept { return as<Vec2>(scroll_limit()); }
+    /* Moves the contents (clamped; a NaN leaves its axis alone), without a layout.
+       Whether they moved. */
+    bool scroll_to(Vec2 v);
+    /* Scrolls so that a control inside is in view. Whether the contents moved. */
+    bool reveal(const Control &inside);
+
+    // ---- as a root ----
+    /* Lays the root out for this size and scales it to the canvas, whose size it
+       otherwise takes from its anchor (none). Both lengths above 0. */
+    std::optional<Vec2> design_size() const noexcept;
+    bool set_design_size(std::optional<Vec2> v);
+    ScaleMode scale_mode() const noexcept { return scale_mode_; }
+    void set_scale_mode(ScaleMode v);
+
+    /* The content's size may have changed (a new text): the next layout measures
+       it again. The setters call this themselves. */
+    void mark_layout() noexcept;
+
+private:
+    friend class Tree;
+    friend struct LayoutPass;
+
+    Control(Tree &tree, ControlId id, LayoutKind kind, ControlDelegate *delegate) noexcept
+        : tree_(tree), id_(id), kind_(kind), delegate_(delegate) {}
+    ~Control() = default;
+
+    static constexpr Edges as_edges(basic::Edges e) noexcept { return edges(e.left, e.top, e.right, e.bottom); }
+    basic::Rect content_box() const noexcept;
+    basic::Vec2 scroll_limit() const noexcept;
+    template <class T>
+    void assign(T &field, T v) {
+        if (field == v) return;
+        field = v;
+        mark_layout();
+    }
+    bool assign_length(float &field, float v);
+    bool assign_edges(basic::Edges &field, Edges v, bool negative);
+
+    Tree &tree_;
+    ControlId id_;
+    LayoutKind kind_;
+    ControlDelegate *delegate_;
+    std::uint64_t user_ = 0;
+    Control *parent_ = nullptr;
+    Vector<Control *> children_;
+
+    basic::Rect rect_;
+    RootTransform root_transform_;
+
+    basic::Vec2 position_;
+    basic::Vec2 size_;
+    basic::Vec2 min_;
+    basic::Vec2 max_{unlimited, unlimited};
+    std::optional<Anchor> anchor_;
+    basic::Edges offset_;
+    basic::Edges padding_;
+    basic::Edges margin_;
+    std::optional<float> basis_;
+    float grow_ = 0.0f;
+    float shrink_ = 1.0f;
+    float gap_ = 0.0f;
+    std::uint32_t columns_ = 2;
+    AlignSelf align_self_ = AlignSelf::automatic;
+    AlignSelf justify_self_ = AlignSelf::automatic;
+    Direction direction_ = Direction::row;
+    Justify justify_ = Justify::start;
+    Align align_ = Align::stretch;
+    ScaleMode scale_mode_ = ScaleMode::expand;
+    bool wrap_ = false;
+    bool visible_ = true;
+    bool scrolls_x_ = false;
+    bool scrolls_y_ = true;
+    bool dying_ = false;
+    bool dirty_ = true;             // read on a root: its tree needs a layout
+    float gutter_ = 0.0f;
+    basic::Vec2 view_;
+    basic::Vec2 contents_;
+    basic::Vec2 scroll_;
+    basic::Vec2 design_;            // 0, 0: none
+    basic::Vec2 canvas_{-1.0f, -1.0f};   // a root's, at its last layout
+
+    // Measurements kept during one pass (Tree::pass_), each with the pass it is of.
+    std::uint64_t min_pass_ = 0;
+    std::uint64_t depends_pass_ = 0;
+    std::uint64_t heights_pass_ = 0;
+    basic::Vec2 kept_min_;
+    bool kept_depends_ = false;
+    Vector<std::pair<float, float>> kept_heights_;   // width, height
+};
+
+class Tree {
+public:
+    Tree() = default;
+    /* Destroys every control (with ControlDelegate::destroyed for each). */
+    ~Tree();
+    Tree(const Tree &) = delete;
+    Tree &operator=(const Tree &) = delete;
+
+    /* A new control, without a parent: a root until it is added to one. */
+    Control &create(LayoutKind kind = LayoutKind::place, ControlDelegate *delegate = nullptr);
+    /* The control, or null when it is gone (or `id` is none). */
+    Control *get(ControlId id) const noexcept;
+    std::size_t size() const noexcept { return count_; }
+
+    /* The changes below return false, and do nothing, for controls of another tree
+       or being destroyed, and while a layout runs (except inside a control whose
+       ControlDelegate::arrange is running). */
+
+    static constexpr std::size_t at_end = static_cast<std::size_t>(-1);
+    /* Puts `child` in `parent` at `index` (counted without the child itself; past
+       the end: last), taking it out of where it was. False also when `parent` is
+       the child or inside it. */
+    bool add_child(Control &parent, Control &child, std::size_t index = at_end);
+    /* Takes a control out of its parent: it is a root again. */
+    bool detach(Control &child);
+    /* Destroys a control and the ones inside it. */
+    bool destroy(Control &control);
+
+    /* Lays out a root (a control without a parent) for a canvas of this size in
+       logical pixels, if something in it changed or, for a root whose size follows
+       the canvas, the canvas did. Whether it did. */
+    bool layout(Control &root, Vec2 canvas);
+    bool needs_layout(const Control &root, Vec2 canvas) const noexcept;
+
+    /* Puts a control at a rectangle of its parent's space: for
+       ControlDelegate::arrange. `place_rounded` puts its edges on whole pixels, so
+       that neighbours neither overlap nor leave gaps. */
+    bool place(Control &control, Rect r);
+    bool place_rounded(Control &control, Rect r);
+
+private:
+    friend class Control;
+    friend struct LayoutPass;
+
+    struct Slot {
+        Control *control = nullptr;
+        std::uint32_t generation = 0;
+    };
+
+    bool may_change(const Control &c) const noexcept;
+    void unlink(Control &c) noexcept;
+    void free(Control &c) noexcept;
+    void destroy_now(Control &c);
+
+    Vector<Slot> slots_{Slot{}};        // slot 0 is "none"
+    Vector<std::uint32_t> free_slots_;
+    std::size_t count_ = 0;
+    std::uint64_t pass_ = 0;            // the last pass's number
+    bool measuring_ = false;            // a pass runs (a layout, or a measurement alone)
+    Control *arranging_ = nullptr;      // whose ControlDelegate::arrange runs
+};
+
+}  // namespace finlet
+
+#endif

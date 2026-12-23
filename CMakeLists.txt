@@ -13,6 +13,8 @@ option(FINLET_SANITIZE "Build with AddressSanitizer and UBSan (gcc, clang)" OFF)
 
 set(FINLET_SOURCES
     src/draw.cpp
+    src/layout.cpp
+    src/tree.cpp
 )
 add_library(finlet STATIC ${FINLET_SOURCES})
 add_library(finlet::finlet ALIAS finlet)
@@ -56,6 +58,8 @@ if(FINLET_TESTS)
         tests/test_draw.cpp
         tests/test_backend.cpp
         tests/test_config.cpp
+        tests/test_layout.cpp
+        tests/test_tree.cpp
     )
     add_executable(finlet_tests ${FINLET_TEST_SOURCES})
     target_link_libraries(finlet_tests PRIVATE finlet finlet_flags)

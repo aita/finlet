@@ -7,8 +7,9 @@ Its own parts do not use SDL; an optional SDL3 backend is in `backends/sdl3` (`-
 An engine can give it its own vector, rectangle and colour types and allocator at build time
 (`FINLET_CONFIG_DIR`).
 
-**Status:** step 1 of [the design](docs/design.md): the types, the draw list and the backend
-interfaces, and the SDL3 backend. No controls yet.
+**Status:** step 2 of [the design](docs/design.md) has begun. There are the types, the draw list,
+the backend interfaces, the SDL3 backend, and the control tree with its layout. No input handling,
+styles, text or widgets yet.
 
 ```bash
 cmake -S . -B build

@@ -1,0 +1,324 @@
+#include <algorithm>
+#include <cmath>
+#include <new>
+
+#include "finlet/control.hpp"
+
+namespace finlet {
+
+namespace {
+
+bool finite(float v) noexcept { return std::isfinite(v) && std::fabs(v) <= max_length; }
+bool length(float v) noexcept { return finite(v) && v >= 0.0f; }
+bool limit(float v) noexcept { return length(v) || v == unlimited; }
+
+template <class T>
+void remove_one(Vector<T> &v, const T &x) noexcept {
+    auto it = std::find(v.begin(), v.end(), x);
+    if (it != v.end()) v.erase(it);
+}
+
+}  // namespace
+
+// ---- ControlDelegate ----
+
+Vec2 ControlDelegate::content_size(Control &, std::optional<float>) { return vec2(0.0f, 0.0f); }
+bool ControlDelegate::height_depends_on_width(Control &) { return false; }
+void ControlDelegate::arrange(Control &, Rect) {}
+void ControlDelegate::destroyed(Control &) {}
+
+// ---- Control ----
+
+Control &Control::root() noexcept {
+    Control *c = this;
+    while (c->parent_) c = c->parent_;
+    return *c;
+}
+
+bool Control::inside(const Control &ancestor) const noexcept {
+    for (const Control *c = this; c; c = c->parent_)
+        if (c == &ancestor) return true;
+    return false;
+}
+
+void Control::mark_layout() noexcept {
+    // Inside a control that arranges its children right now, this layout is still to
+    // come: only what was measured before the change is stale.
+    if (const Control *a = tree_.arranging_; a && this != a && inside(*a)) {
+        for (Control *c = this; c != a; c = c->parent_) c->min_pass_ = c->depends_pass_ = c->heights_pass_ = 0;
+        return;
+    }
+    root().dirty_ = true;
+}
+
+bool Control::assign_length(float &field, float v) {
+    if (!length(v)) return false;
+    assign(field, v);
+    return true;
+}
+
+bool Control::assign_edges(basic::Edges &field, Edges v, bool negative) {
+    const basic::Edges e{static_cast<float>(v.left), static_cast<float>(v.top), static_cast<float>(v.right),
+                         static_cast<float>(v.bottom)};
+    for (float x : {e.left, e.top, e.right, e.bottom})
+        if (!(negative ? finite(x) : length(x))) return false;
+    if (e.left == field.left && e.top == field.top && e.right == field.right && e.bottom == field.bottom) return true;
+    field = e;
+    mark_layout();
+    return true;
+}
+
+bool Control::set_position(Vec2 v) {
+    auto p = as<basic::Vec2>(v);
+    if (!finite(p.x) || !finite(p.y)) return false;
+    position_ = p;
+    mark_layout();
+    return true;
+}
+
+bool Control::move_to(Vec2 v) {
+    auto p = as<basic::Vec2>(v);
+    if (!finite(p.x) || !finite(p.y)) return false;
+    if (anchor_) {
+        basic::Vec2 moved = add(position_, sub(p, basic::Vec2{rect_.x, rect_.y}));
+        if (!finite(moved.x) || !finite(moved.y)) return false;
+        position_ = moved;
+        mark_layout();
+    } else {
+        position_ = p;
+    }
+    rect_.x = p.x;
+    rect_.y = p.y;
+    return true;
+}
+
+bool Control::set_size(Vec2 v) {
+    auto s = as<basic::Vec2>(v);
+    if (!length(s.x) || !length(s.y)) return false;
+    size_ = s;
+    rect_.w = s.x;
+    rect_.h = s.y;
+    mark_layout();
+    return true;
+}
+
+void Control::set_visible(bool v) {
+    if (v == visible_) return;
+    visible_ = v;
+    mark_layout();
+}
+
+bool Control::set_min_size(Vec2 v) {
+    auto s = as<basic::Vec2>(v);
+    if (!length(s.x) || !length(s.y)) return false;
+    if (equal(s, min_)) return true;
+    min_ = s;
+    mark_layout();
+    return true;
+}
+
+bool Control::set_max_size(Vec2 v) {
+    auto s = as<basic::Vec2>(v);
+    if (!limit(s.x) || !limit(s.y)) return false;
+    if (equal(s, max_)) return true;
+    max_ = s;
+    mark_layout();
+    return true;
+}
+
+bool Control::set_anchor(std::optional<Anchor> v) {
+    if (v) {
+        for (float x : {v->left, v->top, v->right, v->bottom})
+            if (!(x >= 0.0f && x <= 1.0f)) return false;
+        if (v->left > v->right || v->top > v->bottom) return false;
+    }
+    assign(anchor_, v);
+    return true;
+}
+
+bool Control::set_offset(Edges v) { return assign_edges(offset_, v, true); }
+bool Control::set_padding(Edges v) { return assign_edges(padding_, v, false); }
+bool Control::set_margin(Edges v) { return assign_edges(margin_, v, false); }
+bool Control::set_grow(float v) { return assign_length(grow_, v); }
+bool Control::set_shrink(float v) { return assign_length(shrink_, v); }
+bool Control::set_basis(std::optional<float> v) {
+    if (v && !length(*v)) return false;
+    assign(basis_, v);
+    return true;
+}
+void Control::set_align_self(AlignSelf v) { assign(align_self_, v); }
+void Control::set_justify_self(AlignSelf v) { assign(justify_self_, v); }
+bool Control::set_gap(float v) { return assign_length(gap_, v); }
+void Control::set_direction(Direction v) { assign(direction_, v); }
+void Control::set_justify(Justify v) { assign(justify_, v); }
+void Control::set_align(Align v) { assign(align_, v); }
+void Control::set_wrap(bool v) { assign(wrap_, v); }
+bool Control::set_columns(std::uint32_t v) {
+    if (v == 0) return false;
+    assign(columns_, v);
+    return true;
+}
+
+void Control::set_scroll_axes(bool x, bool y) {
+    assign(scrolls_x_, x);
+    assign(scrolls_y_, y);
+}
+bool Control::set_gutter(float v) { return assign_length(gutter_, v); }
+
+basic::Vec2 Control::scroll_limit() const noexcept {
+    return {scrolls_x_ ? std::max(0.0f, contents_.x - view_.x) : 0.0f,
+            scrolls_y_ ? std::max(0.0f, contents_.y - view_.y) : 0.0f};
+}
+
+bool Control::scroll_to(Vec2 v) {
+    auto to = as<basic::Vec2>(v);
+    const basic::Vec2 most = scroll_limit();
+    if (std::isnan(to.x)) to.x = scroll_.x;
+    if (std::isnan(to.y)) to.y = scroll_.y;
+    to = {std::clamp(to.x, 0.0f, most.x), std::clamp(to.y, 0.0f, most.y)};
+    const basic::Vec2 by = sub(scroll_, to);
+    scroll_ = to;
+    if (by.x == 0.0f && by.y == 0.0f) return false;
+    for (Control *k : children_) {
+        k->rect_.x += by.x;
+        k->rect_.y += by.y;
+    }
+    return true;
+}
+
+bool Control::reveal(const Control &c) {
+    if (&c == this || !c.inside(*this)) return false;
+    const basic::Rect box = content_box();
+    float left = -box.x, top = -box.y;   // where it is in the view now
+    for (const Control *k = &c; k != this; k = k->parent_) {
+        left += k->rect_.x;
+        top += k->rect_.y;
+    }
+    // Along one axis: its start in view, and its end too when it fits.
+    auto along = [](float at, float extent, float view) {
+        if (at < 0.0f) return at;
+        if (at + extent > view) return std::min(at, at + extent - view);
+        return 0.0f;
+    };
+    return scroll_to(vec2(scroll_.x + along(left, c.rect_.w, view_.x), scroll_.y + along(top, c.rect_.h, view_.y)));
+}
+
+std::optional<Vec2> Control::design_size() const noexcept {
+    if (design_.x <= 0.0f) return std::nullopt;
+    return as<Vec2>(design_);
+}
+
+bool Control::set_design_size(std::optional<Vec2> v) {
+    basic::Vec2 d{};
+    if (v) {
+        d = as<basic::Vec2>(*v);
+        if (!length(d.x) || !length(d.y) || d.x == 0.0f || d.y == 0.0f) return false;
+    }
+    if (equal(d, design_)) return true;
+    design_ = d;
+    mark_layout();
+    return true;
+}
+
+void Control::set_scale_mode(ScaleMode v) { assign(scale_mode_, v); }
+
+basic::Rect Control::content_box() const noexcept {
+    return {padding_.left, padding_.top, std::max(0.0f, rect_.w - padding_.left - padding_.right),
+            std::max(0.0f, rect_.h - padding_.top - padding_.bottom)};
+}
+
+// ---- Tree ----
+
+Tree::~Tree() {
+    // (A delegate may destroy, or even make, controls as it hears of these.)
+    while (count_ > 0)
+        for (std::size_t i = 1; i < slots_.size(); ++i)
+            if (Control *c = slots_[i].control; c && !c->parent_ && !c->dying_) destroy_now(*c);
+}
+
+Control &Tree::create(LayoutKind kind, ControlDelegate *delegate) {
+    std::uint32_t index;
+    if (free_slots_.empty()) {
+        index = static_cast<std::uint32_t>(slots_.size());
+        slots_.push_back({});
+    } else {
+        index = free_slots_.back();
+        free_slots_.pop_back();
+    }
+    Slot &slot = slots_[index];
+    if (++slot.generation == 0) slot.generation = 1;
+    void *memory = allocate(sizeof(Control), alignof(Control));
+    slot.control = new (memory) Control(*this, {index, slot.generation}, kind, delegate);
+    ++count_;
+    return *slot.control;
+}
+
+Control *Tree::get(ControlId id) const noexcept {
+    if (id.none() || id.index >= slots_.size()) return nullptr;
+    const Slot &slot = slots_[id.index];
+    return slot.generation == id.generation ? slot.control : nullptr;
+}
+
+bool Tree::may_change(const Control &c) const noexcept {
+    if (&c.tree_ != this || c.dying_) return false;
+    if (!measuring_) return true;
+    if (!arranging_ || &c == arranging_) return false;
+    return c.inside(*arranging_) || &const_cast<Control &>(c).root() != &arranging_->root();
+}
+
+void Tree::unlink(Control &c) noexcept {
+    Control *p = c.parent_;
+    if (!p) return;
+    remove_one(p->children_, &c);
+    c.parent_ = nullptr;
+    if (p != arranging_) p->mark_layout();
+}
+
+bool Tree::add_child(Control &parent, Control &child, std::size_t index) {
+    if (!may_change(child) || parent.inside(child)) return false;
+    if (&parent != arranging_ && !may_change(parent)) return false;
+    unlink(child);
+    auto &kids = parent.children_;
+    kids.insert(kids.begin() + static_cast<std::ptrdiff_t>(std::min(index, kids.size())), &child);
+    child.parent_ = &parent;
+    child.root_transform_ = {};
+    child.mark_layout();
+    return true;
+}
+
+bool Tree::detach(Control &child) {
+    if (!may_change(child)) return false;
+    unlink(child);
+    child.dirty_ = true;
+    return true;
+}
+
+bool Tree::destroy(Control &control) {
+    if (!may_change(control)) return false;
+    destroy_now(control);
+    return true;
+}
+
+void Tree::destroy_now(Control &top) {
+    unlink(top);
+    Vector<Control *> gone;
+    gone.push_back(&top);
+    for (std::size_t i = 0; i < gone.size(); ++i) {   // parents before children
+        gone[i]->dying_ = true;
+        gone.insert(gone.end(), gone[i]->children_.begin(), gone[i]->children_.end());
+    }
+    for (Control *c : gone)
+        if (c->delegate_) c->delegate_->destroyed(*c);
+    for (Control *c : gone) free(*c);
+}
+
+void Tree::free(Control &c) noexcept {
+    const std::uint32_t index = c.id_.index;
+    slots_[index].control = nullptr;
+    c.~Control();
+    release(&c, sizeof(Control), alignof(Control));
+    free_slots_.push_back(index);
+    --count_;
+}
+
+}  // namespace finlet
