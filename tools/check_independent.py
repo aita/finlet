@@ -5,7 +5,7 @@
   ``..``. The core (``include/``, ``src/``, ``tests/``) includes nothing else but the
   C++ standard library, and ``<finlet_config.hpp>``, the header a program gives a build to
   inject its own types (types.hpp). Libraries a backend uses belong to the backend's own
-  directory.
+  directory; the ones Finlet carries are in ``third_party/``.
 - Python files import nothing of Snakehead (also not by ``importlib``).
 - CMake files name no path above finlet/.
 
@@ -63,8 +63,8 @@ FOREIGN = ("snakehead/",)
 
 def quoted_dirs(path: Path) -> list[Path]:
     """Where a quoted include of `path` may be: beside it, the core's include/ and tests/
-    (the test runner), and the include/ of the backend it belongs to."""
-    dirs = [path.parent, ROOT / "include", ROOT / "tests"]
+    (the test runner), stb, and the include/ of the backend it belongs to."""
+    dirs = [path.parent, ROOT / "include", ROOT / "tests", ROOT / "third_party" / "stb"]
     parts = path.relative_to(ROOT).parts
     if parts[0] == "backends" and len(parts) > 2:
         dirs.append(ROOT / "backends" / parts[1] / "include")

@@ -13,16 +13,20 @@ option(FINLET_SANITIZE "Build with AddressSanitizer and UBSan (gcc, clang)" OFF)
 
 set(FINLET_SOURCES
     src/draw.cpp
+    src/fonts.cpp
     src/layout.cpp
     src/router.cpp
     src/scroll.cpp
     src/shortcut.cpp
+    src/stb_truetype.cpp
     src/style.cpp
+    src/text.cpp
     src/tree.cpp
 )
 add_library(finlet STATIC ${FINLET_SOURCES})
 add_library(finlet::finlet ALIAS finlet)
 target_include_directories(finlet PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(finlet SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb)
 target_compile_features(finlet PUBLIC cxx_std_20)
 # A program that gives Finlet its own types (types.hpp) points FINLET_CONFIG_DIR at the
 # directory holding its finlet_config.hpp.
@@ -68,6 +72,7 @@ if(FINLET_TESTS)
         tests/test_router.cpp
         tests/test_scroll.cpp
         tests/test_style.cpp
+        tests/test_text.cpp
         tests/test_tree.cpp
     )
     add_executable(finlet_tests ${FINLET_TEST_SOURCES})
@@ -80,6 +85,7 @@ if(FINLET_TESTS)
     target_include_directories(finlet_foreign PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
                                                      ${CMAKE_CURRENT_SOURCE_DIR}/tests/foreign)
     target_compile_definitions(finlet_foreign PUBLIC FINLET_USE_CONFIG)
+    target_include_directories(finlet_foreign SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb)
     target_compile_features(finlet_foreign PUBLIC cxx_std_20)
     target_link_libraries(finlet_foreign PRIVATE finlet_flags)
     add_executable(finlet_tests_foreign ${FINLET_TEST_SOURCES})
