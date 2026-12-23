@@ -1,0 +1,118 @@
+"""A widget and a theme of a program's own, as docs/python.md shows them."""
+
+import finlet as ui
+
+
+class Meter(ui.Control):
+    def __init__(self, value: float) -> None:
+        super().__init__(type_name="Meter")
+        self.value = value
+        self.lost = False
+
+    def content_size(self, width: float) -> tuple[float, float]:
+        return 120.0, 16.0
+
+    def draw(self, p: ui.Painter) -> None:
+        p.rect(0.0, 0.0, self.width, self.height, 0x202020FF, 8.0)
+        p.rect(0.0, 0.0, self.width * self.value, self.height, 0x4D9DE0FF, 8.0)
+
+    def ui_event(self, e: ui.UIEvent) -> bool:
+        if e.kind in ("down", "drag"):
+            self.value = min(max(e.x / self.width, 0.0), 1.0)
+            return True
+        if e.kind == "blur":
+            self.lost = True
+        return False
+
+
+class LoudButton(ui.Button):
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.presses = 0
+
+    def press(self) -> None:
+        self.presses += 1
+        super().press()
+
+
+def test_custom() -> None:
+    app = ui.TestApp()
+    m = Meter(0.5)
+    b = LoudButton("Loud")
+    app.root.add(ui.VBox(align="start").options(anchor="full").add(m, b))
+    app.frame()
+    assert m.width == 120.0 and m.height == 16.0
+    app.click(30.0, 8.0)
+    assert m.value == 0.25
+    m.focusable = True
+    assert m.grab_focus()
+    app.click_on(b)
+    assert m.lost and b.presses == 1
+    app.end()
+
+
+def test_theme() -> None:
+    app = ui.TestApp()
+    theme = ui.parse_theme(
+        """{
+        "format": "finlet.theme", "version": 1,
+        "rules": {
+            "Button": {"radius": 12, "background": "#335577"},
+            "Button.danger:hover": {"background": "#cc3333"},
+            "Meter": {"background": "#000000"}
+        }
+    }""",
+        ui.default_theme(),
+    )
+    ui.set_theme(theme)
+    b = ui.Button("x", classes="danger")
+    app.root.add(b)
+    app.frame()
+    assert b.style_number("radius") == 12.0 and b.style_color("background") == 0x335577FF
+    app.pointer("move", 3.0, 3.0)
+    assert b.style_color("background") == 0xCC3333FF
+    b.set_number("radius", 4.0)
+    assert b.style_number("radius") == 4.0
+    b.clear_style("radius")
+    assert b.style_number("radius") == 12.0
+    failed = False
+    try:
+        ui.parse_theme("{")
+    except ValueError:
+        failed = True
+    assert failed
+    app.end()
+
+
+def test_timers() -> None:
+    app = ui.TestApp()
+    heard: list[str] = []
+    t = ui.every(1.0, lambda: heard.append("every"))
+    ui.after(1.5, lambda: heard.append("after"))
+    app.frame(0.5)
+    assert len(heard) == 0
+    app.frame(0.6)
+    app.frame(0.5)
+    assert heard == ["every", "after"]
+    t.stop()
+    app.frame(5.0)
+    assert len(heard) == 2
+    fired: list[int] = []
+    s = ui.Shortcut("ctrl+shift+z", lambda: fired.append(1))
+    app.key("z", 1 | 2 | 16)
+    app.key("z", 2 | 16)
+    s.remove()
+    app.key("z", 1 | 2 | 16)
+    assert fired == [1]
+    app.end()
+
+
+def main() -> None:
+    test_custom()
+    test_theme()
+    test_timers()
+    print("custom: ok")
+
+
+if __name__ == "__main__":
+    main()

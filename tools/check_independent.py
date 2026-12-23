@@ -63,14 +63,16 @@ FOREIGN = ("snakehead/",)
 
 def quoted_dirs(path: Path) -> list[Path]:
     """Where a quoted include of `path` may be: beside it, the core's include/ and tests/
-    (the test runner), stb, the include/ of the window library, the renderers and the app, and that
-    of the backend it belongs to."""
+    (the test runner), stb, the include/ of the window library, the renderers and the app, that of
+    the backend it belongs to, and the C API's for its tests."""
     dirs = [path.parent, ROOT / "include", ROOT / "tests", ROOT / "third_party" / "stb"]
     parts = path.relative_to(ROOT).parts
     if parts[0] != "tests":
         dirs.append(ROOT / "window" / "include")
         dirs.append(ROOT / "renderers" / "include")
         dirs.append(ROOT / "app" / "include")
+    if parts[0] == "capi":
+        dirs.append(ROOT / "capi")
     if parts[1:2] == ("tests",):
         dirs.append(ROOT / "window" / "tests")
     if parts[0] == "backends" and len(parts) > 2:
@@ -109,7 +111,7 @@ def check_lines(path: Path, text: str, pattern: re.Pattern[str]) -> list[str]:
 def main() -> int:
     bad: list[str] = []
     for path in sorted(ROOT.rglob("*")):
-        if not path.is_file() or "build" in path.relative_to(ROOT).parts[:1]:
+        if not path.is_file() or "build" in path.relative_to(ROOT).parts:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         if path.suffix in CPP_SUFFIXES:

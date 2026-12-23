@@ -1,0 +1,157 @@
+# Programs in Python
+
+`python/finlet` is one package of typed Python. Snakehead compiles it with your program, and CPython
+runs it as it is; both call the C API (`capi/finlet.h`). To build and run, see the
+[README](../README.md); `python/samples` has two programs that show most of what is here.
+
+```python
+import finlet as ui
+```
+
+## The program
+
+- `App(title, width, height, renderer="automatic")` opens the main window. It comes before any
+  control, and there is one at a time. `renderer` may also be `opengl`, `direct3d11` or `vulkan`.
+  `app.run()` runs until the main window is closed or `app.quit()` is called. A program with a loop
+  of its own calls `app.step(wait)` until it gives False, then `app.end()`.
+- `app.root` is what the window shows. Give a control in it `anchor="full"` to fill the window.
+- `app.open_window(title, width, height, x=, y=, parent=)` opens another `Window`, with its own
+  `root`, focus and scale. With a parent it stays above it. `window.on_close` may keep it open
+  (return True), `on_closed` hears that it is gone, `window.close()` closes it.
+- `after(seconds, f)` and `every(seconds, f)` call something later; `.stop()` ends it.
+  `before_frames(f)` calls it before each frame. Nothing is drawn while nothing happens: ask for
+  the next frame with `animate()` while something moves.
+- `Shortcut("ctrl+s", f)`; Ctrl is Command on a Mac. `scope=` limits it to when the focus is inside
+  a control, `owner=` to a control's window. `MenuBar` makes those of its items.
+- `ask_open_file`, `ask_save_file`, `copy_text`, `open_url`, `load_font`, `message`, `toast`.
+
+## Controls
+
+A program is a tree of controls. `parent.add(a, b)` puts them in and returns the parent, so trees can
+be written as they look. `control.options(...)` sets what several widgets share, and returns the
+control:
+
+| Options | |
+|---|---|
+| `x`, `y`, `width`, `height` | the place and the size asked for |
+| `min_width`, `min_height`, `max_width`, `max_height` | limits |
+| `anchor`, `set_offset` | what it fills of a `Panel`: `full`, `center`, `top_left`, `bottom_wide`, ... |
+| `grow`, `shrink`, `basis`, `align_self`, `justify_self` | in a `Flex` or a `Grid` |
+| `padding`, `margin` | room inside and outside |
+| `visible`, `disabled`, `focusable`, `opacity`, `z_index` | |
+| `tooltip`, `cursor`, `classes` | |
+
+Containers: `Panel` (by anchors), `HBox`, `VBox`, `Flex`, `Grid`, `Center`, `Spacer`, `Scroll`,
+`Split` (panes with lines to drag), `Tabs` with `TabPage`s, `Dialog`.
+
+Widgets: `Label`, `Button`, `Checkbox`, `Toggle`, `RadioButton` with a `RadioGroup`, `Slider`,
+`ProgressBar`, `Separator`, `Dropdown`, `TextInput` (one line or several, passwords, input methods,
+undo), `NumberField`, `SpinBox`, `ColorField`, `ColorPicker`, `ColorSwatch`, `ListView`, `TreeView`,
+`MenuBar`, `popup_menu`, `Picture`, `Canvas`, `Drawing`.
+
+A widget tells the program through functions given to it: `on_press`, `on_change`, ... They hear
+what the user does, not what the program sets. A widget whose value the user drags (`Slider`,
+`ColorPicker`, a text field) also has `on_edit_begin` and `on_edit_end`: one undo step is what lies
+between them.
+
+**How long a control lives.** Until `destroy()`, which also ends the ones inside it, or until its
+window closes. `remove()` only takes it out, to put it in again. A control that is never put anywhere
+must be destroyed if the program makes many.
+
+## A widget of your own
+
+```python
+class Meter(ui.Control):
+    def __init__(self, value: float) -> None:
+        super().__init__(type_name="Meter")
+        self.value = value
+
+    def content_size(self, width: float) -> tuple[float, float]:
+        return 120.0, 16.0
+
+    def draw(self, p: ui.Painter) -> None:
+        p.rect(0.0, 0.0, self.width, self.height, 0x202020FF, 8.0)
+        p.rect(0.0, 0.0, self.width * self.value, self.height, 0x4D9DE0FF, 8.0)
+
+    def ui_event(self, e: ui.UIEvent) -> bool:
+        if e.kind in ("down", "drag"):
+            self.value = min(max(e.x / self.width, 0.0), 1.0)
+            return True
+        return False
+```
+
+Set the fields of its own before calling methods of `self` in the constructor.
+
+Events, by `e.kind`: `enter`, `exit`, `down`, `up`, `click`, `drag` (every move while the button is
+held, wherever the pointer is), `cancel` (the press was taken away: no `up` comes), `wheel`,
+`long_press`, `drag_start` (answer it with `start_drag(payload)`, or True to keep the drag), `drag_enter`, `drag_over`,
+`drag_leave`, `drop`, `drag_end`, `focus`, `blur`, `key`, `key_up`, `text`, `composition`,
+`confirm` (Enter or Space on what has the focus) and `dismiss` (Escape). An event goes to the control
+under the pointer or with the focus, and on to the ones it is in until one returns True.
+
+Colours are numbers, `0xRRGGBBAA`; `rgb(r, g, b)` and `color("#rrggbb")` make them.
+
+## Themes
+
+`set_theme(default_theme(light=True))`; or a theme of JSON over it:
+
+```python
+theme = ui.parse_theme(
+    """{
+    "format": "finlet.theme", "version": 1,
+    "rules": {
+        "Button": {"radius": 12, "background": "#335577"},
+        "Button.danger:hover": {"background": "#cc3333"},
+        "Meter": {"background": "#000000"}
+    }
+}""",
+    ui.default_theme(),
+)
+ui.set_theme(theme)
+```
+
+A rule names a type (a widget's own, or `type_name`), classes (`options(classes="danger")`), states
+(`hover`, `held`, `focus`, `disabled`, `checked`, `selected`, ...) and a part (`Slider::knob`). One
+control takes a value of its own with `set_number("radius", 4.0)` and `set_color("background", c)`.
+
+## Painting
+
+`Bitmap(width, height)` is a picture that the program changes: `fill`, `flood`, `blend` (layers, and
+pasting), `read` and `write` (an undo step keeps what `read` gave), `copy`, `save` (PNG), and
+`load_bitmap(path)`. Free the big ones with `free()`.
+
+`Stroke(bitmap, brush, x, y, pressure)` paints a line with `to(x, y, pressure)`. A `Brush` has a
+colour, a size, `hardness`, `spacing`, `flow`, a blend mode (`erase` among them), and `thin`, the part
+of its size that is left at no pressure. `stroke.changed` is the rectangle to keep for undo.
+
+`Canvas(width, height)` shows layers of bitmaps, zooms with the wheel and moves with the middle
+button or Space. `on_begin`, `on_move` and `on_end` get a `PenPoint`: the place in the picture's
+pixels, the pressure (1.0 for a mouse), and the device. All the points that the system saw come, also
+those between two frames, so a fast stroke stays round. `flatten()` makes one bitmap of the layers.
+
+## Immediate mode
+
+For tools, a function that says what there is, each frame:
+
+```python
+def tools(im: ui.Immediate) -> None:
+    with im.panel("Brush", 10.0, 10.0):
+        state.size = im.slider("Size", state.size, 1.0, 100.0)
+        if im.button("Clear"):
+            state.clear()
+
+
+ui.Immediate(app.root, tools)
+```
+
+## Tests
+
+`TestApp(width, height)` is a program without windows: `click_on`, `pointer`, `key`, `type` and
+`frame(seconds)` stand for the user and the time. `python/tests` is written with it.
+
+## With Snakehead
+
+A program's folder has a `snakehead.build` that says where the package and the library are; see
+`python/samples/snakehead.build`. A callback is a function that returns nothing where the package says
+`Callable[..., None]`: a `lambda` that returns a value is refused. Numbers with a point are `float`s:
+write `10.0`, not `10`.
