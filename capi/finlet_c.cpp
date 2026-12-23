@@ -194,7 +194,8 @@ struct Context {
     Ui *ui = nullptr;
     double test_time = 0.0;
 };
-std::unique_ptr<Context> context;
+/* Never destroyed by itself: at the process's end the callbacks' language may be gone. */
+std::unique_ptr<Context> &context = *new std::unique_ptr<Context>;
 std::string answer, error;
 Brush brush;
 

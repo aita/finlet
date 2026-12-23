@@ -81,6 +81,7 @@ class Timer:
 
 _timers: list[Timer] = []
 _frames: list[Callable[[], None]] = []
+hooks: list[Callable[[], None]] = []  # Finlet's own, before the program's
 
 
 def now() -> float:
@@ -328,6 +329,8 @@ def connect() -> None:
 def finlet_app(what: int, window: int) -> int:
     if what == lib.FIN_APP_FRAME:
         run_timers()
+        for f in hooks:
+            f()
         for f in list(_frames):
             f()
         return 0

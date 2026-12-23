@@ -1024,11 +1024,20 @@ def finlet_destroyed(control: int, user: int) -> None:
 
 
 class Shortcut:
-    """Keys that do something, until `remove`."""
+    """Keys that do something, until `remove`: "ctrl+s" (Command on a Mac). With a scope, only while
+    the focus is in it; with an owner, only in the owner's window."""
 
-    def __init__(self, keys: str, action: Callable[[], None], scope: Control | None = None) -> None:
+    def __init__(
+        self,
+        keys: str,
+        action: Callable[[], None],
+        scope: Control | None = None,
+        *,
+        owner: Control | None = None,
+    ) -> None:
         self.keys = keys
         self.action = action
+        self.owner = owner
         self.enabled = True
         mods = 0
         parts = keys.lower().split("+")
@@ -1070,6 +1079,9 @@ shortcuts: dict[int, Shortcut] = {}
 def finlet_shortcut(shortcut: int, user: int, window: int) -> int:
     s = shortcuts.get(shortcut)
     if s is None or not s.enabled:
+        return 0
+    owner = s.owner
+    if owner is not None and owner.window != window:
         return 0
     s.action()
     return 1
