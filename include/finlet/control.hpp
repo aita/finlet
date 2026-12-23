@@ -99,12 +99,14 @@ struct Anchor {
     friend constexpr bool operator==(Anchor, Anchor) noexcept = default;
 };
 
-/* From a root's own space to its canvas: canvas = offset + root * scale. */
-struct RootTransform {
+/* From one space to another: to = (x, y) + from * scale. */
+struct Transform {
     float scale = 1.0f;
     float x = 0.0f;
     float y = 0.0f;
 };
+
+struct ControlEvent;   // router.hpp
 
 /*
  * What a widget tells the core about its control. One delegate may serve many
@@ -130,6 +132,13 @@ public:
        padding, in its own space). It may add, remove and change controls inside
        this one: this layout still sees them. */
     virtual void arrange(Control &control, Rect content);
+    /* Whether a pointer at `p`, in the control's own space, is on it (a round
+       button; a control whose part of the program is paused). By default: inside
+       its rectangle. Must not change any control. */
+    virtual bool has_point(Control &control, Vec2 p);
+    /* An event for the control or for one inside it (see router.hpp). True: it is
+       handled, and goes no further. */
+    virtual bool event(Control &control, const ControlEvent &event);
     /* The control is being destroyed: the last call for it. It is out of the
        tree, but still has its children; none of them can be moved or kept. */
     virtual void destroyed(Control &control);
@@ -150,8 +159,16 @@ public:
 
     // ---- the tree (changed through Tree) ----
     Control *parent() const noexcept { return parent_; }
-    /* Back to front: a later child is drawn over an earlier one. */
+    /* In the order the layout takes them. With the same `z`, a later child is drawn
+       over an earlier one. */
     std::span<Control *const> children() const noexcept { return children_; }
+    /* Its children in the order they are drawn, back to front. Returns how many of
+       them, those of a negative `z`, are drawn before the control itself. */
+    std::size_t paint_order(Vector<Control *> &out) const;
+    /* Its place among its siblings (or the roots of a window): a higher one is drawn
+       over a lower one. Below 0, a child is behind its parent. */
+    std::int32_t z() const noexcept { return z_; }
+    void set_z(std::int32_t v) noexcept { z_ = v; }
     /* The top of the tree this control is in (itself without a parent). */
     Control &root() noexcept;
     /* Whether this is `ancestor` or a control inside it. */
@@ -168,7 +185,39 @@ public:
     /* The height it needs at `width` (its padding included in both). */
     float height_for(float width);
     /* A root's space to the canvas; the identity without a design size. */
-    RootTransform root_transform() const noexcept { return root_transform_; }
+    Transform root_transform() const noexcept { return root_transform_; }
+
+    /* Its own space to its window (a root's canvas), through the position and
+       `scale` of every control it is in. */
+    Transform transform() const noexcept;
+    /* Its rectangle in the window, as drawn. */
+    Rect window_rect() const noexcept;
+    Vec2 to_window(Vec2 p) const noexcept;
+    Vec2 from_window(Vec2 p) const noexcept;
+
+    // ---- how it is drawn and hit (the layout does not see these) ----
+    /* It and what is inside it are drawn this much bigger, about `pivot`. Above 0. */
+    float scale() const noexcept { return scale_; }
+    bool set_scale(float v);
+    /* The point that `scale` keeps in place, as fractions of its size: (0.5, 0.5)
+       by default, its middle. */
+    Vec2 pivot() const noexcept { return as<Vec2>(pivot_); }
+    bool set_pivot(Vec2 v);
+    /* Whether what is inside it shows only within its rectangle: true for a
+       LayoutKind::scroll by default. */
+    bool clips() const noexcept { return clips_; }
+    void set_clips(bool v) noexcept { clips_ = v; }
+
+    // ---- input ----
+    /* Off: pointers go through it to what is behind (not through its children). */
+    bool takes_pointer() const noexcept { return takes_pointer_; }
+    void set_takes_pointer(bool v) noexcept { takes_pointer_ = v; }
+    /* A disabled control gets no events, and still hides what is behind it. */
+    bool disabled() const noexcept { return disabled_; }
+    void set_disabled(bool v) noexcept { disabled_ = v; }
+    /* A root that, while it is visible, takes all the input of its window: a dialog. */
+    bool modal() const noexcept { return modal_; }
+    void set_modal(bool v) noexcept { modal_ = v; }
 
     // ---- what was asked ----
     /* The position in the parent: of an anchored control, how far it is moved from
@@ -187,6 +236,8 @@ public:
     /* A control that is not visible takes no room (nor do the ones inside it). */
     bool visible() const noexcept { return visible_; }
     void set_visible(bool v);
+    /* Whether it and every control it is in are visible. */
+    bool shown() const noexcept;
 
     /* At least this big, padding included, whatever the content. */
     Vec2 min_size_asked() const noexcept { return as<Vec2>(min_); }
@@ -278,7 +329,7 @@ private:
     friend struct LayoutPass;
 
     Control(Tree &tree, ControlId id, LayoutKind kind, ControlDelegate *delegate) noexcept
-        : tree_(tree), id_(id), kind_(kind), delegate_(delegate) {}
+        : tree_(tree), id_(id), kind_(kind), delegate_(delegate), clips_(kind == LayoutKind::scroll) {}
     ~Control() = default;
 
     static constexpr Edges as_edges(basic::Edges e) noexcept { return edges(e.left, e.top, e.right, e.bottom); }
@@ -302,7 +353,7 @@ private:
     Vector<Control *> children_;
 
     basic::Rect rect_;
-    RootTransform root_transform_;
+    Transform root_transform_;
 
     basic::Vec2 position_;
     basic::Vec2 size_;
@@ -323,6 +374,13 @@ private:
     Justify justify_ = Justify::start;
     Align align_ = Align::stretch;
     ScaleMode scale_mode_ = ScaleMode::expand;
+    std::int32_t z_ = 0;
+    float scale_ = 1.0f;
+    basic::Vec2 pivot_{0.5f, 0.5f};
+    bool clips_;
+    bool takes_pointer_ = true;
+    bool disabled_ = false;
+    bool modal_ = false;
     bool wrap_ = false;
     bool visible_ = true;
     bool scrolls_x_ = false;
@@ -385,6 +443,10 @@ public:
     bool place(Control &control, Rect r);
     bool place_rounded(Control &control, Rect r);
 
+    /* The topmost control at `p`, a point of the root's canvas, among the root and
+       the controls inside it; null when there is none. As of the last layout. */
+    Control *hit_test(Control &root, Vec2 p);
+
 private:
     friend class Control;
     friend struct LayoutPass;
@@ -398,6 +460,8 @@ private:
     void unlink(Control &c) noexcept;
     void free(Control &c) noexcept;
     void destroy_now(Control &c);
+    static Transform child_transform(const Transform &parent, const Control &c) noexcept;
+    static Control *hit(Control &c, const Transform &parent, basic::Vec2 p);
 
     Vector<Slot> slots_{Slot{}};        // slot 0 is "none"
     Vector<std::uint32_t> free_slots_;

@@ -25,6 +25,11 @@ void remove_one(Vector<T> &v, const T &x) noexcept {
 Vec2 ControlDelegate::content_size(Control &, std::optional<float>) { return vec2(0.0f, 0.0f); }
 bool ControlDelegate::height_depends_on_width(Control &) { return false; }
 void ControlDelegate::arrange(Control &, Rect) {}
+bool ControlDelegate::has_point(Control &c, Vec2 p) {
+    const basic::Rect r = as<basic::Rect>(c.rect());
+    return contains(basic::Rect{0.0f, 0.0f, r.w, r.h}, p);
+}
+bool ControlDelegate::event(Control &, const ControlEvent &) { return false; }
 void ControlDelegate::destroyed(Control &) {}
 
 // ---- Control ----
@@ -39,6 +44,62 @@ bool Control::inside(const Control &ancestor) const noexcept {
     for (const Control *c = this; c; c = c->parent_)
         if (c == &ancestor) return true;
     return false;
+}
+
+bool Control::shown() const noexcept {
+    for (const Control *c = this; c; c = c->parent_)
+        if (!c->visible_) return false;
+    return true;
+}
+
+std::size_t Control::paint_order(Vector<Control *> &out) const {
+    out.assign(children_.begin(), children_.end());
+    std::stable_sort(out.begin(), out.end(), [](const Control *a, const Control *b) { return a->z_ < b->z_; });
+    return static_cast<std::size_t>(
+        std::count_if(out.begin(), out.end(), [](const Control *c) { return c->z_ < 0; }));
+}
+
+bool Control::set_scale(float v) {
+    if (!length(v) || v == 0.0f) return false;
+    scale_ = v;
+    return true;
+}
+
+bool Control::set_pivot(Vec2 v) {
+    const auto p = as<basic::Vec2>(v);
+    if (!finite(p.x) || !finite(p.y)) return false;
+    pivot_ = p;
+    return true;
+}
+
+Transform Control::transform() const noexcept {
+    // From the control up: each step puts one more parent's space around it.
+    Transform t;
+    const Control *c = this;
+    for (;; c = c->parent_) {
+        const Transform own = Tree::child_transform({}, *c);
+        t = {own.scale * t.scale, own.x + own.scale * t.x, own.y + own.scale * t.y};
+        if (!c->parent_) break;
+    }
+    const Transform &r = c->root_transform_;
+    return {r.scale * t.scale, r.x + r.scale * t.x, r.y + r.scale * t.y};
+}
+
+Rect Control::window_rect() const noexcept {
+    const Transform t = transform();
+    return finlet::rect(t.x, t.y, rect_.w * t.scale, rect_.h * t.scale);
+}
+
+Vec2 Control::to_window(Vec2 p) const noexcept {
+    const Transform t = transform();
+    const auto v = as<basic::Vec2>(p);
+    return vec2(t.x + v.x * t.scale, t.y + v.y * t.scale);
+}
+
+Vec2 Control::from_window(Vec2 p) const noexcept {
+    const Transform t = transform();
+    const auto v = as<basic::Vec2>(p);
+    return vec2((v.x - t.x) / t.scale, (v.y - t.y) / t.scale);
 }
 
 void Control::mark_layout() noexcept {
@@ -310,6 +371,56 @@ void Tree::destroy_now(Control &top) {
     for (Control *c : gone)
         if (c->delegate_) c->delegate_->destroyed(*c);
     for (Control *c : gone) free(*c);
+}
+
+Transform Tree::child_transform(const Transform &parent, const Control &c) noexcept {
+    const float s = c.scale_;
+    const float x = c.rect_.x + c.pivot_.x * c.rect_.w * (1.0f - s);
+    const float y = c.rect_.y + c.pivot_.y * c.rect_.h * (1.0f - s);
+    return {parent.scale * s, parent.x + parent.scale * x, parent.y + parent.scale * y};
+}
+
+Control *Tree::hit_test(Control &root, Vec2 p) {
+    if (&root.tree_ != this || root.parent_) return nullptr;
+    // A has_point must not change the tree under this walk: refused as in a layout.
+    const bool measuring = std::exchange(measuring_, true);
+    Control *const arranging = std::exchange(arranging_, nullptr);
+    ++pass_;   // (what it may measure was kept from an earlier pass)
+    Control *found = hit(root, root.root_transform_, as<basic::Vec2>(p));
+    measuring_ = measuring;
+    arranging_ = arranging;
+    return found;
+}
+
+Control *Tree::hit(Control &c, const Transform &parent, basic::Vec2 p) {
+    if (!c.visible_ || c.dying_) return nullptr;
+    const Transform t = child_transform(parent, c);
+    const basic::Vec2 own{(p.x - t.x) / t.scale, (p.y - t.y) / t.scale};
+    const bool inside = !c.clips_ || contains(basic::Rect{0.0f, 0.0f, c.rect_.w, c.rect_.h}, own);
+
+    // Front to back: the children of z >= 0, the control, then those behind it.
+    // (Sorted only when their z differ, which is rare.)
+    std::span<Control *const> kids = c.children_;
+    std::size_t behind = 0;
+    Vector<Control *> sorted;
+    if (std::any_of(kids.begin(), kids.end(), [&](const Control *k) { return k->z_ != kids.front()->z_; })) {
+        behind = c.paint_order(sorted);
+        kids = sorted;
+    } else if (!kids.empty() && kids.front()->z_ < 0) {
+        behind = kids.size();
+    }
+    if (inside)
+        for (std::size_t i = kids.size(); i-- > behind;)
+            if (Control *found = hit(*kids[i], t, p)) return found;
+    if (c.takes_pointer_) {
+        const Vec2 q = as<Vec2>(own);
+        if (c.delegate_ ? c.delegate_->has_point(c, q) : contains(basic::Rect{0.0f, 0.0f, c.rect_.w, c.rect_.h}, own))
+            return &c;
+    }
+    if (inside)
+        for (std::size_t i = behind; i-- > 0;)
+            if (Control *found = hit(*kids[i], t, p)) return found;
+    return nullptr;
 }
 
 void Tree::free(Control &c) noexcept {

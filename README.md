@@ -8,8 +8,8 @@ An engine can give it its own vector, rectangle and colour types and allocator a
 (`FINLET_CONFIG_DIR`).
 
 **Status:** step 2 of [the design](docs/design.md) has begun. There are the types, the draw list,
-the backend interfaces, the SDL3 backend, and the control tree with its layout. No input handling,
-styles, text or widgets yet.
+the backend interfaces, the SDL3 backend, the control tree with its layout, and pointer input. No
+gestures, keyboard focus, styles, text or widgets yet.
 
 ```bash
 cmake -S . -B build

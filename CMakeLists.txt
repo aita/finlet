@@ -14,6 +14,7 @@ option(FINLET_SANITIZE "Build with AddressSanitizer and UBSan (gcc, clang)" OFF)
 set(FINLET_SOURCES
     src/draw.cpp
     src/layout.cpp
+    src/router.cpp
     src/tree.cpp
 )
 add_library(finlet STATIC ${FINLET_SOURCES})
@@ -59,6 +60,7 @@ if(FINLET_TESTS)
         tests/test_backend.cpp
         tests/test_config.cpp
         tests/test_layout.cpp
+        tests/test_router.cpp
         tests/test_tree.cpp
     )
     add_executable(finlet_tests ${FINLET_TEST_SOURCES})
