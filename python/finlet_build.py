@@ -184,6 +184,7 @@ int fin_paste(long long control);
 long long fin_shortcut(int character, int key, int mods, long long scope, long long user);
 int fin_shortcut_remove(long long shortcut);
 int fin_key(const char *name);     /* "f5", "delete"; 0: no such key */
+const char *fin_key_name(int key);
 
 /* ---- the system ---- */
 

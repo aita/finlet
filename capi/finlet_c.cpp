@@ -879,6 +879,10 @@ int fin_key(const char *name) {
         if (view(name) == key_names[i]) return static_cast<int>(i);
     return 0;
 }
+const char *fin_key_name(int key) {
+    if (key == static_cast<int>(Key::kp_enter)) return "enter";
+    return key > 0 && static_cast<std::size_t>(key) < std::size(key_names) ? key_names[key] : "";
+}
 
 // ---- the system ----
 
