@@ -2,7 +2,9 @@
 from collections.abc import Callable
 from typing import Any
 
-from finlet.control import Control, Painter, Scroll, UIEvent, state_mask
+from _finlet import lib
+
+from finlet.control import Control, Painter, Scroll, UIEvent, adopt, give_type, setup, state_mask
 
 
 class Rows(Control):
@@ -72,9 +74,9 @@ class ListView(Scroll):
         rows = Rows()
         self.rows = rows
         rows.view = self
-        self.set_type("ListView")
-        self.focusable = True
-        self.add_child(self.rows)
+        give_type(self.id, "ListView")
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
+        adopt(self.id, self.children, self.rows)
 
     # ---- for a view of something else to override ----
 
@@ -224,7 +226,7 @@ class TreeView(ListView):
         self.nodes: list[TreeNode] = nodes if nodes is not None else []
         self.shown_nodes: list[TreeNode] = []
         self.depths: list[int] = []
-        self.set_type("TreeView")
+        give_type(self.id, "TreeView")
         self._collect(self.nodes, 0)
 
     def _collect(self, nodes: list[TreeNode], depth: int) -> None:

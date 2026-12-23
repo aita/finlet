@@ -306,6 +306,35 @@ def _flat(points: list[tuple[float, float]]) -> Annotated[ffi.CData, "float[]"]:
 painter: Final = Painter()
 
 
+def setup(control: int, what: int, a: float, b: float = 0.0, c: float = 0.0, d: float = 0.0) -> None:
+    """Sets something of a control, by its number.
+
+    The constructors of the widgets use this and the next three instead of methods: so none hands
+    `self` out before the constructor of a class made from it has set its own fields, which
+    Snakehead would have to check at every read of them.
+    """
+    lib.fin_set(control, what, a, b, c, d)
+
+
+def give_type(control: int, name: str) -> None:
+    """The type that a theme's rules know it by; declared when it is new."""
+    if lib.fin_set_type(control, style_name(name)) == 0:
+        lib.fin_declare_type(name.encode(), 0)
+        if lib.fin_set_type(control, style_name(name)) == 0:
+            raise ValueError(f"no type can be named {name!r}")
+
+
+def give_state(control: int, name: str, on: bool) -> None:
+    lib.fin_set_state(control, state_mask(name), 1 if on else 0)
+
+
+def adopt(control: int, children: "list[Control]", child: "Control") -> None:
+    """Puts a first child in."""
+    lib.fin_control_add(control, child.id, -1)
+    children.append(child)
+    controls[child.id] = child
+
+
 class Control:
     """A rectangle in the tree of controls. Override `draw`, `content_size` and `ui_event`.
 
@@ -326,7 +355,6 @@ class Control:
     ) -> None:
         self.id = 0
         self.children: list[Control] = []
-        self.parent: Control | None = None
         self.payload: Any = None  # of a drag it started
         self.tooltip = ""
         self.name = ""  # the program's own
@@ -334,13 +362,12 @@ class Control:
         if made == 0:
             raise RuntimeError("make the App before its controls")
         self.id = made
-        controls[made] = self
         if x != 0.0 or y != 0.0:
             lib.fin_set(made, lib.FIN_POSITION, x, y, 0.0, 0.0)
         if width != 0.0 or height != 0.0:
             lib.fin_set(made, lib.FIN_SIZE, width, height, 0.0, 0.0)
         if type_name:
-            self.set_type(type_name)
+            give_type(made, type_name)
 
     # ---- for a widget to override ----
 
@@ -380,16 +407,24 @@ class Control:
 
     @property
     def alive(self) -> bool:
-        return self.id in controls
+        """Until it is destroyed."""
+        on: int = lib.fin_control_exists(self.id)
+        return on != 0
+
+    @property
+    def parent(self) -> "Control | None":
+        """What it is in."""
+        return controls.get(lib.fin_control_parent(self.id))
 
     def add_child(self, child: "Control", index: int = -1) -> None:
         """Puts a control inside it, last or before the one at `index`."""
+        before = child.parent
         if lib.fin_control_add(self.id, child.id, index) == 0:
             raise ValueError("this control cannot be put there")
-        before = child.parent
         if before is not None:
             before.children.remove(child)
-        child.parent = self
+        controls[self.id] = self
+        controls[child.id] = child
         if index < 0 or index >= len(self.children):
             self.children.append(child)
         else:
@@ -403,20 +438,26 @@ class Control:
 
     def remove(self) -> None:
         """Takes it out of its parent, or its window."""
+        parent = self.parent
         lib.fin_root_remove(self.id)
         lib.fin_control_detach(self.id)
-        if self.parent is not None:
-            self.parent.children.remove(self)
-            self.parent = None
+        if parent is not None:
+            parent.children.remove(self)
 
     def destroy(self) -> None:
         """Ends it and the ones inside it."""
         if not self.alive:
             return
-        if self.parent is not None:
-            self.parent.children.remove(self)
-            self.parent = None
+        parent = self.parent
+        if parent is not None:
+            parent.children.remove(self)
+        controls[self.id] = self
         lib.fin_control_destroy(self.id)
+
+    def show_in(self, window: int) -> None:
+        """Makes it a root of a window, by the window's number: over what is there already."""
+        controls[self.id] = self
+        lib.fin_root_add(self.id, window)
 
     def clear(self) -> None:
         """Destroys the ones inside it."""
@@ -752,10 +793,9 @@ class Control:
 
     def set_type(self, name: str, base: str = "") -> None:
         """The type that a theme's rules know it by."""
-        if lib.fin_set_type(self.id, style_name(name)) == 0:
-            lib.fin_declare_type(name.encode(), style_name(base) if base else 0)
-            if lib.fin_set_type(self.id, style_name(name)) == 0:
-                raise ValueError(f"no type can be named {name!r}")
+        if base:
+            lib.fin_declare_type(name.encode(), style_name(base))
+        give_type(self.id, name)
 
     def set_classes(self, names: str) -> None:
         """Its classes, with spaces between: "primary wide"."""
@@ -768,7 +808,7 @@ class Control:
         return s
 
     def set_state(self, name: str, on: bool) -> None:
-        lib.fin_set_state(self.id, state_mask(name), 1 if on else 0)
+        give_state(self.id, name, on)
 
     def style_number(self, name: str, fallback: float = 0.0, part: str = "", states: int = -1) -> float:
         v: float = lib.fin_style_number(self.id, style_name(name), style_name(part) if part else 0, states, fallback)
@@ -809,13 +849,15 @@ class Control:
 
 
 controls: dict[int, Control] = {}
+"""The ones that Finlet may call: put into another or a window, and not destroyed."""
 
 
 # ---- the containers ----
 
 
 class Panel(Control):
-    """A box for other controls, as big as they need. They sit by their anchors."""
+    """A box for other controls. They sit by their anchors, and it is as big as those need: one
+    without an anchor stays where it is put, and does not count."""
 
     def __init__(self, x: float = 0.0, y: float = 0.0, width: float = 0.0, height: float = 0.0) -> None:
         super().__init__(x, y, width, height, type_name="Panel", layout=PANEL)
@@ -826,8 +868,8 @@ class Root(Control):
 
     def __init__(self, x: float = 0.0, y: float = 0.0, width: float = 0.0, height: float = 0.0) -> None:
         super().__init__(x, y, width, height, layout=PANEL)
-        self.takes_mouse = False
-        self.set_anchor("full")
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
+        setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
 
     def set_design_size(self, width: float, height: float) -> None:
         """Lays it out for this size and scales it to the window; 0, 0: no more."""
@@ -847,13 +889,13 @@ class Flex(Control):
         wrap: bool = False,
     ) -> None:
         super().__init__(type_name="Flex", layout=FLEX)
-        self.takes_mouse = False
-        self._set(lib.FIN_DIRECTION, 1.0 if direction == "column" else 0.0)
-        self._set(lib.FIN_ALIGN, float(name_index(ALIGNS, align, "align")))
-        self._set(lib.FIN_JUSTIFY, float(name_index(JUSTIFIES, justify, "justify")))
-        self._set(lib.FIN_WRAP, 1.0 if wrap else 0.0)
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
+        setup(self.id, lib.FIN_DIRECTION, 1.0 if direction == "column" else 0.0)
+        setup(self.id, lib.FIN_ALIGN, float(name_index(ALIGNS, align, "align")))
+        setup(self.id, lib.FIN_JUSTIFY, float(name_index(JUSTIFIES, justify, "justify")))
+        setup(self.id, lib.FIN_WRAP, 1.0 if wrap else 0.0)
         if gap is not None:
-            self.set_number("gap", gap)
+            lib.fin_style_set_number(self.id, style_name("gap"), gap)
 
 
 class HBox(Flex):
@@ -875,10 +917,10 @@ class Grid(Control):
 
     def __init__(self, columns: int = 2, *, gap: float | None = None) -> None:
         super().__init__(type_name="Grid", layout=GRID)
-        self.takes_mouse = False
-        self._set(lib.FIN_COLUMNS, float(columns))
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
+        setup(self.id, lib.FIN_COLUMNS, float(columns))
         if gap is not None:
-            self.set_number("gap", gap)
+            lib.fin_style_set_number(self.id, style_name("gap"), gap)
 
 
 class Center(Control):
@@ -886,7 +928,7 @@ class Center(Control):
 
     def __init__(self) -> None:
         super().__init__(layout=CENTER)
-        self.takes_mouse = False
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
 
 
 class Spacer(Control):
@@ -894,8 +936,8 @@ class Spacer(Control):
 
     def __init__(self, grow: float = 1.0) -> None:
         super().__init__()
-        self.takes_mouse = False
-        self._set(lib.FIN_GROW, grow)
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
+        setup(self.id, lib.FIN_GROW, grow)
 
 
 class Scroll(Control):
@@ -903,9 +945,9 @@ class Scroll(Control):
 
     def __init__(self, content: Control | None = None, *, horizontal: bool = False, vertical: bool = True) -> None:
         super().__init__(type_name="Scroll", layout=SCROLL)
-        self._set(lib.FIN_SCROLL_AXES, 1.0 if horizontal else 0.0, 1.0 if vertical else 0.0)
+        setup(self.id, lib.FIN_SCROLL_AXES, 1.0 if horizontal else 0.0, 1.0 if vertical else 0.0)
         if content is not None:
-            self.add_child(content)
+            adopt(self.id, self.children, content)
 
     @property
     def scroll(self) -> tuple[float, float]:

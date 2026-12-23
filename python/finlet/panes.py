@@ -1,6 +1,8 @@
 """Panes of a window: Split, with lines that move, and Tabs."""
 from collections.abc import Callable
 
+from _finlet import lib
+
 from finlet.control import (
     CALL_ARRANGE,
     CALL_USUAL,
@@ -8,6 +10,8 @@ from finlet.control import (
     Control,
     Painter,
     UIEvent,
+    adopt,
+    setup,
     state_mask,
 )
 
@@ -50,7 +54,7 @@ class Split(Control):
         self.dividers: list[Divider] = []
         self.shown_sizes: list[float] = []
         self.on_change: Callable[[], None] | None = None
-        self.takes_mouse = False
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
         for c in panes:
             self.add_pane(c)
 
@@ -149,7 +153,7 @@ class TabPage(Control):
         self.on_close = on_close
         if content is not None:
             content.set_anchor("full")
-            self.add_child(content)
+            adopt(self.id, self.children, content)
 
 
 class Tabs(Control):
@@ -160,7 +164,7 @@ class Tabs(Control):
         self.pages: list[TabPage] = []
         self.on_change = on_change
         self._selected = 0
-        self.focusable = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
 
     def add_page(self, page: TabPage, index: int = -1) -> TabPage:
         if index < 0:

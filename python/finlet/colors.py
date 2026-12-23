@@ -1,8 +1,10 @@
 """Choosing a colour: ColorPicker, ColorField that opens one, and the ways to write a colour."""
 from collections.abc import Callable
 
+from _finlet import lib
+
 from finlet.bitmap import Bitmap
-from finlet.control import Control, HBox, Painter, UIEvent, VBox, rgb
+from finlet.control import Control, HBox, Painter, UIEvent, VBox, adopt, rgb, setup
 from finlet.field import NumberField, TextInput
 from finlet.popup import Layer
 from finlet.widgets import EditSpan, Label
@@ -174,11 +176,11 @@ class ColorPicker(VBox):
         area.on_edit_end = self._ended
         text.on_edit_end = self._ended
         percent.on_edit_end = self._ended
-        self.add_child(area)
+        adopt(self.id, self.children, area)
         row = HBox(gap=8.0, align="center").add(text.options(grow=1.0))
         if alpha:
             row.add(percent, Label("%"))
-        self.add_child(row)
+        adopt(self.id, self.children, row)
         self.color = color
 
     @property
@@ -278,7 +280,7 @@ class ColorField(ColorSwatch):
         super().__init__(color)
         self.on_change = on_change
         self.alpha = alpha
-        self.focusable = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
 
     def open(self) -> Layer:
         def changed(c: int) -> None:

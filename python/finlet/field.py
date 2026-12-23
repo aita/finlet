@@ -5,7 +5,7 @@ from typing import Final
 from _finlet import ffi, lib
 
 from finlet.app import after, animate, copy_text, now
-from finlet.control import Painter, TextLook, UIEvent, name_index
+from finlet.control import Painter, TextLook, UIEvent, give_type, name_index, setup, style_name
 from finlet.widgets import EditSpan, snapped
 
 BLINK: Final = 0.53
@@ -99,8 +99,8 @@ class TextInput(EditSpan):
         self._lines: list[Line] = []
         self._lines_of = ""
         self._lines_width = -1.0
-        self.set_cursor("text")
-        self.clips = True
+        setup(self.id, lib.FIN_CURSOR, 1.0)
+        setup(self.id, lib.FIN_CLIPS, 1.0)
 
     # ---- the text ----
 
@@ -630,8 +630,8 @@ class SpinBox(NumberField):
         super().__init__(value, min, max, step, digits, on_value)
         self._side = 0.0  # the button that is held: -1 or 1
         self._next = 0.0
-        self.set_type("SpinBox")
-        self.set_padding(8.0, 6.0, 44.0, 6.0)
+        give_type(self.id, "SpinBox")
+        lib.fin_style_set_sides(self.id, style_name("padding"), 8.0, 6.0, 44.0, 6.0)
 
     def _button(self, x: float) -> float:
         w = self.width

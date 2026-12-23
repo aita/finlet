@@ -4,7 +4,7 @@ from typing import Final
 
 from _finlet import ffi, lib
 
-from finlet.control import Control, Root, controls, forget_names, name_index, shortcuts
+from finlet.control import Control, Panel, Root, controls, forget_names, name_index, shortcuts
 
 RENDERERS: Final = ("automatic", "opengl", "direct3d11", "vulkan")
 
@@ -20,7 +20,7 @@ class Window:
         self.on_closed: Callable[[], None] | None = None
         self._title = title
         windows[number] = self
-        lib.fin_root_add(self.root.id, number)
+        self.root.show_in(number)
 
     @property
     def title(self) -> str:
@@ -161,6 +161,7 @@ class App:
         if lib.fin_open(title.encode(), width, height, kind) == 0:
             raise RuntimeError(ffi.string(lib.fin_error()).decode())
         self.main = Window(0, title)
+        use_backdrop()
 
     @property
     def root(self) -> Root:
@@ -425,6 +426,14 @@ def set_theme(theme: int) -> None:
     """The program's theme."""
     if lib.fin_set_theme(0, theme) == 0:
         raise ValueError("no such theme")
+    use_backdrop()
+
+
+def use_backdrop() -> None:
+    """The windows behind everything: the colour of the theme's panels."""
+    p = Panel()
+    lib.fin_window_clear_color(p.style_color("background", 0x000000FF) | 255)
+    p.destroy()
 
 
 def focused(window: Window | None = None) -> Control | None:

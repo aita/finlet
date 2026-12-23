@@ -5,7 +5,7 @@ from typing import Final
 
 from _finlet import ffi, lib
 
-from finlet.control import CALL_DRAW_OVER, CALL_USUAL, Control, Painter, UIEvent, name_index
+from finlet.control import CALL_DRAW_OVER, CALL_USUAL, Control, Painter, UIEvent, name_index, setup
 
 BLENDS: Final = ("normal", "erase", "multiply", "screen", "add", "replace")
 
@@ -256,8 +256,8 @@ class Canvas(Control):
         self._space = False
         self._last_x = 0.0
         self._last_y = 0.0
-        self.focusable = True
-        self.clips = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
+        setup(self.id, lib.FIN_CLIPS, 1.0)
 
     def add_layer(self, bitmap: Bitmap | None = None, name: str = "") -> CanvasLayer:
         layer = CanvasLayer(bitmap if bitmap is not None else Bitmap(self.canvas_width, self.canvas_height), name)

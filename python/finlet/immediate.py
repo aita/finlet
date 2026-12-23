@@ -16,9 +16,9 @@ from collections.abc import Callable
 from typing import Self
 
 from finlet.app import FrameCall, animate, before_frames
-from finlet.control import Control, HBox, Panel, VBox
+from finlet.control import Control, HBox, Painter, Panel, VBox, give_type
 from finlet.field import SpinBox, TextInput
-from finlet.widgets import Button, Checkbox, Label, ProgressBar, Separator, Slider, Toggle
+from finlet.widgets import Button, Checkbox, Label, ProgressBar, Separator, Slider, Toggle, draw_choice
 
 
 class Slot:
@@ -280,7 +280,10 @@ class _Choice(Checkbox):
 
     def __init__(self) -> None:
         super().__init__()
-        self.set_type("RadioButton")
+        give_type(self.id, "RadioButton")
+
+    def draw_mark(self, p: Painter, x: float, y: float, box: float) -> None:
+        draw_choice(self, p, x, y, box, self.checked)
 
 
 def _row() -> Control:

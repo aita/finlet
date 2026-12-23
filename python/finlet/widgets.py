@@ -2,8 +2,10 @@
 from collections.abc import Callable
 from typing import Final
 
+from _finlet import lib
+
 from finlet.app import animate, now
-from finlet.control import CALL_USUAL, CALL_WRAPS, Control, Painter, UIEvent
+from finlet.control import CALL_USUAL, CALL_WRAPS, Control, Painter, UIEvent, give_state, give_type, setup
 
 LINE: Final = 1.0
 
@@ -21,7 +23,7 @@ class Label(Control):
         self.valign = valign
         self.wrap = wrap
         self.overflow = overflow
-        self.takes_mouse = False
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
 
     @property
     def text(self) -> str:
@@ -54,9 +56,9 @@ class Button(Control):
         self._text = text
         self._checked = False
         self.on_press = on_press
-        self.focusable = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
         if classes:
-            self.set_classes(classes)
+            lib.fin_set_classes(self.id, classes.encode())
 
     @property
     def text(self) -> str:
@@ -109,7 +111,7 @@ class EditSpan(Control):
         self.on_edit_begin: Callable[[], None] | None = None
         self.on_edit_end: Callable[[], None] | None = None
         self.editing = False
-        self.focusable = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
 
     def begin_edit(self) -> None:
         if not self.editing:
@@ -138,8 +140,8 @@ class Checkbox(EditSpan):
         super().__init__("Checkbox")
         self.text = text
         self.on_change = on_change
-        self._checked = False
-        self.checked = checked
+        self._checked = checked
+        give_state(self.id, "checked", checked)
 
     @property
     def checked(self) -> bool:
@@ -224,6 +226,14 @@ class RadioGroup:
                 on_change(value)
 
 
+def draw_choice(c: Control, p: Painter, x: float, y: float, box: float, on: bool) -> None:
+    """The mark of a radio button."""
+    r = box * 0.5
+    p.circle(x + r, y + r, r, c.style_color("background", 0, "ring"))
+    if on:
+        p.circle(x + r, y + r, r * 0.42, c.style_color("background", 0xFFFFFFFF, "dot"))
+
+
 class RadioButton(Control):
     """One of the choices of a RadioGroup. `value` is its text unless it is given."""
 
@@ -232,9 +242,9 @@ class RadioButton(Control):
         self.text = text
         self.group = group
         self.value = value if value else text
-        self.focusable = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
         group.buttons.append(self)
-        self.set_state("checked", group.value == self.value)
+        give_state(self.id, "checked", group.value == self.value)
 
     def on_destroyed(self) -> None:
         self.group.buttons.remove(self)
@@ -258,10 +268,7 @@ class RadioButton(Control):
         x, y, w, h = self.content_rect
         look = self.text_look()
         box = _box_size(look.size)
-        r = box * 0.5
-        p.circle(x + r, y + h * 0.5, r, self.style_color("background", 0, "ring"))
-        if self.group.value == self.value:
-            p.circle(x + r, y + h * 0.5, r * 0.42, self.style_color("background", 0xFFFFFFFF, "dot"))
+        draw_choice(self, p, x, y + (h - box) * 0.5, box, self.group.value == self.value)
         at = x + box + self.style_number("gap", 8.0)
         p.text_box(self.text, at, y, max(0.0, x + w - at), h, look)
 
@@ -273,7 +280,7 @@ class Toggle(Checkbox):
         super().__init__(text, on, on_change)
         self._place = 1.0 if on else 0.0
         self._last = -1.0
-        self.set_type("Toggle")
+        give_type(self.id, "Toggle")
 
     @property
     def on(self) -> bool:
@@ -436,7 +443,7 @@ class Separator(Control):
     def __init__(self, vertical: bool = False) -> None:
         super().__init__(type_name="MenuSeparator")
         self.vertical = vertical
-        self.takes_mouse = False
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
 
     def content_size(self, width: float) -> tuple[float, float]:
         t = self.style_number("thickness", 9.0)
@@ -458,7 +465,7 @@ class Drawing(Control):
     ) -> None:
         super().__init__(0.0, 0.0, width, height)
         self.paint = paint
-        self.takes_mouse = takes_mouse
+        setup(self.id, lib.FIN_TAKES_POINTER, 1.0 if takes_mouse else 0.0)
 
     def draw(self, p: Painter) -> None:
         self.paint(p, self.width, self.height)

@@ -22,7 +22,10 @@ from finlet.control import (
     Shortcut,
     UIEvent,
     VBox,
+    adopt,
     controls,
+    give_type,
+    setup,
 )
 from finlet.widgets import Button, Label, Separator
 
@@ -42,13 +45,13 @@ class Layer(Control):
         self.beside: list[bool] = []
         self.panels: list[Control] = []
         self.before: Control | None = None  # what had the focus
-        self.set_anchor("full")
-        self.modal = True
-        self.z_index = Z_POPUP
+        setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
+        setup(self.id, lib.FIN_MODAL, 1.0)
+        setup(self.id, lib.FIN_Z, float(Z_POPUP))
 
     def open(self, window: int) -> None:
         self.before = controls.get(lib.fin_focused(window))
-        lib.fin_root_add(self.id, window)
+        self.show_in(window)
 
     def put(self, panel: Control, x: float, y: float, width: float, height: float, beside: bool = False) -> None:
         """A popup below a rectangle of the window, or beside it (a submenu), where there is room."""
@@ -149,7 +152,7 @@ def shortcut_text(keys: str) -> str:
     return "+".join([k.upper() if len(k) == 1 else k[:1].upper() + k[1:] for k in keys.split("+")])
 
 
-_key_time: list[float] = [-1.0]  # of the last key a menu took
+_key_time: list[float] = [-1.0]  # of the last key a menu took, or of a press that opened a list
 
 
 def pointer_moved(e: UIEvent) -> bool:
@@ -165,7 +168,7 @@ class MenuLine(Control):
         super().__init__(type_name="MenuItem")
         self.menu = menu
         self.item = item
-        self.disabled = not item.enabled
+        setup(self.id, lib.FIN_DISABLED, 0.0 if item.enabled else 1.0)
 
     def content_size(self, width: float) -> tuple[float, float]:
         look = self.text_look()
@@ -225,7 +228,7 @@ class MenuPanel(Control):
         self.column = column
         self.view = Scroll(column)
         self.view.focusable = False
-        self.focusable = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
         for item in items:
             if item.is_separator:
                 column.add_child(Separator())
@@ -233,7 +236,8 @@ class MenuPanel(Control):
                 line = MenuLine(self, item)
                 self.lines.append(line)
                 column.add_child(line)
-        self.add_child(self.view)
+        self.view.set_anchor("full")
+        adopt(self.id, self.children, self.view)
 
     def wanted(self) -> tuple[float, float]:
         """Its size with all its lines. (A Scroll asks for nothing where it can scroll.)"""
@@ -423,8 +427,8 @@ class MenuBar(HBox):
         self.shortcuts: list[Shortcut] = []
         self.opened: MenuTitle | None = None
         self.layer: Layer | None = None
-        self.set_type("MenuBar")
-        self.takes_mouse = True
+        give_type(self.id, "MenuBar")
+        setup(self.id, lib.FIN_TAKES_POINTER, 1.0)
 
     def add_menu(self, text: str, items: list[MenuItem], on_open: Callable[[], None] | None = None) -> MenuTitle:
         title = MenuTitle(self, text, items)
@@ -502,7 +506,7 @@ class Dropdown(Control):
         self.choices = options
         self.selected = selected
         self.on_change = on_change
-        self.focusable = True
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
 
     @property
     def value(self) -> str:
@@ -522,7 +526,7 @@ class Dropdown(Control):
         w = 0.0
         for o in self.choices:
             w = max(w, look.width(o))
-        return w + look.size * 1.5, look.measure("")[1]
+        return w + look.size * 1.5, look.measure("X")[1]
 
     def open(self) -> None:
         items: list[MenuItem] = []
@@ -536,6 +540,7 @@ class Dropdown(Control):
 
     def ui_event(self, e: UIEvent) -> bool:
         if (e.kind == "down" and e.button == "left") or e.kind == "confirm":
+            _key_time[0] = e.time  # (what is chosen stays marked until the pointer moves)
             self.open()
             return True
         if e.kind == "key" and (e.key == "up" or e.key == "down"):
@@ -583,18 +588,18 @@ class Dialog(Control):
             heading.set_type("Heading")
             column.add_child(heading)
         column.add(self.body, self.buttons)
-        self.box.add_child(column)
+        self.box.add_child(column.options(anchor="full"))
         middle = Center().options(anchor="full")
         middle.add_child(self.box)
-        self.add_child(middle)
-        self.set_anchor("full")
-        self.modal = True
-        self.z_index = Z_DIALOG
+        adopt(self.id, self.children, middle)
+        setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
+        setup(self.id, lib.FIN_MODAL, 1.0)
+        setup(self.id, lib.FIN_Z, float(Z_DIALOG))
 
     def open(self, window: Window | None = None) -> None:
         n = window.number if window is not None else 0
         self.before = controls.get(lib.fin_focused(n))
-        lib.fin_root_add(self.id, n)
+        self.show_in(n)
         lib.fin_focus_next(n, 0)
 
     def close(self) -> None:
@@ -666,9 +671,9 @@ def toast(text: str, seconds: float = 2.5, window: Window | None = None) -> Cont
     box = Panel()
     box.set_type("Tooltip")
     box.takes_mouse = False
-    box.add_child(Label(text))
+    box.add_child(Label(text).options(anchor="full"))
     root.add_child(box)
-    lib.fin_root_add(root.id, n)
+    root.show_in(n)
     after(seconds, root.destroy)
     return root
 
@@ -706,19 +711,19 @@ def _show_tip() -> None:
     box = Panel()
     box.set_type("Tooltip")
     box.takes_mouse = False
-    box.add_child(Label(owner.tooltip))
+    box.add_child(Label(owner.tooltip).options(anchor="full"))
     x, y, w, h = owner.window_rect
     layer.put(box, x, y, 0.0, h + 6.0)
-    lib.fin_root_add(layer.id, owner.window)
+    layer.show_in(owner.window)
     t.shown = layer
 
 
 class TipLayer(Layer):
     def __init__(self) -> None:
         super().__init__()
-        self.modal = False
-        self.takes_mouse = False
-        self.z_index = Z_TIP
+        setup(self.id, lib.FIN_MODAL, 0.0)
+        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
+        setup(self.id, lib.FIN_Z, float(Z_TIP))
 
 
 def follow_tips() -> None:
