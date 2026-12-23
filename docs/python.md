@@ -25,6 +25,10 @@ import finlet as ui
   a control, `owner=` to a control's window. `MenuBar` makes those of its items.
 - `ask_open_file`, `ask_save_file`, `copy_text`, `open_url`, `load_font`, `message`, `toast`.
 
+In a game or another program that an engine runs, `EngineApp()` stands for `App`: the engine has the
+loop and opens the windows, and `app.window(number)` is the one it calls `number`. The rest is the
+same.
+
 ## Controls
 
 A program is a tree of controls. `parent.add(a, b)` puts them in and returns the parent, so trees can

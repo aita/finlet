@@ -223,6 +223,26 @@ class App:
         end()
 
 
+class EngineApp:
+    """The UI of a program that an engine runs. The engine has the loop, and its own places to
+    show UI, which are the windows here: it opens and closes them, and gives their numbers."""
+
+    def __init__(self) -> None:
+        connect()
+
+    def window(self, number: int) -> Window:
+        """The one the engine calls `number`."""
+        w = windows.get(number)
+        if w is not None:
+            return w
+        if lib.fin_window_exists(number) == 0:
+            raise ValueError("the engine has no such window")
+        return Window(number, "")
+
+    def end(self) -> None:
+        end()
+
+
 class TestApp:
     """A program without windows, for tests: `click`, `key`, `type` and `frame` stand for the
     user and the time. Its text is as wide as without any font."""

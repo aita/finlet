@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 
@@ -144,10 +145,12 @@ public:
     }
     void destroyed(Control &c) override {
         ScrollDelegate::destroyed(c);
+        forget(number(c.id()));
         if (calls.destroyed) calls.destroyed(number(c.id()), user(c));
     }
 
 private:
+    static void forget(Id control);
     bool has(int flag) const noexcept { return (flags_ & flag) != 0; }
     static Id user(const Control &c) noexcept { return static_cast<Id>(c.user()); }
     bool call_draw(Control &c, Painter &p, int over) {
@@ -192,10 +195,27 @@ struct Context {
 #endif
     std::unique_ptr<Ui> own;
     Ui *ui = nullptr;
-    double test_time = 0.0;
+    double time = 0.0;
+    // What an engine's Ui must not keep when the scripts end: it calls what is above.
+    std::set<Id> controls;
+    std::set<ShortcutId> keys;
+
+    ~Context() {
+        Ui *u = own ? nullptr : std::exchange(ui, nullptr);
+#if defined(FINLET_C_APP)
+        if (app) u = nullptr;
+#endif
+        if (!u) return;
+        for (ShortcutId id : keys) u->router().shortcuts().remove(id);
+        for (Id id : std::exchange(controls, {}))
+            if (Control *c = u->tree().get(id_of(id))) u->tree().destroy(*c);
+    }
 };
 /* Never destroyed by itself: at the process's end the callbacks' language may be gone. */
 std::unique_ptr<Context> &context = *new std::unique_ptr<Context>;
+void Bridge::forget(Id control) {
+    if (context) context->controls.erase(control);
+}
 std::string answer, error;
 Brush brush;
 
@@ -333,6 +353,14 @@ bool finlet::use_for_c(Ui *u) {
     start(*u);
     return true;
 }
+void finlet::frame_for_c(double now) {
+    if (!context) return;
+    context->time = now;
+    if (calls.app) calls.app(FIN_APP_FRAME, 0);
+}
+void finlet::window_closed_for_c(WindowId window) {
+    if (context && calls.app) calls.app(FIN_APP_CLOSED, static_cast<int>(window));
+}
 
 extern "C" {
 
@@ -381,7 +409,10 @@ int fin_open_test(float width, float height, float scale) {
 void fin_end(void) {
     // (The controls' `destroyed` finds no program any more.)
     if (!context) return;
-    context->ui = nullptr;
+    if (context->own) context->ui = nullptr;
+#if defined(FINLET_C_APP)
+    if (context->app) context->ui = nullptr;
+#endif
     context.reset();
 }
 int fin_step([[maybe_unused]] double wait) {
@@ -405,7 +436,7 @@ double fin_now(void) {
 #if defined(FINLET_C_APP)
     if (context && context->app) return context->app->now();
 #endif
-    return context ? context->test_time : 0.0;
+    return context ? context->time : 0.0;
 }
 const char *fin_renderer_name(void) {
 #if defined(FINLET_C_APP)
@@ -446,7 +477,7 @@ int fin_test_send(const fin_event *e) {
 }
 int fin_test_frame(double now) {
     if (!ui() || !context->own) return 0;
-    context->test_time = now;
+    context->time = now;
     if (calls.app) calls.app(FIN_APP_FRAME, 0);
     ui()->frame(now);
     return 1;
@@ -454,7 +485,7 @@ int fin_test_frame(double now) {
 int fin_test_triangles(int window) {
     if (!ui() || !context->own) return 0;
     std::size_t n = 0;
-    for (const DrawData &d : ui()->frame(context->test_time).windows)
+    for (const DrawData &d : ui()->frame(context->time).windows)
         if (d.window == window_of(window))
             for (const DrawList *l : d.lists) n += l->indices().size() / 3;
     return static_cast<int>(n);
@@ -538,6 +569,7 @@ Id fin_control_new(int layout, int flags, Id user) {
     if (!b) b = std::make_unique<Bridge>(flags);
     Control &c = ui()->tree().create(static_cast<LayoutKind>(layout), b.get());
     c.set_user(static_cast<std::uint64_t>(user));
+    context->controls.insert(number(c.id()));
     return number(c.id());
 }
 int fin_control_exists(Id control) { return get(control) != nullptr; }
@@ -879,10 +911,14 @@ long long fin_shortcut(int character, int key, int mods, Id scope, long long use
     s.mods = static_cast<std::uint16_t>(mods);
     s.scope = id_of(scope);
     s.user = static_cast<std::uint64_t>(user);
-    return static_cast<long long>(ui()->router().shortcuts().add(s, context->shortcuts));
+    ShortcutId id = ui()->router().shortcuts().add(s, context->shortcuts);
+    if (id) context->keys.insert(id);
+    return static_cast<long long>(id);
 }
 int fin_shortcut_remove(long long shortcut) {
-    return ui() && ui()->router().shortcuts().remove(static_cast<ShortcutId>(shortcut));
+    if (!ui()) return 0;
+    context->keys.erase(static_cast<ShortcutId>(shortcut));
+    return ui()->router().shortcuts().remove(static_cast<ShortcutId>(shortcut));
 }
 int fin_key(const char *name) {
     for (std::size_t i = 1; i < std::size(key_names); ++i)

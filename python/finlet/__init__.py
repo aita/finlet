@@ -8,6 +8,7 @@ app.run()
 """
 
 from finlet.app import App as App
+from finlet.app import EngineApp as EngineApp
 from finlet.app import TestApp as TestApp
 from finlet.app import Timer as Timer
 from finlet.app import Window as Window
