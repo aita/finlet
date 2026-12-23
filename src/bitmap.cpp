@@ -5,10 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
-#define STBI_NO_STDIO
-#define STBI_WRITE_NO_STDIO
-#include "stb_image.h"
-#include "stb_image_write.h"
+#include "stb_image.hpp"
 
 namespace finlet {
 

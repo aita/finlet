@@ -20,8 +20,6 @@ set(FINLET_SOURCES
     src/router.cpp
     src/scroll.cpp
     src/shortcut.cpp
-    src/stb_image.cpp
-    src/stb_truetype.cpp
     src/style.cpp
     src/text.cpp
     src/theme.cpp
@@ -256,7 +254,8 @@ if(FINLET_C)
         endforeach()
     endif()
     if(FINLET_TESTS)
-        add_executable(finlet_embed_tests tests/main.cpp capi/tests/test_embed.cpp)
+        add_executable(finlet_embed_tests tests/main.cpp tests/other_stb.cpp capi/tests/test_embed.cpp)
+        target_include_directories(finlet_embed_tests SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb)
         target_include_directories(finlet_embed_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(finlet_embed_tests PRIVATE finlet_c_embed finlet_flags)
         add_test(NAME finlet_embed_tests COMMAND finlet_embed_tests)

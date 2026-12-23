@@ -4,7 +4,7 @@
 #include <cstring>
 
 #include "finlet/text.hpp"
-#include "stb_truetype.h"
+#include "stb_truetype.hpp"
 
 namespace finlet {
 
