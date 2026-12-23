@@ -1,7 +1,8 @@
 """Every widget of Finlet in one window.
 
-    snakehead run gallery.py          (in this folder; see ../../README.md)
+snakehead run gallery.py          (in this folder; see ../../README.md)
 """
+
 import finlet as ui
 
 
@@ -34,7 +35,9 @@ def values_page() -> ui.Control:
         ui.Checkbox("Checkbox", True, lambda on: say(f"Checkbox: {on}")),
         ui.Toggle("Toggle", False, lambda on: say(f"Toggle: {on}")),
         ui.HBox(gap=12.0).add(
-            ui.RadioButton("One", group), ui.RadioButton("Two", group), ui.RadioButton("Three", group)
+            ui.RadioButton("One", group),
+            ui.RadioButton("Two", group),
+            ui.RadioButton("Three", group),
         ),
         ui.Slider(0.4, on_change=slide),
         bar,
@@ -44,14 +47,18 @@ def values_page() -> ui.Control:
     right = ui.VBox(gap=10.0).add(
         ui.TextInput("Text 日本語", placeholder="Type here"),
         ui.TextInput("", placeholder="Password", password=True),
-        ui.TextInput("Several lines:\nEnter makes a new one, and long ones are wrapped.", multiline=True),
+        ui.TextInput(
+            "Several lines:\nEnter makes a new one, and long ones are wrapped.", multiline=True
+        ),
         ui.HBox(gap=8.0).add(
             ui.SpinBox(5.0, 0.0, 10.0).options(grow=1.0),
             ui.NumberField(1.25, 0.0, 10.0, 0.05, 2).options(grow=1.0),
             ui.ColorField(0x4D9DE0FF),
         ),
     )
-    return ui.HBox(gap=24.0).add(left.options(grow=1.0, basis=0.0), right.options(grow=1.0, basis=0.0))
+    return ui.HBox(gap=24.0).add(
+        left.options(grow=1.0, basis=0.0), right.options(grow=1.0, basis=0.0)
+    )
 
 
 def lists_page() -> ui.Control:
@@ -69,7 +76,10 @@ def lists_page() -> ui.Control:
         [
             ui.TreeNode(
                 "Scene",
-                [ui.TreeNode("Camera"), ui.TreeNode("Player", [ui.TreeNode("Sprite"), ui.TreeNode("Shape")], open=True)],
+                [
+                    ui.TreeNode("Camera"),
+                    ui.TreeNode("Player", [ui.TreeNode("Sprite"), ui.TreeNode("Shape")], open=True),
+                ],
                 open=True,
             ),
             ui.TreeNode("Assets", [ui.TreeNode("player.png")]),
@@ -104,7 +114,11 @@ def main() -> None:
         w = app.open_window("Second window", 320.0, 160.0, x=80.0, y=80.0, parent=app.main)
         box = ui.VBox(gap=10.0).options(anchor="full", padding=16.0)
         w.root.add(box)
-        box.add(ui.Label("Its own tree, input and focus."), ui.TextInput("text"), ui.Button("Close", w.close))
+        box.add(
+            ui.Label("Its own tree, input and focus."),
+            ui.TextInput("text"),
+            ui.Button("Close", w.close),
+        )
 
     menu = ui.MenuBar()
     menu.add_menu(
@@ -116,7 +130,9 @@ def main() -> None:
             ui.MenuItem("Quit", ask, shortcut="ctrl+q"),
         ],
     )
-    menu.add_menu("View", [light, ui.MenuItem("More", items=[ui.MenuItem("Of the same", enabled=False)])])
+    menu.add_menu(
+        "View", [light, ui.MenuItem("More", items=[ui.MenuItem("Of the same", enabled=False)])]
+    )
 
     tabs = ui.Tabs()
     tabs.add_page(ui.TabPage("Values", values_page()))

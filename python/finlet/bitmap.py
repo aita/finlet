@@ -1,5 +1,6 @@
 """Pixels that a program changes: Bitmap, the brush that paints on it, and the controls that show
 bitmaps: Picture, and Canvas to paint on."""
+
 from collections.abc import Callable
 from typing import Final
 
@@ -15,7 +16,9 @@ class Bitmap:
     back; until then it stays."""
 
     def __init__(self, width: int, height: int, *, smooth: bool = True) -> None:
-        self.id: int = lib.fin_bitmap_new(width, height, 1 if smooth else 0) if width > 0 and height > 0 else 0
+        self.id: int = (
+            lib.fin_bitmap_new(width, height, 1 if smooth else 0) if width > 0 and height > 0 else 0
+        )
         if width > 0 and self.id == 0:
             raise ValueError(f"no bitmap can be {width} x {height}")
 
@@ -42,7 +45,13 @@ class Bitmap:
         return c
 
     def fill(
-        self, color: int, x: int = 0, y: int = 0, width: int = 1 << 20, height: int = 1 << 20, blend: str = "replace"
+        self,
+        color: int,
+        x: int = 0,
+        y: int = 0,
+        width: int = 1 << 20,
+        height: int = 1 << 20,
+        blend: str = "replace",
     ) -> None:
         """Fills a rectangle, or all of it."""
         lib.fin_bitmap_fill(self.id, x, y, width, height, color, name_index(BLENDS, blend, "blend"))
@@ -82,7 +91,10 @@ class Bitmap:
 
     def write(self, x: int, y: int, width: int, height: int, pixels: bytes) -> None:
         """Puts back what `read` gave."""
-        if len(pixels) != width * height * 4 or lib.fin_bitmap_write(self.id, x, y, width, height, pixels) == 0:
+        if (
+            len(pixels) != width * height * 4
+            or lib.fin_bitmap_write(self.id, x, y, width, height, pixels) == 0
+        ):
             raise ValueError("the part is not inside the bitmap, or the bytes are not its size")
 
     def save(self, path: str) -> bool:
@@ -132,7 +144,9 @@ class Stroke:
     """A line painted from point to point, as thick as the pen presses. `changed` is what it
     painted so far: x, y, width, height."""
 
-    def __init__(self, bitmap: Bitmap, brush: Brush, x: float, y: float, pressure: float = 1.0) -> None:
+    def __init__(
+        self, bitmap: Bitmap, brush: Brush, x: float, y: float, pressure: float = 1.0
+    ) -> None:
         self.bitmap = bitmap
         self.brush = brush
         self.x = x
@@ -172,7 +186,9 @@ class Stroke:
 class Picture(Control):
     """Shows a bitmap. `fit`: "contain" (all of it), "cover" (no gaps), "stretch" or "none"."""
 
-    def __init__(self, bitmap: Bitmap | None = None, fit: str = "contain", tint: int = 0xFFFFFFFF) -> None:
+    def __init__(
+        self, bitmap: Bitmap | None = None, fit: str = "contain", tint: int = 0xFFFFFFFF
+    ) -> None:
         super().__init__(type_name="Picture")
         self.bitmap = bitmap
         self.fit = fit
@@ -260,7 +276,9 @@ class Canvas(Control):
         setup(self.id, lib.FIN_CLIPS, 1.0)
 
     def add_layer(self, bitmap: Bitmap | None = None, name: str = "") -> CanvasLayer:
-        layer = CanvasLayer(bitmap if bitmap is not None else Bitmap(self.canvas_width, self.canvas_height), name)
+        layer = CanvasLayer(
+            bitmap if bitmap is not None else Bitmap(self.canvas_width, self.canvas_height), name
+        )
         self.layers.append(layer)
         return layer
 
@@ -292,7 +310,13 @@ class Canvas(Control):
         w = self.width
         h = self.height
         room = 16.0
-        self.zoom = max(min((w - 2.0 * room) / float(self.canvas_width), (h - 2.0 * room) / float(self.canvas_height)), 0.02)
+        self.zoom = max(
+            min(
+                (w - 2.0 * room) / float(self.canvas_width),
+                (h - 2.0 * room) / float(self.canvas_height),
+            ),
+            0.02,
+        )
         self.center()
 
     def center(self) -> None:

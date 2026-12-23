@@ -1,4 +1,5 @@
 """The widgets without a window: python tests/test_widgets.py, or compiled by Snakehead."""
+
 import finlet as ui
 from finlet.control import CTRL, PRIMARY, SHIFT
 

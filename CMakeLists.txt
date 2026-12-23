@@ -252,4 +252,47 @@ if(FINLET_C)
             endif()
         endforeach()
     endif()
+    if(FINLET_TESTS)
+        add_executable(finlet_c_tests tests/main.cpp capi/tests/test_capi.cpp)
+        target_include_directories(finlet_c_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+        target_link_libraries(finlet_c_tests PRIVATE finlet_c finlet_flags)
+        add_test(NAME finlet_c_tests COMMAND finlet_c_tests)
+        # (Where the library is, also when FINLET_PYTHON puts it elsewhere.)
+        set_tests_properties(finlet_c_tests PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:finlet_c>")
+    endif()
+endif()
+
+# The Python package (python/finlet) on CPython: the module _finlet, made by cffi, and the C API's
+# library beside it, both in python/build, where the package's snakehead.build files look for the
+# library too. Build it as Release: CPython's own library is one.
+option(FINLET_PYTHON "Build the Python package's module (needs cffi)" OFF)
+if(FINLET_PYTHON AND TARGET finlet_c)
+    enable_language(C)
+    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module Development.SABIModule)
+    set(FINLET_PYTHON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/python)
+    add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/_finlet.c
+        COMMAND ${Python_EXECUTABLE} finlet_build.py --emit ${CMAKE_CURRENT_BINARY_DIR}/_finlet.c
+        WORKING_DIRECTORY ${FINLET_PYTHON_DIR}
+        DEPENDS python/finlet_build.py capi/finlet.h
+        VERBATIM)
+    Python_add_library(_finlet MODULE USE_SABI 3.12 WITH_SOABI ${CMAKE_CURRENT_BINARY_DIR}/_finlet.c)
+    target_link_libraries(_finlet PRIVATE finlet_c)
+    # (A generator expression, so that a multi-configuration build adds no folder of its own.)
+    set_target_properties(_finlet finlet_c PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY $<1:${FINLET_PYTHON_DIR}/build>
+        LIBRARY_OUTPUT_DIRECTORY $<1:${FINLET_PYTHON_DIR}/build>
+        ARCHIVE_OUTPUT_DIRECTORY $<1:${FINLET_PYTHON_DIR}/build>
+        BUILD_RPATH $ORIGIN)
+    if(FINLET_TESTS)
+        set(FINLET_PATH ${FINLET_PYTHON_DIR} ${FINLET_PYTHON_DIR}/build)
+        cmake_path(CONVERT "${FINLET_PATH}" TO_NATIVE_PATH_LIST FINLET_PATH)
+        string(REPLACE ";" "\\;" FINLET_PATH "${FINLET_PATH}")
+        foreach(FINLET_PART widgets popups paint)
+            add_test(NAME finlet_python_${FINLET_PART}
+                COMMAND ${Python_EXECUTABLE} ${FINLET_PYTHON_DIR}/tests/test_${FINLET_PART}.py)
+            set_tests_properties(finlet_python_${FINLET_PART} PROPERTIES ENVIRONMENT
+                "PYTHONPATH=${FINLET_PATH};PYTHONUTF8=1;PYTHONDONTWRITEBYTECODE=1")
+        endforeach()
+    endif()
 endif()

@@ -1,4 +1,5 @@
 """Choosing a colour: ColorPicker, ColorField that opens one, and the ways to write a colour."""
+
 from collections.abc import Callable
 
 from _finlet import lib
@@ -53,7 +54,7 @@ def from_hsv(h: float, s: float, v: float, alpha: int = 255) -> int:
 
 
 def hex_text(color: int) -> str:
-    """"#rrggbb", with the alpha after it when it is not opaque."""
+    """A colour as "#rrggbb", with the alpha after it when it is not opaque."""
     text = f"#{color >> 8 & 0xFFFFFF:06x}"
     alpha = color & 255
     return text if alpha == 255 else text + f"{alpha:02x}"
@@ -157,7 +158,13 @@ class ColorArea(EditSpan):
 class ColorPicker(VBox):
     """A colour to choose: `on_change` hears each. `on_edit_end` comes when the user lets go."""
 
-    def __init__(self, color: int = 0x000000FF, on_change: Callable[[int], None] | None = None, *, alpha: bool = True) -> None:
+    def __init__(
+        self,
+        color: int = 0x000000FF,
+        on_change: Callable[[int], None] | None = None,
+        *,
+        alpha: bool = True,
+    ) -> None:
         super().__init__(gap=8.0)
         self._color = color
         self.on_change = on_change
@@ -256,7 +263,15 @@ class ColorSwatch(Control):
             p.rect(w * 0.5, 0.0, w * 0.5, h * 0.5, 0xBBBBBBFF)
             p.rect(0.0, h * 0.5, w * 0.5, h * 0.5, 0xBBBBBBFF)
         p.rect(0.0, 0.0, w, h, self.color, radius)
-        p.outline(0.0, 0.0, w, h, self.style_number("border_width", 1.0), self.style_color("border_color"), radius)
+        p.outline(
+            0.0,
+            0.0,
+            w,
+            h,
+            self.style_number("border_width", 1.0),
+            self.style_color("border_color"),
+            radius,
+        )
 
     def draw(self, p: Painter) -> None:
         self.draw_color(p)
@@ -276,7 +291,13 @@ class ColorSwatch(Control):
 class ColorField(ColorSwatch):
     """A colour that opens a ColorPicker when it is pressed."""
 
-    def __init__(self, color: int = 0x000000FF, on_change: Callable[[int], None] | None = None, *, alpha: bool = True) -> None:
+    def __init__(
+        self,
+        color: int = 0x000000FF,
+        on_change: Callable[[int], None] | None = None,
+        *,
+        alpha: bool = True,
+    ) -> None:
         super().__init__(color)
         self.on_change = on_change
         self.alpha = alpha

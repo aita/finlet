@@ -1,4 +1,5 @@
 """The program: its windows, the loop, timers and what the system offers (files, the clipboard)."""
+
 from collections.abc import Callable
 from typing import Final
 
@@ -151,7 +152,12 @@ class App:
     """The program, with its main window. One at a time; it comes before any control."""
 
     def __init__(
-        self, title: str = "Finlet", width: float = 960.0, height: float = 640.0, *, renderer: str = "automatic"
+        self,
+        title: str = "Finlet",
+        width: float = 960.0,
+        height: float = 640.0,
+        *,
+        renderer: str = "automatic",
     ) -> None:
         connect()
         kind = 0
@@ -369,14 +375,20 @@ def finlet_app(what: int, window: int) -> int:
 
 def ask_open_file(title: str = "", filters: str = "", window: Window | None = None) -> str | None:
     """Asks the user for a file. `filters`: "Pictures|*.png;*.jpg|All files|*.*"."""
-    p = lib.fin_ask_open(window.number if window is not None else 0, title.encode(), filters.encode())
+    p = lib.fin_ask_open(
+        window.number if window is not None else 0, title.encode(), filters.encode()
+    )
     if p == ffi.NULL:
         return None
     return ffi.string(p).decode()
 
 
 def ask_save_file(
-    title: str = "", name: str = "", extension: str = "", filters: str = "", window: Window | None = None
+    title: str = "",
+    name: str = "",
+    extension: str = "",
+    filters: str = "",
+    window: Window | None = None,
 ) -> str | None:
     """Asks the user where to save. A name without an extension gets `extension`."""
     n = window.number if window is not None else 0

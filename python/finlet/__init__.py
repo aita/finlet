@@ -1,11 +1,12 @@
 """Finlet UI: windows and widgets for Python, compiled by Snakehead or run by CPython.
 
-    import finlet as ui
+import finlet as ui
 
-    app = ui.App("Hello", 400.0, 200.0)
-    app.root.add(ui.Center().add(ui.Button("Quit", app.quit)))
-    app.run()
+app = ui.App("Hello", 400.0, 200.0)
+app.root.add(ui.Center().add(ui.Button("Quit", app.quit)))
+app.run()
 """
+
 from finlet.app import App as App
 from finlet.app import TestApp as TestApp
 from finlet.app import Timer as Timer

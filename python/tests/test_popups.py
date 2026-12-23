@@ -1,4 +1,5 @@
 """Menus, dialogs, tooltips, panes and lists, without a window."""
+
 import finlet as ui
 from finlet.control import CTRL, PRIMARY, SHIFT, Control
 
@@ -149,7 +150,11 @@ def test_lists() -> None:
     app = ui.TestApp(200.0, 100.0)
     heard: list[str] = []
     names = [f"row {i}" for i in range(1000)]
-    v = ui.ListView(names, on_select=lambda i: heard.append(f"s{i}"), on_activate=lambda i: heard.append(f"a{i}"))
+    v = ui.ListView(
+        names,
+        on_select=lambda i: heard.append(f"s{i}"),
+        on_activate=lambda i: heard.append(f"a{i}"),
+    )
     app.root.add(v.options(anchor="full"))
     app.frame()
     assert app.triangles() < 2000  # only what shows is drawn

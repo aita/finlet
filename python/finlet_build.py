@@ -1,8 +1,9 @@
 """Finlet's C API as the module _finlet: Snakehead reads this file, and cffi builds it for CPython.
 
 The declarations are capi/finlet.h's, kept the same by tools/check_capi.py. The last ones are the
-functions of the widgets that Finlet calls (finlet/_core.py).
+functions of the widgets that Finlet calls (finlet/control.py and app.py).
 """
+
 from cffi import FFI
 
 ffibuilder = FFI()
@@ -281,4 +282,9 @@ ffibuilder.set_source(
 )
 
 if __name__ == "__main__":
-    ffibuilder.compile(verbose=True)
+    import sys
+
+    if len(sys.argv) == 3 and sys.argv[1] == "--emit":  # for CMakeLists.txt, which compiles it
+        ffibuilder.emit_c_code(sys.argv[2])
+    else:
+        sys.exit("usage: finlet_build.py --emit FILE.c   (see README.md)")

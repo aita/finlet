@@ -1,4 +1,5 @@
 """Text that the user types: TextInput, on one line or several, and fields for numbers."""
+
 from collections.abc import Callable
 from typing import Final
 
@@ -322,11 +323,23 @@ class TextInput(EditSpan):
         key = e.key
         keep = e.shift
         if self._composing:
-            return key in ("left", "right", "up", "down", "home", "end", "backspace", "delete", "enter")
+            return key in (
+                "left",
+                "right",
+                "up",
+                "down",
+                "home",
+                "end",
+                "backspace",
+                "delete",
+                "enter",
+            )
         if key == "left" or key == "right":
             a, b = self.selection
             if e.primary:
-                self._move(word_left(text, caret) if key == "left" else word_right(text, caret), keep)
+                self._move(
+                    word_left(text, caret) if key == "left" else word_right(text, caret), keep
+                )
             elif a != b and not keep:
                 self._move(a if key == "left" else b, False)
             else:
@@ -351,7 +364,9 @@ class TextInput(EditSpan):
             if keep and caret != self._mark:
                 self.cut()
             else:
-                self._erase(word_right(text, caret) if e.primary else min(caret + 1, len(text)), "delete")
+                self._erase(
+                    word_right(text, caret) if e.primary else min(caret + 1, len(text)), "delete"
+                )
             return True
         if key == "enter":
             if self.multiline and not e.primary:
@@ -377,7 +392,9 @@ class TextInput(EditSpan):
                 return False
             return True
         # (A key that types: its text comes by itself; no shortcut takes it.)
-        return bool(e.character) and not e.primary and not e.alt and key != "tab" and key != "escape"
+        return (
+            bool(e.character) and not e.primary and not e.alt and key != "tab" and key != "escape"
+        )
 
     def copy(self) -> None:
         if self._caret != self._mark and not self.password:
@@ -492,14 +509,26 @@ class TextInput(EditSpan):
                 x1 = look.width(words[: max(b - line.begin, 0)])
                 if b > line.end:
                     x1 += look.size * 0.3
-                p.rect(left + x0, line_y - 2.0, x1 - x0, look.size + 4.0, self.style_color("background", 0, "selection"))
+                p.rect(
+                    left + x0,
+                    line_y - 2.0,
+                    x1 - x0,
+                    look.size + 4.0,
+                    self.style_color("background", 0, "selection"),
+                )
             p.text(words, left, line_y + look.baseline, look)
             if self._composing:
                 u0 = max(self._caret - line.begin, 0)
                 u1 = min(self._caret + len(self._composing), line.end) - line.begin
                 if u1 > u0:
                     under = line_y + look.size + 1.0
-                    p.rect(left + look.width(words[:u0]), under, look.width(words[u0:u1]), 1.0, look.color)
+                    p.rect(
+                        left + look.width(words[:u0]),
+                        under,
+                        look.width(words[u0:u1]),
+                        1.0,
+                        look.color,
+                    )
         if focused:
             time = now()
             seen = self._seen if self._seen > 0.0 else 0.0

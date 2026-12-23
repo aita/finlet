@@ -1,4 +1,5 @@
 """Bitmaps, the canvas, colours and immediate mode, without a window."""
+
 import finlet as ui
 
 
@@ -47,9 +48,17 @@ def test_canvas() -> None:
     app.pointer("up", 66.0, 16.0, kind=2, pressure=0.0)
     app.frame()
     assert len(points) == 7 and points[0].x == 0.0 and points[0].pressure == 0.25
-    assert points[1].x == 5.0 and points[5].x == 25.0 and points[5].pressure == 0.5 and points[5].device == "pen"
+    assert (
+        points[1].x == 5.0
+        and points[5].x == 25.0
+        and points[5].pressure == 0.5
+        and points[5].device == "pen"
+    )
     canvas.zoom_at(4.0, 16.0, 16.0)
-    assert canvas.to_picture(16.0, 16.0) == (0.0, 0.0) and canvas.to_picture(20.0, 16.0) == (1.0, 0.0)
+    assert canvas.to_picture(16.0, 16.0) == (0.0, 0.0) and canvas.to_picture(20.0, 16.0) == (
+        1.0,
+        0.0,
+    )
     app.pointer("move", 50.0, 50.0)
     app.pointer("down", 50.0, 50.0, button=3)
     app.pointer("move", 60.0, 55.0)
@@ -65,7 +74,9 @@ def test_canvas() -> None:
 
 def test_colors() -> None:
     app = ui.TestApp()
-    assert ui.from_hsv(0.0, 1.0, 1.0) == 0xFF0000FF and ui.from_hsv(1.0 / 3.0, 1.0, 1.0) == 0x00FF00FF
+    assert (
+        ui.from_hsv(0.0, 1.0, 1.0) == 0xFF0000FF and ui.from_hsv(1.0 / 3.0, 1.0, 1.0) == 0x00FF00FF
+    )
     h, s, v = ui.to_hsv(0x336699FF)
     assert ui.from_hsv(h, s, v) == 0x336699FF
     assert ui.hex_text(0x336699FF) == "#336699" and ui.read_hex("#fff") == 0xFFFFFFFF

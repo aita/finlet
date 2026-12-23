@@ -1,0 +1,208 @@
+/* The C API as another language uses it: a program without windows, controls that call back, and
+   everything a mistake there may do to Finlet. */
+#include "finlet.h"
+
+#include <cmath>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "check.hpp"
+
+namespace {
+struct Host {
+    std::vector<std::string> heard;
+    std::map<long long, int> gone;
+    long long destroy_on_click = 0;
+    int drawn = 0, frames = 0;
+    bool keep_open = false;
+} host;
+
+int on_event(long long control, long long user, const fin_event *e) {
+    if (e->kind == FIN_CLICK) {
+        host.heard.push_back("click " + std::to_string(user));
+        if (control == host.destroy_on_click) fin_control_destroy(control);
+        return 1;
+    }
+    if (e->kind == FIN_TEXT || e->kind == FIN_COMPOSITION) {
+        host.heard.push_back(e->text);
+        return 1;
+    }
+    if (e->kind == FIN_KEY) host.heard.push_back(std::string("key ") + fin_key_name(e->key));
+    return e->kind == FIN_DOWN;
+}
+fin_vec2 on_measure(long long, long long, float) { return {80.0f, 20.0f}; }
+void on_arrange(long long control, long long, float x, float y, float w, float) {
+    if (control) fin_place(host.destroy_on_click, x + 1.0f, y + 2.0f, w * 0.5f, 10.0f);
+}
+void on_draw(long long control, long long, float w, float h, int) {
+    ++host.drawn;
+    fin_draw_box(control, 0, 0, w, h, 0, -1);
+    fin_draw_rect(0, 0, w, h, 3, 0x808080ff);
+    fin_draw_save();
+    fin_draw_move(5, 5);
+    fin_draw_text_box(0, 14, "text", 0, 0, w, h, 0xffffffff, FIN_MIDDLE, FIN_MIDDLE, FIN_TEXT_SHORTEN);
+    fin_draw_restore();
+}
+int on_has_point(long long, long long, float x, float) { return x < 10.0f; }
+void on_destroyed(long long, long long user) { ++host.gone[user]; }
+int on_shortcut(long long, long long user, int) {
+    host.heard.push_back("shortcut " + std::to_string(user));
+    return 1;
+}
+int on_app(int what, int) {
+    if (what == FIN_APP_FRAME) ++host.frames;
+    return what == FIN_APP_CLOSE && host.keep_open;
+}
+
+/* A program of 200 x 100, for the time of a test. */
+struct Program {
+    Program() {
+        host = {};
+        fin_callbacks(on_event, on_measure, on_arrange, on_draw, on_has_point, on_destroyed, on_shortcut, on_app);
+        CHECK(fin_open_test(200, 100, 1));
+    }
+    ~Program() { fin_end(); }
+    static void press(int kind, float x, float y) {
+        fin_event e{};
+        e.kind = kind;
+        e.x = x;
+        e.y = y;
+        e.button = kind == FIN_IN_MOVE ? 0 : 1;
+        fin_test_send(&e);
+    }
+    static void click(float x, float y) {
+        press(FIN_IN_MOVE, x, y);
+        press(FIN_IN_DOWN, x, y);
+        press(FIN_IN_UP, x, y);
+    }
+};
+constexpr int usual = FIN_CALL_EVENT | FIN_CALL_MEASURE | FIN_CALL_DRAW;
+}  // namespace
+
+TEST(c_api_calls_without_a_program_do_nothing) {
+    CHECK(fin_control_new(0, 0, 0) == 0);
+    CHECK(!fin_set(1, FIN_SIZE, 1, 1, 0, 0));
+    CHECK(fin_get(1, FIN_RECT).c == 0.0f);
+    CHECK(fin_bitmap_new(4, 4, 1) == 0);
+    fin_draw_rect(0, 0, 1, 1, 0, 0);
+    fin_draw_text(0, 14, "x", 0, 0, 0);
+    CHECK(!fin_test_frame(0));
+    fin_end();
+}
+
+TEST(c_api_controls_call_back) {
+    Program program;
+    const long long a = fin_control_new(FIN_LAYOUT_PLACE, usual, 1), b = fin_control_new(FIN_LAYOUT_PLACE, usual, 2);
+    const long long row = fin_control_new(FIN_LAYOUT_FLEX, 0, 3);
+    CHECK(a && b && row);
+    CHECK(fin_control_add(row, a, -1) && fin_control_add(row, b, 0));
+    CHECK(!fin_control_add(a, row, -1));      // into its own child
+    CHECK(fin_control_parent(a) == row);
+    CHECK(fin_set(a, FIN_FOCUSABLE, 1, 0, 0, 0));
+    CHECK(!fin_set(a, FIN_GROW, -1, 0, 0, 0) && !fin_set(a, 9999, 0, 0, 0, 0));
+    CHECK(fin_root_add(row, 0) && fin_window_of(a) == 0);
+    CHECK(fin_test_frame(0));
+    CHECK(host.drawn == 2 && host.frames == 1);
+    CHECK(fin_get(b, FIN_RECT).a == 0.0f && fin_get(a, FIN_RECT).a == 80.0f);
+    CHECK(fin_test_triangles(0) > 0);
+
+    program.click(90, 10);
+    CHECK(host.heard == std::vector<std::string>{"click 1"});
+    CHECK(fin_focus(a) && fin_focused(0) == a);
+    fin_event e{};
+    e.kind = FIN_IN_TEXT;
+    e.text = "\xe6\x97\xa5";
+    CHECK(fin_test_send(&e));
+    e.kind = FIN_IN_KEY_DOWN;
+    e.text = nullptr;
+    e.key = fin_key("f5");
+    fin_test_send(&e);
+    CHECK(host.heard.size() == 3 && host.heard[1] == "\xe6\x97\xa5" && host.heard[2] == "key f5");
+    const long long s = fin_shortcut(0, fin_key("f6"), 0, 0, 7);
+    e.key = fin_key("f6");
+    CHECK(s && fin_test_send(&e) && host.heard.back() == "shortcut 7");
+    CHECK(fin_shortcut_remove(s) && !fin_shortcut_remove(s));
+
+    fin_vec2 at{};
+    CHECK(fin_pointer_at(a, 0, &at) && at.x == 10.0f && at.y == 10.0f);
+    CHECK(!fin_pointer_at(a, 5, &at) && !fin_pointer_at(12345, 0, &at) && !fin_pointer_at(a, 0, nullptr));
+
+    // One that ends itself in its own handler, and then the rest with their parent.
+    host.destroy_on_click = b;
+    program.click(5, 5);
+    CHECK(!fin_control_exists(b) && host.gone[2] == 1);
+    CHECK(fin_control_destroy(row) && host.gone[1] == 1 && host.gone[3] == 1);
+    CHECK(!fin_control_exists(a) && fin_get(a, FIN_RECT).c == 0.0f && !fin_control_destroy(a));
+    fin_test_frame(1);
+}
+
+TEST(c_api_arrange_and_has_point) {
+    Program program;
+    const long long box = fin_control_new(FIN_LAYOUT_CUSTOM, FIN_CALL_ARRANGE, 1);
+    const long long in = fin_control_new(FIN_LAYOUT_PLACE, usual | FIN_CALL_HAS_POINT, 2);
+    host.destroy_on_click = in;      // (what on_arrange places)
+    fin_control_add(box, in, -1);
+    fin_set(box, FIN_ANCHOR, 0, 0, 1, 1);
+    fin_root_add(box, 0);
+    fin_test_frame(0);
+    const fin_four r = fin_get(in, FIN_RECT);
+    CHECK(r.a == 1.0f && r.b == 2.0f && r.c == 100.0f && r.d == 10.0f);
+    program.press(FIN_IN_MOVE, 5, 5);
+    CHECK(fin_hovered(0) == in);
+    program.press(FIN_IN_MOVE, 50, 5);
+    CHECK(fin_hovered(0) != in);
+}
+
+TEST(c_api_windows_close_when_the_program_says_so) {
+    Program program;
+    const int w = fin_window_open("second", 0, 0, 80, 60, 0, 0);
+    CHECK(w > 0 && fin_window_exists(w) && fin_window_size(w).x == 80.0f);
+    const long long c = fin_control_new(FIN_LAYOUT_PLACE, usual, 1);
+    CHECK(fin_root_add(c, w) && fin_window_of(c) == w);
+    CHECK(fin_window_close(w) && !fin_window_exists(w));
+    CHECK(fin_window_of(c) < 0 && fin_control_exists(c));
+    CHECK(!fin_window_close(w) && !fin_root_add(c, 99));
+}
+
+TEST(c_api_styles) {
+    Program program;
+    const long long c = fin_control_new(FIN_LAYOUT_PLACE, usual, 1);
+    CHECK(fin_set_type(c, fin_name("Button")) && fin_set_classes(c, "primary wide"));
+    CHECK(fin_style_set_number(c, fin_name("radius"), 9) && fin_style_number(c, fin_name("radius"), 0, -1, 0) == 9.0f);
+    CHECK(fin_style_clear(c, fin_name("radius")) && fin_style_number(c, fin_name("radius"), 0, -1, 0) != 9.0f);
+    CHECK(fin_style_number(c, fin_name("no such value"), 0, -1, 3) == 3.0f);
+    CHECK(!fin_theme_parse("{", 0) && *fin_error());
+    const int theme = fin_theme_parse(R"({"format": "finlet.theme", "version": 1, "rules": {"Button": {"background": "#ff0000"}}})", 0);
+    CHECK(theme && fin_set_theme(c, theme));
+    CHECK(fin_style_color(c, fin_name("background"), 0, -1, 0) == 0xff0000ffu);
+    CHECK(!fin_set_theme(c, 999));
+}
+
+TEST(c_api_bitmaps) {
+    Program program;
+    const int b = fin_bitmap_new(8, 8, 1);
+    CHECK(b && fin_bitmap_width(b) == 8);
+    fin_bitmap_fill(b, 0, 0, 1 << 20, 1 << 20, 0x336699ffu, FIN_BLEND_REPLACE);
+    CHECK(fin_bitmap_pixel(b, 7, 7) == 0x336699ffu && fin_bitmap_pixel(b, 8, 0) == 0 && fin_bitmap_pixel(b, -1, 0) == 0);
+    unsigned char part[2 * 2 * 4] = {};
+    CHECK(fin_bitmap_read(b, 6, 6, 2, 2, part) && part[0] == 0x33 && part[15] == 0xff);
+    CHECK(!fin_bitmap_read(b, 7, 7, 2, 2, part) && !fin_bitmap_write(b, -1, 0, 2, 2, part));
+    CHECK(!fin_bitmap_read(b, 0, 0, 1 << 30, 1 << 30, part) && !fin_bitmap_read(b, 0, 0, -1, -1, part));
+    fin_brush(0xff0000ffu, 1, 0.1f, 1, FIN_BLEND_NORMAL);
+    fin_bitmap_stroke(b, -100, 4, 4, 100, 4, 4, 0);
+    CHECK(fin_bitmap_pixel(b, 4, 4) == 0xff0000ffu);
+    fin_bitmap_stroke(b, 0, 0, NAN, INFINITY, 0, 4, 0);
+    fin_bitmap_blend(b, 2, 2, b, 0, 0, 8, 8, 0.5f, FIN_BLEND_NORMAL);      // onto itself
+    CHECK(fin_bitmap_free(b) && !fin_bitmap_free(b) && fin_bitmap_pixel(b, 0, 0) == 0);
+}
+
+TEST(c_api_text) {
+    Program program;
+    int out[4] = {};
+    CHECK(fin_text_lines(0, 14, "one\ntwo\nthree", 0, out, 4) == 3);
+    CHECK(out[0] == 0 && out[1] == 3 && out[2] == 4 && out[3] == 7);
+    CHECK(fin_text_width(0, 14, "") == 0.0f);
+    CHECK(fin_text_offset(0, 14, "abc", 1e9f) == 3);
+    CHECK(fin_font_load("no such file", 0) == 0);
+}

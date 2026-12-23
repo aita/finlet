@@ -3,6 +3,7 @@ for the tools. A sample of the calls, not a paint program.
 
     snakehead run sketch.py          (in this folder; see ../../README.md)
 """
+
 import finlet as ui
 
 PICTURES = "Pictures|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
@@ -11,7 +12,9 @@ PICTURES = "Pictures|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
 class Undo:
     """The part of a layer that a stroke changed, as it was before."""
 
-    def __init__(self, layer: ui.CanvasLayer, place: tuple[int, int, int, int], pixels: bytes) -> None:
+    def __init__(
+        self, layer: ui.CanvasLayer, place: tuple[int, int, int, int], pixels: bytes
+    ) -> None:
         self.layer = layer
         self.place = place
         self.pixels = pixels
@@ -161,10 +164,18 @@ class Sketch:
         menu.add_menu("Edit", [ui.MenuItem("Undo", self.undo, shortcut="ctrl+z")])
         menu.add_menu(
             "View",
-            [ui.MenuItem("Brush", self.open_tools, shortcut="f5"), ui.MenuItem("Whole picture", canvas.fit, shortcut="ctrl+0")],
+            [
+                ui.MenuItem("Brush", self.open_tools, shortcut="f5"),
+                ui.MenuItem("Whole picture", canvas.fit, shortcut="ctrl+0"),
+            ],
         )
         side = ui.VBox(gap=8.0).options(padding=8.0)
-        side.add(ui.Label("Layers"), self.names.options(grow=1.0), ui.Button("New layer", self.new_layer), self.status)
+        side.add(
+            ui.Label("Layers"),
+            self.names.options(grow=1.0),
+            ui.Button("New layer", self.new_layer),
+            self.status,
+        )
         panel = ui.Panel().add(side.options(anchor="full"))
         split = ui.Split("row")
         split.add_pane(canvas)

@@ -1,4 +1,5 @@
 """Panes of a window: Split, with lines that move, and Tabs."""
+
 from collections.abc import Callable
 
 from _finlet import lib
@@ -147,7 +148,9 @@ class Split(Control):
 class TabPage(Control):
     """What a tab shows. `on_close`, when it is given, gives the tab a cross."""
 
-    def __init__(self, title: str, content: Control | None = None, on_close: Callable[[], None] | None = None) -> None:
+    def __init__(
+        self, title: str, content: Control | None = None, on_close: Callable[[], None] | None = None
+    ) -> None:
         super().__init__(type_name="TabPage", layout=1)
         self.title = title
         self.on_close = on_close
@@ -260,7 +263,9 @@ class Tabs(Control):
                 return False
             x, w = self.tab_places()[i]
             on_close = self.pages[i].on_close
-            if on_close is not None and (e.button == "middle" or (e.button == "left" and e.x >= x + w - 22.0)):
+            if on_close is not None and (
+                e.button == "middle" or (e.button == "left" and e.x >= x + w - 22.0)
+            ):
                 on_close()
             return True
         if e.kind == "key" and self.focused and (e.key == "left" or e.key == "right"):
@@ -284,7 +289,16 @@ class Tabs(Control):
             p.box(self, "tab", x, 3.0, tw, top - 3.0, states)
             look = self.text_look("tab", states)
             cross = 18.0 if page.on_close is not None else 0.0
-            p.text_box(page.title, x + 10.0, 3.0, max(tw - 20.0 - cross, 0.0), top - 3.0, look, "center", overflow="ellipsis")
+            p.text_box(
+                page.title,
+                x + 10.0,
+                3.0,
+                max(tw - 20.0 - cross, 0.0),
+                top - 3.0,
+                look,
+                "center",
+                overflow="ellipsis",
+            )
             if cross > 0.0:
                 cx = x + tw - 13.0
                 cy = 3.0 + (top - 3.0) * 0.5

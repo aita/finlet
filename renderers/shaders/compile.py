@@ -32,7 +32,8 @@ def main() -> None:
         for source, name in (("finlet.vert", "vertex_spirv"), ("finlet.frag", "fragment_spirv")):
             out = Path(folder) / source
             subprocess.run(
-                [glslc, "-O", "--target-env=vulkan1.0", str(HERE / source), "-o", str(out)], check=True
+                [glslc, "-O", "--target-env=vulkan1.0", str(HERE / source), "-o", str(out)],
+                check=True,
             )
             data = out.read_bytes()
             words = struct.unpack(f"<{len(data) // 4}I", data)
@@ -41,7 +42,9 @@ def main() -> None:
                 lines.append("    " + ", ".join(f"0x{w:08x}" for w in words[i : i + 8]) + ",")
             lines.append("};")
     lines += ["", "}  // namespace finlet::render", "", "#endif", ""]
-    (HERE.parent / "src" / "vulkan_shaders.hpp").write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    (HERE.parent / "src" / "vulkan_shaders.hpp").write_text(
+        "\n".join(lines), encoding="utf-8", newline="\n"
+    )
 
 
 if __name__ == "__main__":

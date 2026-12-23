@@ -1,4 +1,5 @@
 """Rows, of which only the ones in view are drawn: ListView and TreeView."""
+
 from collections.abc import Callable
 from typing import Any
 
@@ -39,7 +40,13 @@ class Rows(Control):
             p.box(self, "", 0.0, y, self.width, v.row_height, states)
             v.draw_row(p, i, 0.0, y, self.width, v.row_height, states)
         if v.drop_at >= 0:
-            p.rect(0.0, float(v.drop_at) * v.row_height - 1.0, self.width, 2.0, self.style_color("text_color", 0xFFFFFFFF))
+            p.rect(
+                0.0,
+                float(v.drop_at) * v.row_height - 1.0,
+                self.width,
+                2.0,
+                self.style_color("text_color", 0xFFFFFFFF),
+            )
 
 
 class ListView(Scroll):
@@ -83,9 +90,13 @@ class ListView(Scroll):
     def count(self) -> int:
         return len(self.items)
 
-    def draw_row(self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int) -> None:
+    def draw_row(
+        self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int
+    ) -> None:
         look = self.rows.text_look("", states)
-        p.text_box(self.items[i], x + 6.0, y, max(width - 12.0, 0.0), height, look, overflow="ellipsis")
+        p.text_box(
+            self.items[i], x + 6.0, y, max(width - 12.0, 0.0), height, look, overflow="ellipsis"
+        )
 
     # ---- the choice ----
 
@@ -165,7 +176,9 @@ class ListView(Scroll):
             return True
         if e.kind == "drag" and self.on_move is not None and self._dragged >= 0:
             if abs(e.y - e.start_y) > 4.0:
-                self.drop_at = min(max(int((e.y + self.row_height * 0.5) // self.row_height), 0), self.count())
+                self.drop_at = min(
+                    max(int((e.y + self.row_height * 0.5) // self.row_height), 0), self.count()
+                )
             return True
         if e.kind == "drag_start" and self.on_move is not None:
             return True
@@ -204,7 +217,14 @@ class ListView(Scroll):
 class TreeNode:
     """A row of a TreeView, with the ones under it. `data` is the program's."""
 
-    def __init__(self, text: str, children: "list[TreeNode] | None" = None, *, open: bool = False, data: Any = None) -> None:
+    def __init__(
+        self,
+        text: str,
+        children: "list[TreeNode] | None" = None,
+        *,
+        open: bool = False,
+        data: Any = None,
+    ) -> None:
         self.text = text
         self.children: list[TreeNode] = children if children is not None else []
         self.open = open
@@ -285,7 +305,11 @@ class TreeView(ListView):
         super().activate(i)
 
     def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "key" and (e.key == "left" or e.key == "right") and 0 <= self.current < len(self.shown_nodes):
+        if (
+            e.kind == "key"
+            and (e.key == "left" or e.key == "right")
+            and 0 <= self.current < len(self.shown_nodes)
+        ):
             i = self.current
             node = self.shown_nodes[i]
             if e.key == "right":
@@ -304,7 +328,9 @@ class TreeView(ListView):
             return True
         return super().ui_event(e)
 
-    def draw_row(self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int) -> None:
+    def draw_row(
+        self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int
+    ) -> None:
         node = self.shown_nodes[i]
         look = self.rows.text_look("", states)
         x += float(self.depths[i]) * self._indent()
@@ -315,4 +341,6 @@ class TreeView(ListView):
                 p.shape([(cx - 4.0, cy - 2.0), (cx + 4.0, cy - 2.0), (cx, cy + 3.0)], look.color)
             else:
                 p.shape([(cx - 2.0, cy - 4.0), (cx + 3.0, cy), (cx - 2.0, cy + 4.0)], look.color)
-        p.text_box(node.text, x + 20.0, y, max(width - x - 24.0, 0.0), height, look, overflow="ellipsis")
+        p.text_box(
+            node.text, x + 20.0, y, max(width - x - 24.0, 0.0), height, look, overflow="ellipsis"
+        )

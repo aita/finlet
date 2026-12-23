@@ -12,13 +12,23 @@ The function runs before each frame. A call makes its widget the first time, fin
 next (by its kind, its text and where it is; `id` tells two alike apart) and destroys it when it is
 not called any more.
 """
+
 from collections.abc import Callable
 from typing import Self
 
 from finlet.app import FrameCall, animate, before_frames
 from finlet.control import Control, HBox, Painter, Panel, VBox, give_type
 from finlet.field import SpinBox, TextInput
-from finlet.widgets import Button, Checkbox, Label, ProgressBar, Separator, Slider, Toggle, draw_choice
+from finlet.widgets import (
+    Button,
+    Checkbox,
+    Label,
+    ProgressBar,
+    Separator,
+    Slider,
+    Toggle,
+    draw_choice,
+)
 
 
 class Slot:
@@ -132,7 +142,9 @@ class Immediate:
 
     # ---- containers ----
 
-    def panel(self, title: str = "", x: float = 10.0, y: float = 10.0, *, width: float = 0.0, id: str = "") -> Scope:
+    def panel(
+        self, title: str = "", x: float = 10.0, y: float = 10.0, *, width: float = 0.0, id: str = ""
+    ) -> Scope:
         s = self._find("panel", title, id, Panel)
         s.control.options(x=x, y=y, min_width=width, padding=10.0)
         self.stack.append(s)
@@ -218,7 +230,14 @@ class Immediate:
         return current
 
     def slider(
-        self, text: str, value: float, min: float = 0.0, max: float = 1.0, *, step: float = 0.0, id: str = ""
+        self,
+        text: str,
+        value: float,
+        min: float = 0.0,
+        max: float = 1.0,
+        *,
+        step: float = 0.0,
+        id: str = "",
     ) -> float:
         s = self._labelled("slider", text, id, _slider)
         c = s.control
@@ -269,7 +288,11 @@ class Immediate:
         return value
 
     def progress(self, fraction: float, *, text: str = "", id: str = "") -> None:
-        s = self._labelled("progress", text, id, _progress) if text else self._find("progress", "", id, ProgressBar)
+        s = (
+            self._labelled("progress", text, id, _progress)
+            if text
+            else self._find("progress", "", id, ProgressBar)
+        )
         c = s.control
         if isinstance(c, ProgressBar):
             c.value = fraction

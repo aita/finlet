@@ -1,11 +1,21 @@
 """Labels, buttons, pictures and the widgets that hold a value."""
+
 from collections.abc import Callable
 from typing import Final
 
 from _finlet import lib
 
 from finlet.app import animate, now
-from finlet.control import CALL_USUAL, CALL_WRAPS, Control, Painter, UIEvent, give_state, give_type, setup
+from finlet.control import (
+    CALL_USUAL,
+    CALL_WRAPS,
+    Control,
+    Painter,
+    UIEvent,
+    give_state,
+    give_type,
+    setup,
+)
 
 LINE: Final = 1.0
 
@@ -14,7 +24,12 @@ class Label(Control):
     """Text. `overflow` says what happens to what does not fit: visible, clip or ellipsis."""
 
     def __init__(
-        self, text: str = "", *, align: str = "left", valign: str = "center", wrap: bool = False,
+        self,
+        text: str = "",
+        *,
+        align: str = "left",
+        valign: str = "center",
+        wrap: bool = False,
         overflow: str = "visible",
     ) -> None:
         super().__init__(type_name="Label", calls=CALL_USUAL | (CALL_WRAPS if wrap else 0))
@@ -45,13 +60,26 @@ class Label(Control):
     def draw(self, p: Painter) -> None:
         super().draw(p)
         x, y, w, h = self.content_rect
-        p.text_box(self._text, x, y, w, h, self.text_look(), self.align, self.valign, self.wrap, self.overflow)
+        p.text_box(
+            self._text,
+            x,
+            y,
+            w,
+            h,
+            self.text_look(),
+            self.align,
+            self.valign,
+            self.wrap,
+            self.overflow,
+        )
 
 
 class Button(Control):
     """Calls `on_press` when it is clicked, or confirmed with the keys."""
 
-    def __init__(self, text: str = "", on_press: Callable[[], None] | None = None, *, classes: str = "") -> None:
+    def __init__(
+        self, text: str = "", on_press: Callable[[], None] | None = None, *, classes: str = ""
+    ) -> None:
         super().__init__(type_name="Button")
         self._text = text
         self._checked = False
@@ -181,7 +209,11 @@ class Checkbox(EditSpan):
         p.box(self, "box", x, y, box, box)
         if self._checked:
             c = self.style_color("border_color", 0xFFFFFFFF, "mark")
-            points = [(x + box * 0.24, y + box * 0.52), (x + box * 0.43, y + box * 0.71), (x + box * 0.77, y + box * 0.31)]
+            points = [
+                (x + box * 0.24, y + box * 0.52),
+                (x + box * 0.43, y + box * 0.71),
+                (x + box * 0.77, y + box * 0.31),
+            ]
             p.lines(points, max(1.5, box * 0.12), c)
 
     def draw(self, p: Painter) -> None:
@@ -276,7 +308,9 @@ class RadioButton(Control):
 class Toggle(Checkbox):
     """On or off, as a switch."""
 
-    def __init__(self, text: str = "", on: bool = False, on_change: Callable[[bool], None] | None = None) -> None:
+    def __init__(
+        self, text: str = "", on: bool = False, on_change: Callable[[bool], None] | None = None
+    ) -> None:
         super().__init__(text, on, on_change)
         self._place = 1.0 if on else 0.0
         self._last = -1.0
@@ -314,13 +348,26 @@ class Toggle(Checkbox):
         time = now()
         if self._place != goal:
             ease = self.style_number("ease", 0.12)
-            step = (time - self._last) / ease if ease > 0.0 and self._last >= 0.0 else (1.0 if ease <= 0.0 else 0.0)
-            self._place = min(goal, self._place + step) if goal > self._place else max(goal, self._place - step)
+            step = (
+                (time - self._last) / ease
+                if ease > 0.0 and self._last >= 0.0
+                else (1.0 if ease <= 0.0 else 0.0)
+            )
+            self._place = (
+                min(goal, self._place + step)
+                if goal > self._place
+                else max(goal, self._place - step)
+            )
             self._last = time if self._place != goal else -1.0
             animate()
         p.rect(x, top, tw, th, self.style_color("background", 0, "track"), th * 0.5)
         r = th * 0.5 - 2.0
-        p.circle(x + 2.0 + r + self._place * (tw - th), top + th * 0.5, r, self.style_color("background", 0, "knob"))
+        p.circle(
+            x + 2.0 + r + self._place * (tw - th),
+            top + th * 0.5,
+            r,
+            self.style_color("background", 0, "knob"),
+        )
         if self.text:
             at = x + tw + self.style_number("gap", 8.0)
             p.text_box(self.text, at, y, max(0.0, x + cw - at), ch, look)
@@ -461,7 +508,12 @@ class Drawing(Control):
     """A control that a function draws: Drawing(40.0, 40.0, lambda p, w, h: p.circle(...))."""
 
     def __init__(
-        self, width: float, height: float, paint: Callable[[Painter, float, float], None], *, takes_mouse: bool = False
+        self,
+        width: float,
+        height: float,
+        paint: Callable[[Painter, float, float], None],
+        *,
+        takes_mouse: bool = False,
     ) -> None:
         super().__init__(0.0, 0.0, width, height)
         self.paint = paint
@@ -469,5 +521,3 @@ class Drawing(Control):
 
     def draw(self, p: Painter) -> None:
         self.paint(p, self.width, self.height)
-
-

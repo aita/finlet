@@ -4,6 +4,7 @@ A Control stands for one of Finlet's own (capi/finlet.h), by its number. The two
 a control is there from its making until `destroy`, which also destroys the ones inside it. One
 that is taken out with `remove` stays, and may be put in again.
 """
+
 from collections.abc import Callable
 from typing import Annotated, Any, Final, Self
 
@@ -30,16 +31,47 @@ SCROLL: Final = 5
 CUSTOM: Final = 6
 
 KINDS: Final = (
-    "enter", "exit", "down", "up", "click", "drag", "cancel", "wheel", "drag_start", "long_press", "drag_enter",
-    "drag_over", "drag_leave", "drop", "drag_end", "focus", "blur", "key", "key_up", "confirm", "dismiss", "text",
+    "enter",
+    "exit",
+    "down",
+    "up",
+    "click",
+    "drag",
+    "cancel",
+    "wheel",
+    "drag_start",
+    "long_press",
+    "drag_enter",
+    "drag_over",
+    "drag_leave",
+    "drop",
+    "drag_end",
+    "focus",
+    "blur",
+    "key",
+    "key_up",
+    "confirm",
+    "dismiss",
+    "text",
     "composition",
 )
 PHASES: Final = ("capture", "target", "bubble")
 BUTTONS: Final = ("", "left", "right", "middle", "x1", "x2")
 POINTERS: Final = ("mouse", "touch", "pen")
 CURSORS: Final = (
-    "arrow", "text", "pointer", "crosshair", "move", "not_allowed", "wait", "progress", "resize_ew", "resize_ns",
-    "resize_nwse", "resize_nesw", "hidden",
+    "arrow",
+    "text",
+    "pointer",
+    "crosshair",
+    "move",
+    "not_allowed",
+    "wait",
+    "progress",
+    "resize_ew",
+    "resize_ns",
+    "resize_nwse",
+    "resize_nesw",
+    "hidden",
 )
 ALIGNS: Final = ("stretch", "start", "center", "end")
 ALIGN_SELVES: Final = ("auto", "stretch", "start", "center", "end")
@@ -204,18 +236,29 @@ class TextLook:
 class Painter:
     """Draws, inside Control.draw, in the control's space: (0, 0) is its top-left corner."""
 
-    def rect(self, x: float, y: float, width: float, height: float, color: int, radius: float = 0.0) -> None:
+    def rect(
+        self, x: float, y: float, width: float, height: float, color: int, radius: float = 0.0
+    ) -> None:
         lib.fin_draw_rect(x, y, width, height, radius, color)
 
     def outline(
-        self, x: float, y: float, width: float, height: float, line: float, color: int, radius: float = 0.0
+        self,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        line: float,
+        color: int,
+        radius: float = 0.0,
     ) -> None:
         lib.fin_draw_frame(x, y, width, height, radius, line, color)
 
     def line(self, x0: float, y0: float, x1: float, y1: float, line: float, color: int) -> None:
         lib.fin_draw_line(x0, y0, x1, y1, line, color)
 
-    def lines(self, points: list[tuple[float, float]], line: float, color: int, closed: bool = False) -> None:
+    def lines(
+        self, points: list[tuple[float, float]], line: float, color: int, closed: bool = False
+    ) -> None:
         lib.fin_draw_lines(_flat(points), len(points), line, color, 1 if closed else 0)
 
     def shape(self, points: list[tuple[float, float]], color: int) -> None:
@@ -263,12 +306,21 @@ class Painter:
         lib.fin_draw_bitmap(bitmap, x, y, width, height, tint)
 
     def box(
-        self, control: "Control", part: str, x: float, y: float, width: float, height: float, states: int = -1
+        self,
+        control: "Control",
+        part: str,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        states: int = -1,
     ) -> None:
         """The style's background and border for a part of the control ("": its own)."""
         lib.fin_draw_box(control.id, x, y, width, height, style_name(part) if part else 0, states)
 
-    def focus_ring(self, control: "Control", x: float, y: float, width: float, height: float) -> None:
+    def focus_ring(
+        self, control: "Control", x: float, y: float, width: float, height: float
+    ) -> None:
         lib.fin_draw_focus_ring(control.id, x, y, width, height)
 
     def clip(self, x: float, y: float, width: float, height: float) -> None:
@@ -306,7 +358,9 @@ def _flat(points: list[tuple[float, float]]) -> Annotated[ffi.CData, "float[]"]:
 painter: Final = Painter()
 
 
-def setup(control: int, what: int, a: float, b: float = 0.0, c: float = 0.0, d: float = 0.0) -> None:
+def setup(
+    control: int, what: int, a: float, b: float = 0.0, c: float = 0.0, d: float = 0.0
+) -> None:
     """Sets something of a control, by its number.
 
     The constructors of the widgets use this and the next three instead of methods: so none hands
@@ -483,7 +537,9 @@ class Control:
 
     def _set(self, what: int, a: float, b: float = 0.0, c: float = 0.0, d: float = 0.0) -> None:
         if lib.fin_set(self.id, what, a, b, c, d) == 0:
-            raise ValueError("a value that a control cannot have" if self.alive else "the control is gone")
+            raise ValueError(
+                "a value that a control cannot have" if self.alive else "the control is gone"
+            )
 
     def _one(self, what: int) -> float:
         a: float = lib.fin_get(self.id, what).a
@@ -540,10 +596,18 @@ class Control:
             self._set(lib.FIN_SIZE, w if width is None else width, h if height is None else height)
         if min_width is not None or min_height is not None:
             w, h = self._two(lib.FIN_MIN_SIZE)
-            self._set(lib.FIN_MIN_SIZE, w if min_width is None else min_width, h if min_height is None else min_height)
+            self._set(
+                lib.FIN_MIN_SIZE,
+                w if min_width is None else min_width,
+                h if min_height is None else min_height,
+            )
         if max_width is not None or max_height is not None:
             w, h = self._two(lib.FIN_MAX_SIZE)
-            self._set(lib.FIN_MAX_SIZE, w if max_width is None else max_width, h if max_height is None else max_height)
+            self._set(
+                lib.FIN_MAX_SIZE,
+                w if max_width is None else max_width,
+                h if max_height is None else max_height,
+            )
         if grow is not None:
             self._set(lib.FIN_GROW, grow)
         if shrink is not None:
@@ -553,7 +617,9 @@ class Control:
         if align_self is not None:
             self._set(lib.FIN_ALIGN_SELF, float(name_index(ALIGN_SELVES, align_self, "align_self")))
         if justify_self is not None:
-            self._set(lib.FIN_JUSTIFY_SELF, float(name_index(ALIGN_SELVES, justify_self, "justify_self")))
+            self._set(
+                lib.FIN_JUSTIFY_SELF, float(name_index(ALIGN_SELVES, justify_self, "justify_self"))
+            )
         if anchor is not None:
             self.set_anchor(anchor)
         if padding is not None:
@@ -810,12 +876,18 @@ class Control:
     def set_state(self, name: str, on: bool) -> None:
         give_state(self.id, name, on)
 
-    def style_number(self, name: str, fallback: float = 0.0, part: str = "", states: int = -1) -> float:
-        v: float = lib.fin_style_number(self.id, style_name(name), style_name(part) if part else 0, states, fallback)
+    def style_number(
+        self, name: str, fallback: float = 0.0, part: str = "", states: int = -1
+    ) -> float:
+        v: float = lib.fin_style_number(
+            self.id, style_name(name), style_name(part) if part else 0, states, fallback
+        )
         return v
 
     def style_color(self, name: str, fallback: int = 0, part: str = "", states: int = -1) -> int:
-        v: int = lib.fin_style_color(self.id, style_name(name), style_name(part) if part else 0, states, fallback)
+        v: int = lib.fin_style_color(
+            self.id, style_name(name), style_name(part) if part else 0, states, fallback
+        )
         return v
 
     def text_look(self, part: str = "", states: int = -1) -> TextLook:
@@ -859,14 +931,18 @@ class Panel(Control):
     """A box for other controls. They sit by their anchors, and it is as big as those need: one
     without an anchor stays where it is put, and does not count."""
 
-    def __init__(self, x: float = 0.0, y: float = 0.0, width: float = 0.0, height: float = 0.0) -> None:
+    def __init__(
+        self, x: float = 0.0, y: float = 0.0, width: float = 0.0, height: float = 0.0
+    ) -> None:
         super().__init__(x, y, width, height, type_name="Panel", layout=PANEL)
 
 
 class Root(Control):
     """What a window shows, over all of it, without a look of its own."""
 
-    def __init__(self, x: float = 0.0, y: float = 0.0, width: float = 0.0, height: float = 0.0) -> None:
+    def __init__(
+        self, x: float = 0.0, y: float = 0.0, width: float = 0.0, height: float = 0.0
+    ) -> None:
         super().__init__(x, y, width, height, layout=PANEL)
         setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
         setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
@@ -900,14 +976,24 @@ class Flex(Control):
 
 class HBox(Flex):
     def __init__(
-        self, *, gap: float | None = None, align: str = "stretch", justify: str = "start", wrap: bool = False
+        self,
+        *,
+        gap: float | None = None,
+        align: str = "stretch",
+        justify: str = "start",
+        wrap: bool = False,
     ) -> None:
         super().__init__("row", gap=gap, align=align, justify=justify, wrap=wrap)
 
 
 class VBox(Flex):
     def __init__(
-        self, *, gap: float | None = None, align: str = "stretch", justify: str = "start", wrap: bool = False
+        self,
+        *,
+        gap: float | None = None,
+        align: str = "stretch",
+        justify: str = "start",
+        wrap: bool = False,
     ) -> None:
         super().__init__("column", gap=gap, align=align, justify=justify, wrap=wrap)
 
@@ -943,7 +1029,9 @@ class Spacer(Control):
 class Scroll(Control):
     """A view of a control that may be bigger. The wheel, its bars, a drag and the keys move it."""
 
-    def __init__(self, content: Control | None = None, *, horizontal: bool = False, vertical: bool = True) -> None:
+    def __init__(
+        self, content: Control | None = None, *, horizontal: bool = False, vertical: bool = True
+    ) -> None:
         super().__init__(type_name="Scroll", layout=SCROLL)
         setup(self.id, lib.FIN_SCROLL_AXES, 1.0 if horizontal else 0.0, 1.0 if vertical else 0.0)
         if content is not None:
@@ -1035,7 +1123,9 @@ def finlet_measure(control: int, user: int, width: float) -> Annotated[ffi.CData
 
 
 @ffi.def_extern()
-def finlet_arrange(control: int, user: int, x: float, y: float, width: float, height: float) -> None:
+def finlet_arrange(
+    control: int, user: int, x: float, y: float, width: float, height: float
+) -> None:
     c = controls.get(control)
     if c is not None:
         c.arrange(x, y, width, height)
@@ -1106,7 +1196,9 @@ class Shortcut:
             key = lib.fin_key(last.encode())
             if key == 0:
                 raise ValueError(f"no key is named {last!r}")
-        self.id: int = lib.fin_shortcut(character, key, mods, scope.id if scope is not None else 0, 0)
+        self.id: int = lib.fin_shortcut(
+            character, key, mods, scope.id if scope is not None else 0, 0
+        )
         shortcuts[self.id] = self
 
     def remove(self) -> None:

@@ -3,6 +3,7 @@
 Each lives inside its window, in a root control over the others. A menu's and a dialog's root is
 modal: nothing behind it gets input until it closes.
 """
+
 from collections.abc import Callable
 from typing import Final
 
@@ -53,7 +54,9 @@ class Layer(Control):
         self.before = controls.get(lib.fin_focused(window))
         self.show_in(window)
 
-    def put(self, panel: Control, x: float, y: float, width: float, height: float, beside: bool = False) -> None:
+    def put(
+        self, panel: Control, x: float, y: float, width: float, height: float, beside: bool = False
+    ) -> None:
         """A popup below a rectangle of the window, or beside it (a submenu), where there is room."""
         self.panels.append(panel)
         self.anchors.append((x, y, width, height))
@@ -148,7 +151,7 @@ def separator() -> MenuItem:
 
 
 def shortcut_text(keys: str) -> str:
-    """"ctrl+shift+z" as a menu shows it."""
+    """Keys such as "ctrl+shift+z" as a menu shows it."""
     return "+".join([k.upper() if len(k) == 1 else k[:1].upper() + k[1:] for k in keys.split("+")])
 
 
@@ -204,11 +207,17 @@ class MenuLine(Control):
         if self.item.checked:
             s = look.size
             top = y + (h - s) * 0.5
-            points = [(x + s * 0.1, top + s * 0.5), (x + s * 0.38, top + s * 0.78), (x + s * 0.88, top + s * 0.22)]
+            points = [
+                (x + s * 0.1, top + s * 0.5),
+                (x + s * 0.38, top + s * 0.78),
+                (x + s * 0.88, top + s * 0.22),
+            ]
             p.lines(points, 1.6, look.color)
         p.text_box(self.item.text, x + mark, y, max(w - mark, 0.0), h, look)
         if self.item.shortcut:
-            p.text_box(shortcut_text(self.item.shortcut), x, y, w, h, self.text_look("shortcut"), "right")
+            p.text_box(
+                shortcut_text(self.item.shortcut), x, y, w, h, self.text_look("shortcut"), "right"
+            )
         if self.item.items is not None:
             cx = x + w - 4.0
             cy = y + h * 0.5
@@ -246,7 +255,9 @@ class MenuPanel(Control):
 
     def point(self, line: MenuLine, open_it: bool = True) -> None:
         """Makes an item the current one; one with items opens them."""
-        if self.current is line and self.layer.depth() == self.level + 1 + (1 if line.item.items is not None else 0):
+        if self.current is line and self.layer.depth() == self.level + 1 + (
+            1 if line.item.items is not None else 0
+        ):
             return
         before = self.current
         if before is not None:
@@ -286,7 +297,7 @@ class MenuPanel(Control):
         for i in range(n):
             if self.lines[i] is self.current:
                 at = i
-        for k in range(n):
+        for _k in range(n):
             at = (at + by) % n
             if self.lines[at].item.enabled:
                 self.point(self.lines[at], False)
@@ -322,7 +333,11 @@ class MenuPanel(Control):
 
 
 def popup_menu(
-    items: list[MenuItem], owner: Control, x: float = 0.0, y: float = 0.0, on_closed: Callable[[], None] | None = None
+    items: list[MenuItem],
+    owner: Control,
+    x: float = 0.0,
+    y: float = 0.0,
+    on_closed: Callable[[], None] | None = None,
 ) -> Layer:
     """Opens a menu at a point of a control: popup_menu(items, self, e.x, e.y)."""
     window = max(owner.window, 0)
@@ -430,7 +445,9 @@ class MenuBar(HBox):
         give_type(self.id, "MenuBar")
         setup(self.id, lib.FIN_TAKES_POINTER, 1.0)
 
-    def add_menu(self, text: str, items: list[MenuItem], on_open: Callable[[], None] | None = None) -> MenuTitle:
+    def add_menu(
+        self, text: str, items: list[MenuItem], on_open: Callable[[], None] | None = None
+    ) -> MenuTitle:
         title = MenuTitle(self, text, items)
         title.on_open = on_open
         self.titles.append(title)
@@ -501,7 +518,9 @@ def _runner(title: MenuTitle, item: MenuItem) -> Callable[[], None]:
 class Dropdown(Control):
     """One of several, chosen from a list that opens."""
 
-    def __init__(self, options: list[str], selected: int = 0, on_change: Callable[[int], None] | None = None) -> None:
+    def __init__(
+        self, options: list[str], selected: int = 0, on_change: Callable[[int], None] | None = None
+    ) -> None:
         super().__init__(type_name="Dropdown")
         self.choices = options
         self.selected = selected
@@ -608,8 +627,11 @@ class Dialog(Control):
         if before is not None and before.alive:
             before.grab_focus()
 
-    def add_button(self, text: str, action: Callable[[], None] | None = None, *, primary: bool = False) -> Button:
+    def add_button(
+        self, text: str, action: Callable[[], None] | None = None, *, primary: bool = False
+    ) -> Button:
         """A button that closes the dialog, then does something."""
+
         def press() -> None:
             self.close()
             if action is not None:
@@ -638,6 +660,7 @@ def message(
     window: Window | None = None,
 ) -> Dialog:
     """Says or asks something. `on_answer` gets the button's place, or -1 for Escape."""
+
     def cancelled() -> None:
         if on_answer is not None:
             on_answer(-1)
