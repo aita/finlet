@@ -21,11 +21,9 @@ from finlet.bitmap import Bitmap, Picture
 from finlet.choices import ComboBox, DateField, MenuButton, PictureButton
 from finlet.colors import ColorField
 from finlet.control import Control, Grid, HBox, Painter, Panel, Scroll, VBox, give_type
-from finlet.drag import AngleField, DragNumber, VectorField
-from finlet.field import SpinBox, TextInput
-from finlet.fold import Collapsing, InnerWindow
+from finlet.field import AngleField, DragNumber, SpinBox, TextInput, VectorField
 from finlet.lists import ListView
-from finlet.panes import TabPage, Tabs
+from finlet.panes import Collapsing, InnerWindow, TabPage, Tabs
 from finlet.plot import Plot
 from finlet.popup import Dropdown, MenuItem
 from finlet.table import Column, Table
