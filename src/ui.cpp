@@ -5,6 +5,15 @@
 
 namespace finlet {
 
+bool is_link(std::string_view url) noexcept {
+    for (std::string_view with : {"https://", "http://", "mailto:"})
+        if (url.size() > with.size() && std::equal(with.begin(), with.end(), url.begin(), [](char a, char b) {
+                return a == (b >= 'A' && b <= 'Z' ? static_cast<char>(b + 32) : b);
+            }))
+            return true;
+    return false;
+}
+
 Ui::Ui(Platform *platform, StylesRef styles) : platform_(platform), tree_(std::move(styles)), router_(tree_) {}
 
 Ui::Window *Ui::find(WindowId window) noexcept {

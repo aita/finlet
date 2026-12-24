@@ -99,12 +99,17 @@ public:
     virtual void set_window_title(WindowId window, std::string_view title) = 0;
     virtual void focus_window(WindowId window) = 0;
 
-    /* Opens a link in the user's browser; false when it could not. */
+    /* Opens a link in the user's browser or mail program; false when it could not, and for what
+       is_link does not take. */
     virtual bool open_url(std::string_view url) = 0;
     /* Wakes a loop that waits for events (an editor idle until input), so that
        Finlet runs a frame: an animation started, an answer arrived. */
     virtual void wake() = 0;
 };
+
+/* Whether that is a link to give to the system: http, https or mailto. Anything else might run a
+   program. */
+bool is_link(std::string_view url) noexcept;
 
 }  // namespace finlet
 

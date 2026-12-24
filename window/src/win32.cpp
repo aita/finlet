@@ -1022,13 +1022,7 @@ void Win32::set_clipboard_text(std::string_view text) {
 }
 
 bool Win32::open_url(std::string_view url) {
-    // Links only: a path or a command would run a program.
-    auto starts = [url](std::string_view with) {
-        return url.size() > with.size() && std::equal(with.begin(), with.end(), url.begin(), [](char a, char b) {
-                   return a == (b >= 'A' && b <= 'Z' ? static_cast<char>(b + 32) : b);
-               });
-    };
-    if (!starts("https://") && !starts("http://") && !starts("mailto:")) return false;
+    if (!is_link(url)) return false;
     auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", wide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL));
     return result > 32;
 }

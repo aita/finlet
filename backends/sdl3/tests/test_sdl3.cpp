@@ -317,6 +317,58 @@ TEST(sdl3_clipboard) {
     CHECK(out.empty());
 }
 
+TEST(sdl3_opens_links_only) {
+    Fixture f;
+    if (!f.ok) return CHECK(f.ok);
+    sdl3::Platform p(f.window);
+    CHECK(!p.open_url("C:\\Windows\\System32\\calc.exe") && !p.open_url("file:///C:/x") && !p.open_url("https://"));
+}
+
+TEST(sdl3_textures_are_uploaded_again_after_a_reset) {
+    Fixture f;
+    if (!f.ok) return CHECK(f.ok);
+    sdl3::Platform p(f.window);
+    sdl3::Renderer r(p);
+    SDL_Renderer *before = r.renderer(0);
+    CHECK(before != nullptr);
+    if (!before) return;
+    const std::uint8_t red[] = {255, 0, 0, 255};
+    DrawList l;
+    l.image(rect(0, 0, 20, 20), TextureId::finlet_texture(1));
+    Frame frame;
+    TextureRequest t;
+    t.id = TextureId::finlet_texture(1);
+    t.width = t.height = 1;
+    t.pixels = red;
+    t.row_bytes = 4;
+    frame.textures.push_back(t);
+    DrawData d;
+    d.size = as<Vec2>(p.window_size(0));
+    d.lists.push_back(&l);
+    frame.windows.push_back(d);
+    r.options().present = false;
+    for (std::uint32_t what : {0u, static_cast<std::uint32_t>(SDL_EVENT_RENDER_DEVICE_RESET),
+                               static_cast<std::uint32_t>(SDL_EVENT_RENDER_DEVICE_LOST)}) {
+        SDL_Event e;
+        SDL_zero(e);
+        e.type = what;
+        e.render.windowID = SDL_GetWindowID(f.window);
+        Vector<Event> out;
+        if (what) p.translate(e, out);
+        CHECK(out.empty());
+        r.render(frame);
+        frame.textures.clear();
+        const SDL_Rect at{5, 5, 1, 1};
+        SDL_Surface *s = SDL_RenderReadPixels(r.renderer(0), &at);
+        CHECK(s != nullptr);
+        if (!s) continue;
+        std::uint8_t c[4] = {};
+        SDL_ReadSurfacePixel(s, 0, 0, &c[0], &c[1], &c[2], &c[3]);
+        SDL_DestroySurface(s);
+        CHECK(c[0] == 255 && c[1] == 0);
+    }
+}
+
 TEST(sdl3_child_windows) {
     Fixture f;
     if (!f.ok) return CHECK(f.ok);

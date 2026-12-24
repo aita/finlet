@@ -96,6 +96,7 @@ private:
         float unit = 1.0f;    // SDL window coordinates per logical pixel
         bool text_input = false;
         TextInputKind text_kind = TextInputKind::text;
+        Cursor cursor = Cursor::arrow;
     };
 
     Win *find(WindowId id) noexcept;
@@ -103,6 +104,7 @@ private:
     /* Reads the window's scale again; true when it (or the unit) changed. */
     bool update_scale(Win &w) const noexcept;
     float unit(WindowId id) const noexcept;
+    void show_cursor(Cursor cursor);
     std::uint64_t pointer_id(PointerKind kind, std::uint64_t raw);
     void release_pointer(PointerKind kind, std::uint64_t raw);
 
@@ -184,6 +186,7 @@ private:
     SDL_Texture *texture_for(Target &target, TextureId id);
     void draw_window(const DrawData &data);
     void forget_window(WindowId window);
+    void forget_uploads(WindowId window);
     void release(Target &target);
 
     Platform &platform_;

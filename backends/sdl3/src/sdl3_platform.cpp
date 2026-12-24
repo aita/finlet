@@ -368,10 +368,17 @@ void Platform::translate(const SDL_Event &e, Vector<Event> &out) {
         if (!ours(e.window.windowID, ev.window)) return;
         float x = 0.0f, y = 0.0f;
         SDL_GetMouseState(&x, &y);
+        if (Win *w = find(ev.window)) show_cursor(w->cursor);
         ev.type = EventType::pointer_enter;
         ev.pos = to_logical(x, y, unit(ev.window));
         break;
     }
+    case SDL_EVENT_RENDER_DEVICE_RESET:    // its textures are gone
+        if (ours(e.render.windowID, ev.window) && renderer_) renderer_->forget_uploads(ev.window);
+        return;
+    case SDL_EVENT_RENDER_DEVICE_LOST:     // and so is it: another is made
+        if (ours(e.render.windowID, ev.window) && renderer_) renderer_->forget_window(ev.window);
+        return;
     case SDL_EVENT_WINDOW_MOUSE_LEAVE:
         if (!ours(e.window.windowID, ev.window)) return;
         ev.type = EventType::pointer_leave;
@@ -465,8 +472,16 @@ void Platform::set_clipboard_text(std::string_view text) {
     SDL_SetClipboardText(copy.c_str());
 }
 
-void Platform::set_cursor(WindowId, Cursor cursor) {
-    // SDL has one cursor for all windows.
+void Platform::set_cursor(WindowId window, Cursor cursor) {
+    Win *w = find(window);
+    if (!w) return;
+    w->cursor = cursor;
+    // SDL has one cursor for all windows: that of the one under the mouse.
+    SDL_Window *under = SDL_GetMouseFocus();
+    if (!under || under == w->sdl) show_cursor(cursor);
+}
+
+void Platform::show_cursor(Cursor cursor) {
     if (cursor == Cursor::hidden) {
         if (!cursor_hidden_) SDL_HideCursor();
         cursor_hidden_ = true;
@@ -609,6 +624,7 @@ void Platform::focus_window(WindowId window) {
 }
 
 bool Platform::open_url(std::string_view url) {
+    if (!is_link(url)) return false;
     std::string copy(url);
     return SDL_OpenURL(copy.c_str());
 }

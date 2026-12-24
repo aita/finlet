@@ -30,6 +30,14 @@ void Renderer::forget_window(WindowId window) {
     targets_.erase(it);
 }
 
+void Renderer::forget_uploads(WindowId window) {
+    auto it = targets_.find(window);
+    if (it == targets_.end()) return;
+    for (auto &[value, up] : it->second.textures)
+        if (up.texture) SDL_DestroyTexture(up.texture);
+    it->second.textures.clear();
+}
+
 SDL_Renderer *Renderer::renderer(WindowId window) {
     auto it = targets_.find(window);
     if (it != targets_.end()) return it->second.renderer;
