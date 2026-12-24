@@ -270,8 +270,8 @@ def test_lists() -> None:
     v.scroll_to(0.0, 0.0)
     app.frame()
     app.pointer("down", 20.0, 5.0)
-    app.pointer("move", 20.0, 60.0)
-    app.pointer("up", 20.0, 60.0)
+    app.pointer("move", 20.0, 64.0)
+    app.pointer("up", 20.0, 64.0)
     assert moved == [0, 2]
     app.end()
 

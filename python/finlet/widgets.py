@@ -227,6 +227,15 @@ class Checkbox(EditSpan):
             p.text_box(self.text, at, y, max(0.0, x + w - at), h, look)
 
 
+def draw_edge(
+    c: Control, p: Painter, part: str, x: float, y: float, w: float, h: float, radius: float
+) -> None:
+    """The style's border of a part whose shape the widget decides."""
+    line = c.style_number("border_width", 0.0, part)
+    if line > 0.0:
+        p.outline(x, y, w, h, line, c.style_color("border_color", 0, part), radius)
+
+
 def _box_size(size: float) -> float:
     return float(round(size * 1.15))
 
@@ -262,6 +271,7 @@ def draw_choice(c: Control, p: Painter, x: float, y: float, box: float, on: bool
     """The mark of a radio button."""
     r = box * 0.5
     p.circle(x + r, y + r, r, c.style_color("background", 0, "ring"))
+    draw_edge(c, p, "ring", x, y, box, box, r)
     if on:
         p.circle(x + r, y + r, r * 0.42, c.style_color("background", 0xFFFFFFFF, "dot"))
 
@@ -361,6 +371,7 @@ class Toggle(Checkbox):
             self._last = time if self._place != goal else -1.0
             animate()
         p.rect(x, top, tw, th, self.style_color("background", 0, "track"), th * 0.5)
+        draw_edge(self, p, "track", x, top, tw, th, th * 0.5)
         r = th * 0.5 - 2.0
         p.circle(
             x + 2.0 + r + self._place * (tw - th),
@@ -457,6 +468,7 @@ class Slider(EditSpan):
         at = r + self.fraction * max(w - 2.0 * r, 0.0)
         top = (h - t) * 0.5
         p.rect(0.0, top, w, t, self.style_color("background", 0, "track"), t * 0.5)
+        draw_edge(self, p, "track", 0.0, top, w, t, t * 0.5)
         p.rect(0.0, top, at, t, self.style_color("background", 0, "fill"), t * 0.5)
         k = r - 2.0
         p.circle(at, r, k, self.style_color("background", 0xFFFFFFFF, "knob"))
