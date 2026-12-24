@@ -405,11 +405,21 @@ class TextInput(EditSpan):
             copy_text(self.selected_text)
             self.insert("")
 
+    def _take_composition(self) -> None:
+        """What an input method composes becomes text, when the user goes on elsewhere: as the
+        fields of Windows do. The input method is told to forget it."""
+        text = self._composing
+        if text:
+            self._composing = ""
+            lib.fin_text_input_end(self.id)
+            self.insert(text)
+
     def ui_event(self, e: UIEvent) -> bool:
         kind = e.kind
         if kind == "down":
             if e.button != "left":
                 return False
+            self._take_composition()
             i = self._index_at(e.x, e.y)
             self._words = e.clicks == 2
             if e.clicks == 2:
@@ -438,7 +448,7 @@ class TextInput(EditSpan):
             self._seen = now()
             return True
         if kind == "blur":
-            self._composing = ""
+            self._take_composition()
             self.end_edit()
             lib.fin_text_input_end(self.id)
             return True

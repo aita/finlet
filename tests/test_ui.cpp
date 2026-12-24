@@ -89,6 +89,11 @@ TEST(ui_many_windows) {
     ui.set_text_input(field, TextInputKind::text, rect(9, 0, 1, 20));
     ui.frame(3);
     CHECK((calls.take() == Log{"type 3 19"}));
+    // It ends and goes on at once: the platform hears of both.
+    ui.stop_text_input(field);
+    ui.set_text_input(field, TextInputKind::text, rect(9, 0, 1, 20));
+    ui.frame(3);
+    CHECK((calls.take() == Log{"stop 3", "type 3 19"}));
 
     // The clipboard's answer goes to the control that asked.
     CHECK(ui.paste(field));

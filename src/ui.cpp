@@ -123,6 +123,12 @@ void Ui::tell_platform(Window &w) {
         platform_->set_cursor(w.id, cursor);
     }
 
+    // An end is told even when another control, or the same, goes on: what an input method was
+    // composing is not carried over.
+    if (std::exchange(w.stop_typing, false) && w.typing) {
+        w.typing = false;
+        platform_->stop_text_input(w.id);
+    }
     Control *typed = input_.control.none() ? nullptr : tree_.get(input_.control);
     if (typed && router_.focused(w.id) == typed) {
         const Transform t = typed->transform();
@@ -143,8 +149,11 @@ void Ui::tell_platform(Window &w) {
 void Ui::set_text_input(Control &control, TextInputKind kind, Rect caret) {
     input_ = {control.id(), kind, as<basic::Rect>(caret)};
 }
-void Ui::stop_text_input(const Control &control) noexcept {
-    if (input_.control == control.id()) input_ = {};
+void Ui::stop_text_input(Control &control) noexcept {
+    if (input_.control != control.id()) return;
+    input_ = {};
+    for (const auto &w : windows_)
+        if (router_.window_of(control) == w->id) w->stop_typing = true;
 }
 
 bool Ui::paste(Control &control) {

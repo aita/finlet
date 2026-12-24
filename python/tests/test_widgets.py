@@ -176,7 +176,32 @@ def test_held_spin_box() -> None:
     app.end()
 
 
+def test_composing_ends_elsewhere() -> None:
+    app = ui.TestApp()
+    heard: list[str] = []
+    t = ui.TextInput("ab", on_change=lambda s: heard.append(s))
+    other = ui.Button("other")
+    app.root.add(ui.VBox().options(anchor="full").add(t, other))
+    t.grab_focus()
+    t.select(2, 2)
+    app.type("にほ", composing=True, cursor=2)
+    x, y, w, h = t.window_rect
+    app.click(x + 3.0, y + h * 0.5)  # in the field: before all of it
+    assert t.text == "abにほ" and t.composition == "" and heard == ["abにほ"]
+    app.type("ん", composing=True, cursor=1)
+    app.click_on(other)
+    assert t.text == "んabにほ" and not t.focused and t.composition == ""
+    t.grab_focus()
+    app.type("x", composing=True, cursor=1)
+    app.type("", composing=True)  # given up
+    t.release_focus()
+    app.frame()
+    assert t.text == "んabにほ"
+    app.end()
+
+
 def main() -> None:
+    test_composing_ends_elsewhere()
     test_held_spin_box()
     test_tree()
     test_button()

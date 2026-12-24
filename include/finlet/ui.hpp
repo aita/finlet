@@ -73,7 +73,7 @@ public:
     /* A control that text is typed into says so when it gets the focus, and whenever its
        caret moves (`caret` in its own space). It ends when the focus goes elsewhere. */
     void set_text_input(Control &control, TextInputKind kind, Rect caret);
-    void stop_text_input(const Control &control) noexcept;
+    void stop_text_input(Control &control) noexcept;
     /* The clipboard's text comes to the control, which has the focus, as a
        ControlEventKind::text: later, not in this call. */
     bool paste(Control &control);
@@ -87,6 +87,7 @@ private:
         bool shown = true;
         Cursor cursor = Cursor::arrow;
         bool typing = false;             // as told to the platform
+        bool stop_typing = false;        // to be told, also when typing goes on at once
         TextInputKind kind = TextInputKind::text;
         basic::Rect caret;
         std::unique_ptr<DrawList> list;
