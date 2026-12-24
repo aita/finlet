@@ -28,6 +28,7 @@ from finlet.panes import TabPage, draw_tabs, tab_at, tab_spots
 SIDES: Final = ("left", "right", "top", "bottom")
 EDGE: Final = 36.0  # how near an edge of the space a panel docks there
 LEAST: Final = 48.0  # what a docked panel keeps of its length
+LIGHTEST: Final = 0.0001  # the least weight of a stack that a saved layout can say
 GRIP: Final = 14.0
 Z_FLOAT: Final = 10
 Z_TARGET: Final = 1000
@@ -60,7 +61,7 @@ class DockPanel(TabPage):
         self.key = key if key else title
         self.space: DockSpace | None = None
         self.home = 0  # the side it was last docked at
-        if "\n" in self.key:
+        if "\n" in self.key or "\r" in self.key:
             raise ValueError("a panel's key is one line")
         if closable:
             self.on_close = self.close
@@ -221,6 +222,11 @@ class DockStack(Control):
         if e.kind == "up" and self.moving:
             self.moving = False
             self.space.drop(self)
+            return True
+        if e.kind == "cancel" and self.moving:
+            self.moving = False
+            self.space.stop_aiming()  # (it floats where it is)
+            self.space.changed()
             return True
         if (e.kind == "drag" or e.kind == "move") and self.moving:
             x, y = self.space.point_from(self, e.x, e.y)
@@ -457,7 +463,7 @@ class DockSpace(Control):
         for i in range(len(SIDES)):
             for s in self.sides[i]:
                 folded = 1 if s.collapsed else 0
-                out.append(f"stack {SIDES[i]} {folded} {s.selected} {s.weight:.4f}")
+                out.append(f"stack {SIDES[i]} {folded} {s.selected} {max(s.weight, LIGHTEST):.4f}")
                 out.extend([f"panel {p.key}" for p in s.panels])
         for s in self.floats:
             x, y, w, h = s.box
@@ -471,13 +477,14 @@ class DockSpace(Control):
         """Arranges the panels as they were saved. False, and nothing changed: that is no layout.
 
         Panels that the text does not name are closed; names without a panel are passed over.
+        Panels with the same key take their places in turn.
         """
         made = read_layout(text)
         if made is None:
             return False
-        known: dict[str, DockPanel] = {}
+        known: dict[str, list[DockPanel]] = {}
         for p in self.panels:
-            known[p.key] = p
+            known.setdefault(p.key, []).append(p)
         for p in self.panels:
             if self.stack_of(p) is not None:
                 self._lift(p)
@@ -488,9 +495,10 @@ class DockSpace(Control):
         for spot in made.spots:
             stack: DockStack | None = None
             for key in spot.keys:
-                panel = known.pop(key, None)
-                if panel is None:
+                same = known.get(key)
+                if same is None or not same:
                     continue
+                panel = same.pop(0)
                 if spot.side >= 0:
                     panel.home = spot.side
                 if stack is None:
@@ -510,9 +518,9 @@ class DockSpace(Control):
             stack.choose(min(spot.selected, len(stack.pages) - 1))
             stack.set_collapsed(spot.collapsed)
         for key, side in made.closed:
-            panel = known.get(key)
-            if panel is not None:
-                panel.home = side
+            same = known.get(key)
+            if same is not None and same:
+                same.pop(0).home = side
         self._rebuild()
         return True
 
@@ -533,6 +541,8 @@ class DockSpace(Control):
                     column.remove(stack)
             if stack in self.floats:
                 self.floats.remove(stack)
+            if stack.moving:
+                self.stop_aiming()
             stack.destroy()
 
     def _stack_for(self, panel: DockPanel) -> DockStack:
@@ -653,13 +663,16 @@ class DockSpace(Control):
         elif y >= h - EDGE:
             self._aim_side(3, len(self.sides[3]), (mx, h - self.sizes[3], mw, self.sizes[3]))
 
+    def stop_aiming(self) -> None:
+        self.target_kind = ""
+        self.target_stack = None
+        self.mark.visible = False
+
     def drop(self, stack: DockStack) -> None:
         """The pointer let go of a floating stack."""
         kind = self.target_kind
         into = self.target_stack
-        self.target_kind = ""
-        self.target_stack = None
-        self.mark.visible = False
+        self.stop_aiming()
         if kind == "tab" and into is not None:
             for p in stack.panels:
                 self.tab(p, into.panels[0])
@@ -693,8 +706,8 @@ class DockSpace(Control):
             least = min(LEAST + a.top, (la + lb) * 0.5)
             got = max(least, min(la + by, la + lb - least))
             both = a.weight + b.weight
-            a.weight = both * got / max(la + lb, 1.0)
-            b.weight = both - a.weight
+            a.weight = max(both * got / max(la + lb, 1.0), LIGHTEST)
+            b.weight = max(both - a.weight, LIGHTEST)
         self.mark_layout()
 
     # ---- layout ----
@@ -797,9 +810,16 @@ class DockLayout:
         self.closed: list[tuple[str, int]] = []
 
 
+def finite(text: str) -> float:
+    v = float(text)
+    if not -1e9 < v < 1e9:
+        raise ValueError("no number of a layout")
+    return v
+
+
 def read_layout(text: str) -> DockLayout | None:
     """None: that is no layout."""
-    lines = text.splitlines()
+    lines = [line.removesuffix("\r") for line in text.split("\n")]
     if not lines or lines[0] != "docks 1":
         return None
     out = DockLayout()
@@ -816,17 +836,19 @@ def read_layout(text: str) -> DockLayout | None:
                 out.closed.append((key, side_index(side)))
             elif word == "size":
                 w = rest.split(" ")
-                out.sizes[side_index(w[0])] = float(w[1])
+                out.sizes[side_index(w[0])] = finite(w[1])
             elif word == "stack":
                 w = rest.split(" ")
-                weight = float(w[3])
-                if not 0.0 < weight < 1e6:
+                weight = finite(w[3])
+                if not 0.0 <= weight < 1e6:
                     return None
-                spot = DockSpot(side_index(w[0]), w[1] == "1", max(int(w[2]), 0), weight, nowhere)
+                spot = DockSpot(
+                    side_index(w[0]), w[1] == "1", max(int(w[2]), 0), max(weight, LIGHTEST), nowhere
+                )
                 out.spots.append(spot)
             elif word == "float":
                 w = rest.split(" ")
-                box = (float(w[2]), float(w[3]), float(w[4]), float(w[5]))
+                box = (finite(w[2]), finite(w[3]), finite(w[4]), finite(w[5]))
                 if not (box[2] > 0.0 and box[3] > 0.0):
                     return None
                 out.spots.append(DockSpot(-1, w[0] == "1", max(int(w[1]), 0), 1.0, box))

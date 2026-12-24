@@ -72,6 +72,27 @@ def test_canvas() -> None:
     app.end()
 
 
+def test_canvas_tells_its_view() -> None:
+    app = ui.TestApp(232.0, 132.0)
+    canvas = ui.Canvas(100, 50)
+    old = ui.Label("old")
+    column = ui.VBox().options(anchor="full").add(canvas.options(grow=1.0), old)
+    seen: list[float] = []
+
+    def viewed() -> None:
+        seen.append(canvas.zoom)
+        if old.alive:
+            old.destroy()
+
+    canvas.on_view = viewed
+    app.root.add(column)
+    app.frame()
+    app.frame()
+    app.frame()
+    assert len(seen) == 1 and seen[0] == canvas.zoom and not old.alive
+    app.end()
+
+
 def test_colors() -> None:
     app = ui.TestApp()
     assert (
@@ -162,6 +183,7 @@ def test_immediate() -> None:
 
 
 def main() -> None:
+    test_canvas_tells_its_view()
     test_bitmap()
     test_canvas()
     test_colors()

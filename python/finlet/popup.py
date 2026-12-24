@@ -10,7 +10,7 @@ from typing import Final
 
 from _finlet import lib
 
-from finlet.app import Timer, Window, after, hooks, left_hooks
+from finlet.app import Timer, Window, after, closed_hooks, end_hooks, hooks, left_hooks
 from finlet.control import (
     CALL_ARRANGE,
     CALL_USUAL,
@@ -50,6 +50,7 @@ class Layer(Control):
         self.places: list[tuple[float, float]] = []  # of those windows, in this one
         self.active: MenuPanel | None = None  # the one that gets the keys
         self.before: Control | None = None  # what had the focus
+        self.home = -1  # the window it was opened in
         setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
         setup(self.id, lib.FIN_MODAL, 1.0)
         setup(self.id, lib.FIN_Z, float(Z_POPUP))
@@ -58,6 +59,7 @@ class Layer(Control):
     def open(self, window: int) -> None:
         """Shows it. Then `put` the popups."""
         self.before = controls.get(lib.fin_focused(window))
+        self.home = window
         self.show_in(window)
         _layers.append(self)
 
@@ -192,11 +194,24 @@ _layers: list[Layer] = []  # the open ones
 def _left(window: int) -> None:
     """The user turned to another window or program: a menu in a window of its own goes."""
     for layer in list(_layers):
-        if layer.window == window and any(n >= 0 for n in layer.popups):
+        if layer.home == window and any(n >= 0 for n in layer.popups):
             layer.close()
 
 
 left_hooks.append(_left)
+
+
+def _closed(window: int) -> None:
+    """A window is gone, and what was open in it: as if the user had closed that."""
+    for layer in list(_layers):
+        if layer.home == window:
+            layer.close()
+    for d in list(_dialogs):
+        if d.home == window:
+            d.cancel()
+
+
+closed_hooks.append(_closed)
 
 
 # ---- menus ----
@@ -349,8 +364,7 @@ class MenuPanel(Control):
         self.layer.cut(self.level + 1)
         if open_it:
             self.open_items(line)
-        if self.layer.depth() == self.level + 1:
-            self.layer.turn_to(self)
+        self.layer.turn_to(self)  # (not one that was cut)
 
     def open_items(self, line: MenuLine) -> None:
         items = line.item.items
@@ -399,8 +413,11 @@ class MenuPanel(Control):
             if e.key == "enter" or e.key == "space":
                 return False  # (confirm)
             if e.key == "right" and current is not None and current.item.items is not None:
-                self.open_items(current)
-                panel = self.layer.panel_at(self.layer.depth() - 1)
+                if self.layer.depth() == self.level + 1:  # (the pointer may have opened them)
+                    self.open_items(current)
+                if self.layer.depth() == self.level + 1:
+                    return True
+                panel = self.layer.panel_at(self.level + 1)
                 if isinstance(panel, MenuPanel):
                     self.layer.turn_to(panel)
                     panel.step(1)
@@ -681,6 +698,7 @@ class Dialog(Control):
         super().__init__(type_name="Shade", layout=1)
         self.on_cancel = on_cancel
         self.before: Control | None = None
+        self.home = -1  # the window it was opened in
         self.box = Panel()
         self.body = VBox(gap=12.0)
         self.buttons = HBox(gap=8.0, justify="end")
@@ -702,10 +720,27 @@ class Dialog(Control):
     def open(self, window: Window | None = None) -> None:
         n = window.number if window is not None else 0
         self.before = controls.get(lib.fin_focused(n))
+        self.home = n
         self.show_in(n)
+        _dialogs.append(self)
         lib.fin_focus_next(n, 0)
 
+    def on_destroyed(self) -> None:
+        if self in _dialogs:
+            _dialogs.remove(self)
+
+    def cancel(self) -> None:
+        """Closes it as Escape does."""
+        if not self.alive:
+            return
+        self.close()
+        on_cancel = self.on_cancel
+        if on_cancel is not None:
+            on_cancel()
+
     def close(self) -> None:
+        if not self.alive:
+            return
         before = self.before
         self.destroy()
         if before is not None and before.alive:
@@ -728,12 +763,12 @@ class Dialog(Control):
 
     def ui_event(self, e: UIEvent) -> bool:
         if e.kind == "dismiss":
-            self.close()
-            on_cancel = self.on_cancel
-            if on_cancel is not None:
-                on_cancel()
+            self.cancel()
             return True
         return e.kind == "down"
+
+
+_dialogs: list[Dialog] = []  # the open ones
 
 
 def message(
@@ -743,7 +778,8 @@ def message(
     on_answer: Callable[[int], None] | None = None,
     window: Window | None = None,
 ) -> Dialog:
-    """Says or asks something. `on_answer` gets the button's place, or -1 for Escape."""
+    """Says or asks something. `on_answer` gets the button's place, or -1 for Escape, or when the
+    window is closed."""
 
     def cancelled() -> None:
         if on_answer is not None:
@@ -852,3 +888,13 @@ def follow_tips() -> None:
 
 
 hooks.append(follow_tips)
+
+
+def _ended() -> None:
+    _layers.clear()
+    _dialogs.clear()
+    _tips[0] = Tips()
+    _key_time[0] = -1.0  # (another program's clock starts anew)
+
+
+end_hooks.append(_ended)

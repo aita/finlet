@@ -5,7 +5,7 @@ from typing import Final
 
 from _finlet import ffi, lib
 
-from finlet.app import after, animate, copy_text, now
+from finlet.app import after, animate, copy_text, end_hooks, hooks, now
 from finlet.control import Painter, TextLook, UIEvent, give_type, name_index, setup, style_name
 from finlet.widgets import EditSpan, snapped
 
@@ -662,6 +662,17 @@ class SpinBox(NumberField):
         give_type(self.id, "SpinBox")
         lib.fin_style_set_sides(self.id, style_name("padding"), 8.0, 6.0, 44.0, 6.0)
 
+    def repeat(self) -> bool:
+        """Before a frame, while a button may be held: the next step when it is due. False: it is
+        not held any more."""
+        if self._side == 0.0 or not self.alive:
+            return False
+        if now() >= self._next:
+            self._next = now() + self.style_number("repeat_interval", 0.06)
+            self.step_by(self._side)
+        animate()
+        return True
+
     def _button(self, x: float) -> float:
         w = self.width
         return 1.0 if x >= w - 20.0 else -1.0 if x >= w - 40.0 else 0.0
@@ -671,6 +682,8 @@ class SpinBox(NumberField):
             side = self._button(e.x)
             if side != 0.0:
                 self._side = side
+                if self not in _held:
+                    _held.append(self)
                 self._next = now() + self.style_number("repeat_delay", 0.4)
                 self.step_by(side)
                 animate()
@@ -684,11 +697,6 @@ class SpinBox(NumberField):
 
     def draw(self, p: Painter) -> None:
         super().draw(p)
-        if self._side != 0.0:
-            if now() >= self._next:
-                self.step_by(self._side)
-                self._next = now() + self.style_number("repeat_interval", 0.06)
-            animate()
         w, h = self.width, self.height
         c = self.style_color("border_color", 0xFFFFFFFF, "sign")
         for side in (-1.0, 1.0):
@@ -699,3 +707,23 @@ class SpinBox(NumberField):
             p.rect(mx - 4.0, my - 0.75, 8.0, 1.5, c)
             if side > 0.0:
                 p.rect(mx - 0.75, my - 4.0, 1.5, 8.0, c)
+
+
+_held: list[SpinBox] = []
+
+
+def repeat_held() -> None:
+    """(Not in `draw`: what hears the steps may change the controls.)"""
+    for box in list(_held):
+        if not box.repeat() and box in _held:
+            _held.remove(box)
+
+
+hooks.append(repeat_held)
+
+
+def _forget_held() -> None:
+    _held.clear()
+
+
+end_hooks.append(_forget_held)

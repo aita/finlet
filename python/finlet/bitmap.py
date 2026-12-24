@@ -6,6 +6,7 @@ from typing import Final
 
 from _finlet import ffi, lib
 
+from finlet.app import animate, end_hooks, hooks
 from finlet.control import CALL_DRAW_OVER, CALL_USUAL, Control, Painter, UIEvent, name_index, setup
 
 BLENDS: Final = ("normal", "erase", "multiply", "screen", "add", "replace")
@@ -307,6 +308,10 @@ class Canvas(Control):
 
     def fit(self) -> None:
         """Shows all of the picture."""
+        self._fit()
+        self._viewed()
+
+    def _fit(self) -> None:
         w = self.width
         h = self.height
         room = 16.0
@@ -322,7 +327,6 @@ class Canvas(Control):
     def center(self) -> None:
         self.view_x = float(round((self.width - float(self.canvas_width) * self.zoom) * 0.5))
         self.view_y = float(round((self.height - float(self.canvas_height) * self.zoom) * 0.5))
-        self._viewed()
 
     def zoom_at(self, zoom: float, x: float, y: float) -> None:
         """Zooms, with the picture staying put under a point of the control."""
@@ -403,7 +407,9 @@ class Canvas(Control):
     def draw(self, p: Painter) -> None:
         if not self._fitted and self.width > 40.0:
             self._fitted = True
-            self.fit()
+            self._fit()
+            _fitted.append(self)  # (`on_view` may change the controls)
+            animate()
         w = self.width
         h = self.height
         p.box(self, "", 0.0, 0.0, w, h)
@@ -446,3 +452,23 @@ class Canvas(Control):
                 y: float = at.y
                 p.ring(x, y, r + 1.0, 1.0, 0x00000090)
                 p.ring(x, y, r, 1.0, 0xFFFFFFD0)
+
+
+_fitted: list[Canvas] = []  # those that a draw fitted, whose `on_view` is still to hear it
+
+
+def tell_fitted() -> None:
+    while _fitted:
+        canvas = _fitted.pop(0)
+        if canvas.alive:
+            canvas._viewed()
+
+
+hooks.append(tell_fitted)
+
+
+def _forget_fitted() -> None:
+    _fitted.clear()
+
+
+end_hooks.append(_forget_fitted)

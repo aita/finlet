@@ -150,7 +150,71 @@ def test_layouts() -> None:
     app.end()
 
 
+def test_cancel() -> None:
+    app = ui.TestApp(800.0, 600.0)
+    docks = ui.DockSpace(ui.Panel()).options(anchor="full")
+    app.root.add(docks)
+    a = docks.dock(ui.DockPanel("A"), "left")
+    docks.dock(ui.DockPanel("B"), "right")
+    app.frame()
+    x, y = tab_middle(docks, a)
+    app.pointer("move", x, y)
+    app.pointer("down", x, y)
+    app.pointer("move", 400.0, 300.0)
+    app.pointer("move", 2.0, 300.0)
+    assert docks.mark.visible and docks.target_kind == "side"
+    s = docks.stack_of(a)
+    assert s is not None
+    s.disabled = True  # (takes the pointer from it)
+    app.frame()
+    app.pointer("up", 2.0, 300.0)
+    s.disabled = False
+    app.frame()
+    assert not docks.mark.visible and docks.target_kind == "" and not s.moving
+    x, y = tab_middle(docks, a)
+    app.click(x, y)
+    assert docks.stack_of(a) is s and s.floating
+    app.end()
+
+
+def test_odd_layouts() -> None:
+    app = ui.TestApp(800.0, 600.0)
+    docks = ui.DockSpace().options(anchor="full")
+    app.root.add(docks)
+    a = docks.dock(ui.DockPanel("same"), "left")
+    b = docks.dock(ui.DockPanel("same"), "left")
+    c = docks.dock(ui.DockPanel("C", key="c\u2028\x0c d"), "right")
+    app.frame()
+    s = docks.stack_of(a)
+    assert s is not None
+    s.weight = 0.00001
+    text = docks.save_layout()
+    assert docks.load_layout(text) and docks.save_layout() == text
+    assert docks.closed == [] and docks.stack_of(a) is not docks.stack_of(b)
+    s = docks.stack_of(c)
+    assert s is not None and s in docks.sides[1]
+    assert docks.load_layout(text.replace("\n", "\r\n")) and docks.save_layout() == text
+    for bad in (
+        "size left nan",
+        "size left inf",
+        "stack left 0 0 nan",
+        "float 0 0 nan 0.0 10.0 10.0",
+        "float 0 0 0.0 0.0 inf 10.0",
+    ):
+        assert not docks.load_layout("docks 1\n" + bad + "\n")
+    assert docks.save_layout() == text
+    refused = False
+    try:
+        ui.DockPanel("a\rb")
+    except ValueError:
+        refused = True
+    assert refused
+    app.end()
+
+
 def main() -> None:
+    test_cancel()
+    test_odd_layouts()
     test_places()
     test_moving()
     test_layouts()

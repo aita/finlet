@@ -1,7 +1,10 @@
 """Menus, dialogs, tooltips, panes and lists, without a window."""
 
+from collections.abc import Callable
+
 import finlet as ui
 from finlet.control import CTRL, PRIMARY, SHIFT, Control
+from finlet.popup import MenuPanel
 
 CMD = CTRL | PRIMARY
 
@@ -96,6 +99,54 @@ def test_popup_windows() -> None:
     assert x < 190.0 and y < 0.0
     layer.close()
     app.end()
+
+
+def test_submenu_by_both() -> None:
+    """A submenu that the pointer opened, and the right key then."""
+    app = ui.TestApp()
+    heard: list[str] = []
+    bar = ui.MenuBar()
+    title = bar.add_menu(
+        "File",
+        [
+            ui.MenuItem("More", items=[ui.MenuItem(n, _hears(heard, n)) for n in ("one", "two")]),
+            ui.MenuItem("Even more", items=[ui.MenuItem("three", _hears(heard, "three"))]),
+        ],
+    )
+    app.root.add(bar.options(anchor="top_wide"))
+    app.click_on(title)
+    app.frame()
+    layer = bar.layer
+    assert layer is not None
+    panel = layer.panels[0]
+    assert isinstance(panel, MenuPanel)
+    x, y = middle(panel.lines[0])
+    app.frame(1.0)
+    app.pointer("move", x, y)
+    app.frame()
+    assert layer.depth() == 2
+    app.key("right")
+    active = layer.active
+    assert layer.depth() == 2 and active is not None
+    assert active is layer.panels[1] and active.alive
+    app.key("down")
+    # Back over the first menu, another submenu: the keys are the first one's again.
+    app.frame(1.0)
+    x, y = middle(panel.lines[1])
+    app.pointer("move", x, y)
+    app.frame()
+    assert layer.depth() == 2 and layer.active is panel
+    app.key("right")
+    app.key("enter")
+    assert heard == ["three"] and bar.opened is None
+    app.end()
+
+
+def _hears(heard: list[str], name: str) -> Callable[[], None]:
+    def run() -> None:
+        heard.append(name)
+
+    return run
 
 
 def test_dropdown() -> None:
@@ -259,7 +310,69 @@ def test_windows() -> None:
     app.end()
 
 
+def test_closing_a_window_closes_what_is_open() -> None:
+    app = ui.TestApp()
+    heard: list[str] = []
+    w = app.open_window("Second", 200.0, 100.0)
+    d = ui.message(
+        "Sure?", buttons=["No", "Yes"], on_answer=lambda i: heard.append(f"{i}"), window=w
+    )
+    b = ui.Button("b")
+    w.root.add(b)
+    menu = ui.popup_menu([ui.MenuItem("x")], b, 0.0, 0.0, lambda: heard.append("menu"))
+    other = ui.popup_menu([ui.MenuItem("x")], app.root, 0.0, 0.0, lambda: heard.append("other"))
+    app.frame()
+    w.on_closed = lambda: heard.append("closed")
+    w.close()
+    app.frame()
+    assert heard == ["menu", "-1", "closed"] and not d.alive and not menu.alive and other.alive
+    app.end()
+
+
+def test_end_in_a_callback() -> None:
+    """Whatever calls it, the rest of the call goes on, and another program can be made."""
+    for how in range(5):
+        app = ui.TestApp()
+        heard: list[str] = []
+
+        def leave(app: ui.TestApp = app, heard: list[str] = heard) -> None:
+            app.end()
+            heard.append("end")
+
+        b = ui.Button("Quit", leave)
+        app.root.add(b)
+        if how == 0:
+            app.click_on(b)
+        elif how == 1:
+            ui.after(0.01, leave)
+            app.frame(0.1)
+        elif how == 2:
+            w = app.open_window("Second", 200.0, 100.0)
+            w.on_closed = leave
+            w.close()
+        elif how == 3:
+            app.root.add(Leaves(leave))
+            app.frame()
+        else:
+            ui.Shortcut("ctrl+q", leave)
+            app.key("q", CMD)
+        assert heard == ["end"] and not b.alive
+        app.end()
+
+
+class Leaves(ui.Control):
+    def __init__(self, leave: Callable[[], None]) -> None:
+        super().__init__()
+        self.leave = leave
+
+    def draw(self, p: ui.Painter) -> None:
+        self.leave()
+
+
 def main() -> None:
+    test_submenu_by_both()
+    test_closing_a_window_closes_what_is_open()
+    test_end_in_a_callback()
     test_menu()
     test_popup_windows()
     test_dropdown()

@@ -150,7 +150,34 @@ def test_numbers() -> None:
     app.end()
 
 
+def test_held_spin_box() -> None:
+    """What hears its steps may change the controls, itself too."""
+    app = ui.TestApp()
+    column = ui.VBox().options(anchor="full")
+    s = ui.SpinBox(0.0, 0.0, 100.0)
+
+    def heard(v: float) -> None:
+        if v == 5.0:
+            column.clear()
+        else:
+            column.add(ui.Label("more"))
+
+    s.on_value = heard
+    column.add(s)
+    app.root.add(column)
+    app.frame()
+    x, y, w, h = s.window_rect
+    app.pointer("move", x + w - 10.0, y + h * 0.5)
+    app.pointer("down", x + w - 10.0, y + h * 0.5)
+    for _i in range(12):
+        app.frame(0.1)
+    assert s.value == 5.0 and not s.alive and column.children == []
+    app.pointer("up", 0.0, 0.0)
+    app.end()
+
+
 def main() -> None:
+    test_held_spin_box()
     test_tree()
     test_button()
     test_values()

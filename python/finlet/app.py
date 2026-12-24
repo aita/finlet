@@ -96,7 +96,9 @@ class FrameCall:
 
 _frames: list[FrameCall] = []
 hooks: list[Callable[[], None]] = []  # Finlet's own, before the program's
-left_hooks: list[Callable[[int], None]] = []  # the user turned from a window, or it is gone
+left_hooks: list[Callable[[int], None]] = []  # the user turned from a window
+closed_hooks: list[Callable[[int], None]] = []  # a window is gone
+end_hooks: list[Callable[[], None]] = []  # the program is over: what is kept of it goes
 
 
 def now() -> float:
@@ -355,6 +357,8 @@ def end() -> None:
     _timers.clear()
     _frames.clear()
     shortcuts.clear()
+    for hook in end_hooks:
+        hook()
     forget_names()
 
 
@@ -381,9 +385,12 @@ def finlet_app(what: int, window: int) -> int:
         for f in list(_frames):
             f.action()
         return 0
-    if what == lib.FIN_APP_LEFT or what == lib.FIN_APP_CLOSED:
+    if what == lib.FIN_APP_LEFT:
         for left in left_hooks:
             left(window)
+    if what == lib.FIN_APP_CLOSED:
+        for closed in closed_hooks:
+            closed(window)
     w = windows.get(window)
     if w is None or what == lib.FIN_APP_LEFT:
         return 0
