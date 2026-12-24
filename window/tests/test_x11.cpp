@@ -324,10 +324,11 @@ TEST(the_clipboard_goes_both_ways) {
     f.x.XFlush(f.other);
     CHECK(f.told(x11::selection_notify, e) && e.selection.property == 0);
 
-    // And has text: at once, then in parts.
+    // And has text: at once, then in parts. Then it goes away in the middle, and another has some.
     f.x.XSetSelectionOwner(f.other, board, f.mine, 0);
     f.x.XSync(f.other, 0);
-    for (bool parts : {false, true}) {
+    for (int turn = 0; turn < 4; ++turn) {
+        const bool parts = turn == 1 || turn == 2, goes = turn == 2;
         got = "?";
         f.system->request_clipboard_text(0);
         CHECK(f.told(x11::selection_request, e));
@@ -351,6 +352,13 @@ TEST(the_clipboard_goes_both_ways) {
         answer.selection.property = r.property;
         f.x.XSendEvent(f.other, r.requestor, 0, 0, &answer);
         f.x.XFlush(f.other);
+        if (goes) {
+            do CHECK(f.told(x11::property_notify, e));
+            while (e.type == x11::property_notify && e.property.state == 0);
+            const double start = f.system->now();
+            while (f.system->now() - start < 2.1) f.system->wait(0.1);
+            continue;
+        }
         if (parts)
             for (const char *part : {"ab", "cd", ""}) {
                 do CHECK(f.told(x11::property_notify, e));    // it took the one before
@@ -412,14 +420,26 @@ TEST(files_and_links_go_to_the_desktops_programs) {
     d.filters = filters;
     auto answer = f.system->ask_file(d);
     CHECK(answer.has_value() && *answer == "/some where/picture.png");
-    CHECK(written() == "--file-selection\n--save\n--title=Save it\n--file-filter=Images | *.png *.jpg\n");
+    CHECK(written() == "--file-selection\n--save\n--confirm-overwrite\n--title=Save it\n--file-filter=Images | *.png *.jpg\n");
+    // Of a file that is there under the whole name, it is asked: no, so the dialog comes again.
+    unlink((at + "/said").c_str());
+    std::ofstream(at + "/a.png") << "x";
+    program("zenity", "for a in \"$@\"; do case \"$a\" in --question) echo no >> \"$FINLET_SAID\"; exit 1;; esac; done\n"
+                      "if [ -e \"$FINLET_SAID\" ]; then echo /other.png; else echo \"${FINLET_SAID%/said}/a\"; fi");
+    answer = f.system->ask_file(d);
+    CHECK(answer.has_value() && *answer == "/other.png" && written() == "no\n");
+    unlink((at + "/said").c_str());
+    program("zenity", "for a in \"$@\"; do case \"$a\" in --question) exit 0;; esac; done\n"
+                      "echo \"${FINLET_SAID%/said}/a\"");
+    answer = f.system->ask_file(d);
+    CHECK(answer.has_value() && *answer == at + "/a.png");
     program("zenity", "exit 1");                      // the user gave up
     CHECK(!f.system->ask_file(d).has_value());
     unlink((at + "/said").c_str());
     CHECK(f.system->open_url("https://example.com/?a=$(b)&c"));
     CHECK(f.until([&] { return written() == "https://example.com/?a=$(b)&c"; }));
     setenv("PATH", path.c_str(), 1);
-    for (const char *name : {"zenity", "xdg-open", "said"}) unlink((at + "/" + name).c_str());
+    for (const char *name : {"zenity", "xdg-open", "said", "a.png"}) unlink((at + "/" + name).c_str());
     rmdir(folder);
 }
 

@@ -157,6 +157,7 @@ public:
     bool window_shown(WindowId window) const override;
     NativeWindow native(WindowId window) const override;
     std::optional<std::string> ask_file(const FileDialog &dialog) override;
+    std::optional<std::string> answer_of(const Vector<std::string> &command);
 
     PlatformCapabilities capabilities() const override { return {true, true, true}; }
     void request_clipboard_text(WindowId window) override;
@@ -212,6 +213,7 @@ private:
         int pressure = -1;               // the axis, of a pen
         double least = 0.0, most = 1.0, pressed = 0.0;
         std::uint64_t pointer = 0;       // Finlet's id of the pen, while it is near
+        bool down = false;               // the pen touches
     };
     struct Finger {
         int touch = 0;
@@ -249,6 +251,9 @@ private:
     void message(Win &w, const x11::ClientMessageEvent &e);
     void mouse(Win &w, EventType type, PointerButton button, basic::Vec2 pos, unsigned state, x11::Time time);
     void leave(Win &w, x11::Time time);
+    bool pen_down() const {
+        return std::any_of(devices_.begin(), devices_.end(), [](const Device &d) { return d.down; });
+    }
     void wheel(Win &w, basic::Vec2 by, basic::Vec2 pos, unsigned state, x11::Time time, bool precise);
     void button(Win &w, bool down, unsigned number, basic::Vec2 pos, unsigned state, x11::Time time);
     void device_event(const x11::DeviceEvent &e);
@@ -296,6 +301,7 @@ private:
     std::string clipboard_;
     Vector<WindowId> asking_;           // for the clipboard's text
     bool in_parts_ = false;
+    double part_came_ = 0.0;
     std::string parts_;
 };
 
@@ -819,7 +825,7 @@ void X11::handle(XEvent &e) {
     case x11::leave_notify:
         if (e.crossing.mode == 1) break;
         // While a button is held the moves come here, wherever the mouse is.
-        if (w->buttons) w->away = true;
+        if (w->buttons || pen_down()) w->away = true;
         else leave(*w, e.crossing.time);
         break;
     case x11::focus_in:
@@ -900,6 +906,7 @@ void X11::property_changed(const x11::PropertyEvent &e) {
         const Id into = atom("FINLET_CLIPBOARD");
         if (!in_parts_ || e.atom != into || e.state != 0) return;
         std::string part = bytes(helper_, into, true);
+        part_came_ = now();
         if (!part.empty()) {
             parts_ += part;
             return;
@@ -942,7 +949,7 @@ void X11::mouse(Win &w, EventType type, PointerButton button, basic::Vec2 pos, u
     e.mods = modifiers(state);
     e.pressure = w.buttons ? 1.0f : 0.0f;
     events_.push_back(e);
-    if (w.away && w.buttons == 0) leave(w, time);
+    if (w.away && w.buttons == 0 && !pen_down()) leave(w, time);
 }
 
 void X11::leave(Win &w, x11::Time time) {
@@ -952,6 +959,7 @@ void X11::leave(Win &w, x11::Time time) {
         events_.push_back(event(w, EventType::pointer_leave, time));
     }
     for (Device &d : devices_) {
+        d.down = false;
         if (d.pointer == 0) continue;
         Event e = event(w, EventType::pointer_leave, time);
         e.pointer = std::exchange(d.pointer, 0);
@@ -1019,7 +1027,10 @@ void X11::read_devices() {
             }
         }
         for (const Device &old : devices_)
-            if (old.id == d.id) d.pointer = old.pointer;
+            if (old.id == d.id) {
+                d.pointer = old.pointer;
+                d.down = old.down;
+            }
         found.push_back(d);
     }
     x.XIFreeDeviceInfo(all);
@@ -1097,6 +1108,8 @@ void X11::device_event(const x11::DeviceEvent &e) {
         if (!moved)
             out.button = e.detail == 1 ? PointerButton::left : e.detail == 2 ? PointerButton::middle : PointerButton::right;
         events_.push_back(out);
+        if (!moved && e.detail == 1) d->down = e.evtype == x11::xi_button_press;
+        if (w->away && w->buttons == 0 && !pen_down()) leave(*w, e.time);
         return;
     }
     if (e.evtype == x11::xi_motion) {
@@ -1422,7 +1435,9 @@ void X11::request_clipboard_text(WindowId window) {
     const Id owner = x.XGetSelectionOwner(display_, clipboard);
     if (owns_ && owner == helper_) return clipboard_came(clipboard_);
     if (!owner) return clipboard_came({});
-    if (waiting && in_parts_) return;    // it is on its way
+    if (waiting && in_parts_ && now() - part_came_ < 2.0) return;    // it is on its way
+    in_parts_ = false;    // (or its program is gone)
+    parts_.clear();
     x.XConvertSelection(display_, clipboard, atom("UTF8_STRING"), atom("FINLET_CLIPBOARD"), helper_, last_time_);
     x.XFlush(display_);
 }
@@ -1440,6 +1455,7 @@ void X11::take_clipboard(const x11::SelectionEvent &e) {
     std::string text = bytes(helper_, into, false, &type);
     if (type == atom("INCR")) {
         in_parts_ = true;
+        part_came_ = now();
         parts_.clear();
         x.XDeleteProperty(display_, helper_, into);    // the first part, please
         x.XFlush(display_);
@@ -1469,42 +1485,15 @@ bool X11::open_url(std::string_view url) {
     return start({"xdg-open", std::string(url)}, -1, true) > 0;
 }
 
-/* The desktop's own dialog, by the program that shows it: GNOME's zenity or KDE's kdialog. */
-std::optional<std::string> X11::ask_file(const FileDialog &dialog) {
-    const char *desktop = std::getenv("XDG_CURRENT_DESKTOP");
-    bool kde = desktop && std::string_view(desktop).find("KDE") != std::string_view::npos;
-    if (!on_path(kde ? "kdialog" : "zenity")) kde = !kde;
-    if (!on_path(kde ? "kdialog" : "zenity")) return std::nullopt;
-    Vector<std::string> command;
-    std::string filters;
-    auto spaced = [](std::string_view patterns) {
-        std::string s(patterns);
-        std::replace(s.begin(), s.end(), ';', ' ');
-        return s;
-    };
-    const std::string name(dialog.file_name);
-    if (kde) {
-        for (const FileFilter &f : dialog.filters)
-            filters += (filters.empty() ? "" : "\n") + std::string(f.name) + " (" + spaced(f.patterns) + ")";
-        command = {"kdialog", dialog.save ? "--getsavefilename" : "--getopenfilename", name.empty() ? "." : name};
-        if (!filters.empty()) command.push_back(filters);
-        if (!dialog.title.empty()) command.insert(command.begin() + 1, {"--title", std::string(dialog.title)});
-    } else {
-        command = {"zenity", "--file-selection"};
-        if (dialog.save) command.push_back("--save");
-        if (!dialog.title.empty()) command.push_back("--title=" + std::string(dialog.title));
-        if (!name.empty()) command.push_back("--filename=" + name);
-        for (const FileFilter &f : dialog.filters)
-            command.push_back("--file-filter=" + std::string(f.name) + " | " + spaced(f.patterns));
-    }
-
+/* What such a program answers; none if the user gave up. Until then the windows take no input, but
+   the system sees that the program lives. */
+std::optional<std::string> X11::answer_of(const Vector<std::string> &command) {
     int out[2];
     if (pipe(out) != 0) return std::nullopt;
     for (int f : out) fcntl(f, F_SETFD, FD_CLOEXEC);
     const pid_t child = start(command, out[1], false);
     close(out[1]);
     std::string answer;
-    // Until it answers, the windows take no input, but the system sees that the program lives.
     for (bool open = child > 0; open;) {
         pollfd files[] = {{out[0], POLLIN, 0}, {x.XConnectionNumber(display_), POLLIN, 0}};
         if (x.XPending(display_) == 0) ::poll(files, 2, -1);
@@ -1533,11 +1522,55 @@ std::optional<std::string> X11::ask_file(const FileDialog &dialog) {
     if (child > 0)
         while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
     while (!answer.empty() && answer.back() == '\n') answer.pop_back();
-    if (child <= 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0 || answer.empty()) return std::nullopt;
-    const std::size_t slash = answer.rfind('/');
-    if (dialog.save && !dialog.extension.empty() && answer.find('.', slash == std::string::npos ? 0 : slash) == std::string::npos)
-        answer += "." + std::string(dialog.extension);
+    if (child <= 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return std::nullopt;
     return answer;
+}
+
+/* The desktop's own dialog, by the program that shows it: GNOME's zenity or KDE's kdialog. */
+std::optional<std::string> X11::ask_file(const FileDialog &dialog) {
+    const char *desktop = std::getenv("XDG_CURRENT_DESKTOP");
+    bool kde = desktop && std::string_view(desktop).find("KDE") != std::string_view::npos;
+    if (!on_path(kde ? "kdialog" : "zenity")) kde = !kde;
+    if (!on_path(kde ? "kdialog" : "zenity")) return std::nullopt;
+    std::string filters, name(dialog.file_name);
+    auto spaced = [](std::string_view patterns) {
+        std::string s(patterns);
+        std::replace(s.begin(), s.end(), ';', ' ');
+        return s;
+    };
+    for (;;) {
+        Vector<std::string> command;
+        if (kde) {
+            filters.clear();
+            for (const FileFilter &f : dialog.filters)
+                filters += (filters.empty() ? "" : "\n") + std::string(f.name) + " (" + spaced(f.patterns) + ")";
+            command = {"kdialog", dialog.save ? "--getsavefilename" : "--getopenfilename", name.empty() ? "." : name};
+            if (!filters.empty()) command.push_back(filters);
+            if (!dialog.title.empty()) command.insert(command.begin() + 1, {"--title", std::string(dialog.title)});
+        } else {
+            command = {"zenity", "--file-selection"};
+            // (zenity 3 replaces a file without asking otherwise; 4 always asks.)
+            if (dialog.save) command.insert(command.end(), {"--save", "--confirm-overwrite"});
+            if (!dialog.title.empty()) command.push_back("--title=" + std::string(dialog.title));
+            if (!name.empty()) command.push_back("--filename=" + name);
+            for (const FileFilter &f : dialog.filters)
+                command.push_back("--file-filter=" + std::string(f.name) + " | " + spaced(f.patterns));
+        }
+        std::optional<std::string> answer = answer_of(command);
+        if (!answer || answer->empty()) return std::nullopt;
+        const std::size_t slash = answer->rfind('/');
+        if (!dialog.save || dialog.extension.empty() ||
+            answer->find('.', slash == std::string::npos ? 0 : slash) != std::string::npos)
+            return answer;
+        *answer += "." + std::string(dialog.extension);
+        if (access(answer->c_str(), F_OK) != 0) return answer;
+        // The dialog did not know this name, so nobody has asked yet.
+        const std::string ask = "\"" + answer->substr(answer->rfind('/') + 1) + "\" exists already. Replace it?";
+        if (kde) command = {"kdialog", "--warningyesno", ask};
+        else command = {"zenity", "--question", "--no-markup", "--text=" + ask};
+        if (answer_of(command)) return answer;
+        name = std::move(*answer);
+    }
 }
 
 // ---- fonts ----
