@@ -11,7 +11,7 @@
  *     }
  *
  * It keeps the pointer's shape, text input and the clipboard going through the Platform (or
- * without one, for a test or an engine that does them itself). finlet::App (app/) also has the
+ * without one, for a test or an engine that does them itself). finlet::App (app.hpp) also has the
  * windows and the renderer.
  */
 #ifndef FINLET_UI_HPP

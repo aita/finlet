@@ -7,7 +7,7 @@ run by CPython from the same source, or in C++, or in anything that calls C.
 
 It has a windowing library of its own (Windows, and Linux by X11, with input methods, pens and any
 number of windows) and renderers for OpenGL 3.3, Direct3D 11 and Vulkan. Its own parts do not use SDL; an
-optional SDL3 backend is in `backends/sdl3` (`-DFINLET_SDL3=ON`). An engine can give it its own
+optional SDL3 backend is there for programs that have SDL (`-DFINLET_SDL3=ON`). An engine can give it its own
 vector, rectangle and colour types and allocator at build time (`FINLET_CONFIG_DIR`).
 
 ```python
@@ -36,6 +36,26 @@ if __name__ == "__main__":
 [docs/python.md](docs/python.md) is the guide for programs, and `python/samples` has a gallery of the
 widgets and a sketch pad (layers, a pen's pressure, undo, files, a second window). The
 [design](docs/design.md) says how it is made, and what is left.
+
+## What is where
+
+| Folder | |
+|---|---|
+| `include/finlet` | every C++ header for programs |
+| `src` | the library: drawing, text, controls, layout, input, styles; and `app.cpp`, which joins a window system, a renderer and a `Ui` |
+| `backends` | what works on a system or a graphics API: `platform_*.cpp` for windows and input, `renderer_*.cpp` for drawing |
+| `capi` | the C API, and `embed.hpp` for an engine that has a `Ui` of its own |
+| `python` | the widgets in typed Python, their samples and tests |
+| `tests` | all C++ tests |
+
+The core needs nothing but `finlet::finlet`. These headers need more:
+
+| Header | CMake target | Option |
+|---|---|---|
+| `window.hpp` | `finlet::window` | `FINLET_WINDOW` (on) |
+| `renderers.hpp` | `finlet::renderers` | `FINLET_RENDERERS` (on) |
+| `app.hpp` | `finlet::app` | both of these |
+| `sdl3.hpp` | `finlet::sdl3`, and SDL3 | `FINLET_SDL3` (off) |
 
 ## Build
 

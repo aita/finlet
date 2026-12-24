@@ -1,4 +1,4 @@
-"""Compiles the Vulkan shaders into ../src/vulkan_shaders.hpp.
+"""Compiles the Vulkan shaders into ../vulkan_shaders.hpp.
 
 Run it after changing a shader; the result is committed, so that a build needs no shader
 compiler. It takes glslc from the PATH or from the Vulkan SDK (VULKAN_SDK).
@@ -20,7 +20,7 @@ def main() -> None:
     if not glslc:
         raise SystemExit("glslc not found")
     lines = [
-        "/* Made by ../shaders/compile.py: do not edit. */",
+        "/* Made by shaders/compile.py: do not edit. */",
         "#ifndef FINLET_RENDERERS_VULKAN_SHADERS_HPP",
         "#define FINLET_RENDERERS_VULKAN_SHADERS_HPP",
         "",
@@ -42,7 +42,7 @@ def main() -> None:
                 lines.append("    " + ", ".join(f"0x{w:08x}" for w in words[i : i + 8]) + ",")
             lines.append("};")
     lines += ["", "}  // namespace finlet::render", "", "#endif", ""]
-    (HERE.parent / "src" / "vulkan_shaders.hpp").write_text(
+    (HERE.parent / "vulkan_shaders.hpp").write_text(
         "\n".join(lines), encoding="utf-8", newline="\n"
     )
 

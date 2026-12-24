@@ -103,7 +103,7 @@ if(FINLET_TESTS)
     add_test(NAME finlet_tests_foreign COMMAND finlet_tests_foreign)
 endif()
 
-# The SDL3 backend (backends/sdl3): optional; nothing else in Finlet uses SDL.
+# The SDL3 backend (*_sdl3.cpp in backends/): optional; nothing else in Finlet uses SDL.
 # SDL3 is the program's (an existing SDL3::SDL3 or SDL3::SDL3-static target, or
 # find_package with FINLET_SDL3_SYSTEM=ON), or fetched at a pinned release and linked
 # statically (FETCHCONTENT_SOURCE_DIR_SDL3 points it at a local checkout).
@@ -133,55 +133,53 @@ if(FINLET_SDL3)
     endif()
 
     add_library(finlet_sdl3 STATIC
-        backends/sdl3/src/sdl3_platform.cpp
-        backends/sdl3/src/sdl3_renderer.cpp
+        backends/platform_sdl3.cpp
+        backends/renderer_sdl3.cpp
     )
     add_library(finlet::sdl3 ALIAS finlet_sdl3)
-    target_include_directories(finlet_sdl3 PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/backends/sdl3/include)
     target_link_libraries(finlet_sdl3 PUBLIC finlet ${FINLET_SDL3_TARGET} PRIVATE finlet_flags)
 
     if(FINLET_TESTS)
-        add_executable(finlet_sdl3_tests tests/main.cpp backends/sdl3/tests/test_sdl3.cpp)
+        add_executable(finlet_sdl3_tests tests/main.cpp tests/test_sdl3.cpp)
         target_include_directories(finlet_sdl3_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(finlet_sdl3_tests PRIVATE finlet_sdl3 finlet_flags)
         add_test(NAME finlet_sdl3_tests COMMAND finlet_sdl3_tests)
     endif()
 endif()
 
-# Finlet's windowing library (window/): windows, input and input methods on the system's own
+# Finlet's windowing library (platform_*.cpp in backends/): windows, input and input methods on the system's own
 # API. On systems it does not know yet, make_window_system gives null.
 option(FINLET_WINDOW "Build Finlet's windowing library" ON)
 if(FINLET_WINDOW)
     if(WIN32)
-        add_library(finlet_window STATIC window/src/win32.cpp)
+        add_library(finlet_window STATIC backends/platform_win32.cpp)
         target_link_libraries(finlet_window PRIVATE user32 gdi32 imm32 shell32 ole32)
     elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
         # (X11's libraries are loaded when a program runs: nothing to link, and no headers.)
-        add_library(finlet_window STATIC window/src/x11.cpp)
+        add_library(finlet_window STATIC backends/platform_x11.cpp)
         target_link_libraries(finlet_window PRIVATE ${CMAKE_DL_LIBS})
     elseif(EMSCRIPTEN)
-        add_library(finlet_window STATIC window/src/web.cpp)
+        add_library(finlet_window STATIC backends/platform_web.cpp)
     else()
-        add_library(finlet_window STATIC window/src/none.cpp)
+        add_library(finlet_window STATIC backends/platform_none.cpp)
     endif()
     add_library(finlet::window ALIAS finlet_window)
-    target_include_directories(finlet_window PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/window/include)
     target_link_libraries(finlet_window PUBLIC finlet PRIVATE finlet_flags)
 
     if(FINLET_TESTS AND WIN32)
-        add_executable(finlet_window_tests tests/main.cpp window/tests/test_win32.cpp)
+        add_executable(finlet_window_tests tests/main.cpp tests/test_platform_win32.cpp)
         target_include_directories(finlet_window_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(finlet_window_tests PRIVATE finlet_window finlet_flags user32 imm32)
         add_test(NAME finlet_window_tests COMMAND finlet_window_tests)
     elseif(FINLET_TESTS AND UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
-        add_executable(finlet_window_tests tests/main.cpp window/tests/test_x11.cpp)
-        target_include_directories(finlet_window_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/window/src)
+        add_executable(finlet_window_tests tests/main.cpp tests/test_platform_x11.cpp)
+        target_include_directories(finlet_window_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/backends)
         target_link_libraries(finlet_window_tests PRIVATE finlet_window finlet_flags ${CMAKE_DL_LIBS})
         add_test(NAME finlet_window_tests COMMAND finlet_window_tests)
     endif()
 endif()
 
-# Finlet's renderers on graphics APIs (renderers/), for the windows of its windowing library:
+# Finlet's renderers on graphics APIs (renderer*.cpp in backends/), for the windows of its windowing library:
 # OpenGL 3.3, Direct3D 11 and Vulkan 1.0. Nothing is linked for OpenGL and Vulkan: their
 # libraries are loaded when a program runs, and a system without one still starts. Vulkan needs
 # its headers to build (the Vulkan SDK, or FINLET_VULKAN_HEADERS); without them it is left out.
@@ -189,25 +187,24 @@ option(FINLET_RENDERERS "Build Finlet's renderers" ON)
 option(FINLET_VULKAN "Build the Vulkan renderer, where its headers are" ON)
 option(FINLET_NEED_VULKAN "Stop when the Vulkan headers are not found (for CI)" OFF)
 if(FINLET_RENDERERS AND FINLET_WINDOW)
-    add_library(finlet_renderers STATIC renderers/src/renderers.cpp)
+    add_library(finlet_renderers STATIC backends/renderers.cpp)
     add_library(finlet::renderers ALIAS finlet_renderers)
-    target_include_directories(finlet_renderers PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/renderers/include)
     target_link_libraries(finlet_renderers PUBLIC finlet_window PRIVATE finlet_flags)
     if(WIN32)
         target_sources(finlet_renderers PRIVATE
-            renderers/src/opengl.cpp renderers/src/gl_wgl.cpp renderers/src/direct3d11.cpp)
+            backends/renderer_opengl.cpp backends/gl_wgl.cpp backends/renderer_direct3d11.cpp)
         target_compile_definitions(finlet_renderers PRIVATE FINLET_HAS_OPENGL FINLET_HAS_DIRECT3D11)
         target_link_libraries(finlet_renderers PRIVATE user32 gdi32 opengl32 d3d11 dxgi d3dcompiler)
         set(FINLET_HAS_SYSTEM ON)
     elseif(UNIX AND NOT APPLE AND NOT EMSCRIPTEN)
-        target_sources(finlet_renderers PRIVATE renderers/src/opengl.cpp renderers/src/gl_glx.cpp)
+        target_sources(finlet_renderers PRIVATE backends/renderer_opengl.cpp backends/gl_glx.cpp)
         target_compile_definitions(finlet_renderers PRIVATE FINLET_HAS_OPENGL)
         target_link_libraries(finlet_renderers PRIVATE ${CMAKE_DL_LIBS})
         set(FINLET_HAS_SYSTEM ON)
     elseif(EMSCRIPTEN)
-        target_sources(finlet_renderers PRIVATE renderers/src/opengl.cpp renderers/src/gl_webgl.cpp)
+        target_sources(finlet_renderers PRIVATE backends/renderer_opengl.cpp backends/gl_webgl.cpp)
         target_compile_definitions(finlet_renderers PRIVATE FINLET_HAS_OPENGL)
-        set(FINLET_HAS_SYSTEM OFF)    # (its tests need a page: tools/check_web.py)
+        set(FINLET_HAS_SYSTEM OFF)    # (its tests need a page)
     else()
         set(FINLET_HAS_SYSTEM OFF)
     endif()
@@ -216,7 +213,7 @@ if(FINLET_RENDERERS AND FINLET_WINDOW)
             HINTS ENV VULKAN_SDK PATH_SUFFIXES Include include
             DOC "The folder that has vulkan/vulkan.h")
         if(FINLET_VULKAN_HEADERS)
-            target_sources(finlet_renderers PRIVATE renderers/src/vulkan.cpp)
+            target_sources(finlet_renderers PRIVATE backends/renderer_vulkan.cpp)
             target_compile_definitions(finlet_renderers PRIVATE FINLET_HAS_VULKAN)
             target_include_directories(finlet_renderers SYSTEM PRIVATE ${FINLET_VULKAN_HEADERS})
         elseif(FINLET_NEED_VULKAN)
@@ -227,9 +224,9 @@ if(FINLET_RENDERERS AND FINLET_WINDOW)
     endif()
 
     if(FINLET_TESTS AND FINLET_HAS_SYSTEM)
-        add_executable(finlet_renderer_tests tests/main.cpp renderers/tests/test_renderers.cpp)
+        add_executable(finlet_renderer_tests tests/main.cpp tests/test_renderers.cpp)
         target_include_directories(finlet_renderer_tests PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/window/tests)
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(finlet_renderer_tests PRIVATE finlet_renderers finlet_flags ${CMAKE_DL_LIBS})
         get_target_property(FINLET_RENDERER_KINDS finlet_renderers COMPILE_DEFINITIONS)
         target_compile_definitions(finlet_renderer_tests PRIVATE ${FINLET_RENDERER_KINDS})
@@ -237,17 +234,16 @@ if(FINLET_RENDERERS AND FINLET_WINDOW)
     endif()
 endif()
 
-# A program of its own (app/): windows, a renderer and the user interface together.
+# A program of its own (app.hpp): windows, a renderer and the user interface together.
 if(FINLET_RENDERERS AND FINLET_WINDOW)
-    add_library(finlet_app STATIC app/src/app.cpp)
+    add_library(finlet_app STATIC src/app.cpp)
     add_library(finlet::app ALIAS finlet_app)
-    target_include_directories(finlet_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/app/include)
     target_link_libraries(finlet_app PUBLIC finlet_renderers PRIVATE finlet_flags)
     if(FINLET_TESTS AND FINLET_HAS_SYSTEM)
-        add_executable(finlet_app_tests tests/main.cpp app/tests/test_app.cpp)
+        add_executable(finlet_app_tests tests/main.cpp tests/test_app.cpp)
         target_include_directories(finlet_app_tests PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests ${CMAKE_CURRENT_SOURCE_DIR}/window/tests
-            ${CMAKE_CURRENT_SOURCE_DIR}/window/src)
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests
+            ${CMAKE_CURRENT_SOURCE_DIR}/backends)
         target_link_libraries(finlet_app_tests PRIVATE finlet_app finlet_flags ${CMAKE_DL_LIBS})
         add_test(NAME finlet_app_tests COMMAND finlet_app_tests)
     endif()
@@ -263,9 +259,9 @@ if(FINLET_C AND EMSCRIPTEN)
     # For a browser all of Finlet in one static library, which a program compiled by Snakehead
     # links (ffi_library's web=).
     set(FINLET_C OFF)
-    add_library(finlet_c STATIC capi/finlet_c.cpp window/src/web.cpp renderers/src/renderers.cpp
-        renderers/src/opengl.cpp renderers/src/gl_webgl.cpp app/src/app.cpp ${FINLET_SOURCES})
-    target_include_directories(finlet_c PUBLIC include capi window/include renderers/include app/include)
+    add_library(finlet_c STATIC capi/finlet_c.cpp backends/platform_web.cpp backends/renderers.cpp
+        backends/renderer_opengl.cpp backends/gl_webgl.cpp src/app.cpp ${FINLET_SOURCES})
+    target_include_directories(finlet_c PUBLIC include capi)
     target_include_directories(finlet_c SYSTEM PRIVATE third_party/stb)
     target_compile_features(finlet_c PUBLIC cxx_std_20)
     target_compile_definitions(finlet_c PRIVATE FINLET_C_APP FINLET_HAS_OPENGL)
@@ -302,12 +298,12 @@ if(FINLET_C)
         endforeach()
     endif()
     if(FINLET_TESTS)
-        add_executable(finlet_embed_tests tests/main.cpp tests/other_stb.cpp capi/tests/test_embed.cpp)
+        add_executable(finlet_embed_tests tests/main.cpp tests/other_stb.cpp tests/test_embed.cpp)
         target_include_directories(finlet_embed_tests SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb)
         target_include_directories(finlet_embed_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(finlet_embed_tests PRIVATE finlet_c_embed finlet_flags)
         add_test(NAME finlet_embed_tests COMMAND finlet_embed_tests)
-        add_executable(finlet_c_tests tests/main.cpp capi/tests/test_capi.cpp)
+        add_executable(finlet_c_tests tests/main.cpp tests/test_capi.cpp)
         target_include_directories(finlet_c_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
         target_link_libraries(finlet_c_tests PRIVATE finlet_c finlet_flags)
         add_test(NAME finlet_c_tests COMMAND finlet_c_tests)

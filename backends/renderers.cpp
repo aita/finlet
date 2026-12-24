@@ -1,6 +1,6 @@
 #include "finlet/renderers.hpp"
 
-#include "common.hpp"
+#include "renderer_common.hpp"
 
 namespace finlet {
 

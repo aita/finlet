@@ -10,7 +10,7 @@
 #include <cstring>
 #include <iterator>
 
-#include "common.hpp"
+#include "renderer_common.hpp"
 
 namespace finlet::render {
 

@@ -7,7 +7,7 @@
 #include "gl_context.hpp"
 
 namespace finlet {
-bool web_context_restored();    // window/src/web.cpp
+bool web_context_restored();    // platform_web.cpp
 }
 
 namespace finlet::render {

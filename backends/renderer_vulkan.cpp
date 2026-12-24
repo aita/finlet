@@ -19,7 +19,7 @@
 #include <cstring>
 #include <iterator>
 
-#include "common.hpp"
+#include "renderer_common.hpp"
 #include "vulkan_shaders.hpp"
 
 namespace finlet::render {

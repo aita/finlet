@@ -4,7 +4,7 @@
 #include <cstring>
 #include <thread>
 
-#include "common.hpp"
+#include "renderer_common.hpp"
 #include "gl_context.hpp"
 
 namespace finlet::render {

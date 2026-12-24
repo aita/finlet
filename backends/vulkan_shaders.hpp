@@ -1,4 +1,4 @@
-/* Made by ../shaders/compile.py: do not edit. */
+/* Made by shaders/compile.py: do not edit. */
 #ifndef FINLET_RENDERERS_VULKAN_SHADERS_HPP
 #define FINLET_RENDERERS_VULKAN_SHADERS_HPP
 
