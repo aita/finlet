@@ -62,5 +62,18 @@ snakehead run gallery.py                                   # reads snakehead.bui
 PYTHONPATH="..;../build" python gallery.py                 # a colon outside Windows
 ```
 
+### For a browser
+
+A program compiled by Snakehead also runs on a web page, on one canvas by WebGL 2. This needs
+[Emscripten](https://emscripten.org) (`emcmake` and `em++` on PATH):
+
+```bash
+emcmake cmake -S . -B build/web -DCMAKE_BUILD_TYPE=Release -DFINLET_TESTS=OFF
+cmake --build build/web --target finlet_c           # into python/build/web
+python tools/build_web.py python/samples/gallery.py -o build/page --serve 8000
+```
+
+`build/page` then has the page, to put on any web server.
+
 Private for now; to be published under 0BSD, so all code here is written fresh (see the design's
 rules).

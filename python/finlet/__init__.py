@@ -16,6 +16,8 @@ from finlet.app import after as after
 from finlet.app import animate as animate
 from finlet.app import ask_open_file as ask_open_file
 from finlet.app import ask_save_file as ask_save_file
+from finlet.app import open_file as open_file
+from finlet.app import save_file as save_file
 from finlet.app import copy_text as copy_text
 from finlet.app import default_theme as default_theme
 from finlet.app import every as every

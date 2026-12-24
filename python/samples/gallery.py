@@ -247,16 +247,16 @@ def main() -> None:
     menu.add_menu(
         "File",
         [
-            ui.MenuItem("New window", second_window, shortcut="ctrl+n"),
+            ui.MenuItem(
+                "New window", second_window, shortcut="ctrl+n", enabled=app.can_open_windows
+            ),
             ui.MenuItem("Toast", say_toast, shortcut="ctrl+t"),
             ui.separator(),
             ui.MenuItem("Quit", ask, shortcut="ctrl+q"),
         ],
     )
-    menu.add_menu(
-        "View",
-        [light, *looks, ui.MenuItem("More", items=[ui.MenuItem("Of the same", enabled=False)])],
-    )
+    more = ui.MenuItem("More", items=[ui.MenuItem("Of the same", enabled=False)])
+    menu.add_menu("View", [light] + looks + [more])
 
     tabs = ui.Tabs()
     tabs.add_page(ui.TabPage("Values", values_page()))

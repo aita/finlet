@@ -63,8 +63,9 @@ enum {
     FIN_CALL_DRAW = 16, FIN_CALL_DRAW_OVER = 32, FIN_CALL_HAS_POINT = 64, FIN_CALL_CAPTURE = 128
 };
 /* What happens to the program: a window's close button (1: the program decides), a window that
-   is gone, each frame before it is drawn, and a window that the user turned away from. */
-enum { FIN_APP_CLOSE, FIN_APP_CLOSED, FIN_APP_FRAME, FIN_APP_LEFT };
+   is gone, each frame before it is drawn, and a window that the user turned away from.
+   FIN_APP_STEP: see fin_run. */
+enum { FIN_APP_CLOSE, FIN_APP_CLOSED, FIN_APP_FRAME, FIN_APP_LEFT, FIN_APP_STEP };
 
 /* `user` is the number given with the control or the shortcut. `width` below 0: not limited. */
 void fin_callbacks(
@@ -86,6 +87,9 @@ int fin_open_test(float width, float height, float scale);
 void fin_end(void);
 /* Waits at most `wait` seconds (below 0: no limit), handles what came and draws. 0: it ended. */
 int fin_step(double wait);
+/* In a browser, which has the loop: does not return, and calls `app` with FIN_APP_STEP for each step
+ * until that gives 0. Elsewhere it returns 0: the program loops with fin_step. */
+int fin_run(void);
 void fin_animate(void);
 void fin_quit(void);
 double fin_now(void);
@@ -225,6 +229,14 @@ const char *fin_key_name(int key);
 /* `filters`: "Pictures|*.png;*.jpg|All files|*.*". NULL when the user gave up. */
 const char *fin_ask_open(int window, const char *title, const char *filters);
 const char *fin_ask_save(int window, const char *title, const char *name, const char *extension, const char *filters);
+/* A browser has no such dialog that waits. There fin_browse asks for a file (`accept`: ".png,.jpg",
+ * or "" for any) and returns 1 at once. In some later step fin_browsed gives the path of the copy, one
+ * time, and null before. fin_download gives the user a file of the program's own. Elsewhere these
+ * three return 0 and do nothing. */
+int fin_in_browser(void);
+int fin_browse(const char *accept);
+const char *fin_browsed(void);
+int fin_download(const char *path);
 int fin_open_url(const char *url);
 
 /* ---- text ---- */

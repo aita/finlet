@@ -1,4 +1,5 @@
-/* An OpenGL 3.3 context for the windows of a system: WGL on Windows, GLX on X11. */
+/* An OpenGL 3.3 context for the windows of a system: WGL on Windows, GLX on X11, and
+   WebGL 2, nearly the same, in a browser. */
 #ifndef FINLET_RENDERERS_GL_CONTEXT_HPP
 #define FINLET_RENDERERS_GL_CONTEXT_HPP
 

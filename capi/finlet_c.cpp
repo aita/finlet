@@ -470,6 +470,13 @@ int fin_step([[maybe_unused]] double wait) {
     return 0;
 #endif
 }
+int fin_run(void) {
+#if defined(FINLET_C_APP)
+    if (context && context->app)
+        return context->app->system()->run([](void *) { return calls.app && calls.app(FIN_APP_STEP, 0) != 0; }, nullptr);
+#endif
+    return 0;
+}
 void fin_animate(void) {
 #if defined(FINLET_C_APP)
     if (context && context->app) context->app->animate();
@@ -1055,6 +1062,36 @@ const char *fin_ask_open(int window, const char *title, const char *filters) {
 }
 const char *fin_ask_save(int window, const char *title, const char *name, const char *extension, const char *filters) {
     return ask(window, true, title, name, extension, filters);
+}
+int fin_in_browser(void) {
+#if defined(__EMSCRIPTEN__)
+    return context && context->app;
+#else
+    return 0;
+#endif
+}
+int fin_browse([[maybe_unused]] const char *accept) {
+#if defined(FINLET_C_APP)
+    if (context && context->app) return context->app->system()->browse(view(accept));
+#endif
+    return 0;
+}
+const char *fin_browsed(void) {
+#if defined(FINLET_C_APP)
+    static std::string path;
+    if (context && context->app)
+        if (std::optional<std::string> p = context->app->system()->browsed()) {
+            path = std::move(*p);
+            return path.c_str();
+        }
+#endif
+    return nullptr;
+}
+int fin_download([[maybe_unused]] const char *path) {
+#if defined(FINLET_C_APP)
+    if (context && context->app) return context->app->system()->download(std::string(view(path)));
+#endif
+    return 0;
 }
 int fin_open_url(const char *url) { return ui() && ui()->platform() && ui()->platform()->open_url(view(url)); }
 

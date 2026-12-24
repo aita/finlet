@@ -16,7 +16,8 @@
  * Window 0 is the main one, made by `open`; `create_window` makes the others. All of it
  * runs on the thread that made it, but `wake`, which any thread may call.
  *
- * Systems: Windows (Win32), and Linux (X11, which Wayland's desktops have through XWayland).
+ * Systems: Windows (Win32), Linux (X11, which Wayland's desktops have through XWayland), and
+ * browsers (one window, a canvas; there a program gives its loop to `run`).
  * `make_window_system` gives null on the others for now, and where no X server is.
  */
 #ifndef FINLET_WINDOW_HPP
@@ -32,15 +33,16 @@
 #include "finlet/backend.hpp"
 #include "finlet/input.hpp"
 #include "finlet/memory.hpp"
+#include "finlet/text.hpp"
 #include "finlet/types.hpp"
 
 namespace finlet {
 
 /* A window as the system names it. */
 struct NativeWindow {
-    enum class Kind : std::uint8_t { none, win32, x11 };
+    enum class Kind : std::uint8_t { none, win32, x11, canvas };
     Kind kind = Kind::none;
-    void *window = nullptr;    // win32: HWND; x11: the Window, a number
+    void *window = nullptr;    // win32: HWND; x11: the Window, a number; canvas: null
     void *display = nullptr;   // win32: HINSTANCE; x11: Display *
 };
 
@@ -67,8 +69,10 @@ public:
 
     /* The next event; false when there is none now. */
     virtual bool poll(Event &out) = 0;
-    /* Sleeps until an event comes, `wake` is called or `seconds` went by (below 0: forever). */
-    virtual void wait(double seconds) = 0;
+    /* Sleeps until an event comes, `wake` is called or `seconds` went by (below 0: forever).
+       Where nothing may sleep (a browser) it returns at once: false when none of that happened
+       yet, and there is nothing to do until the next step. */
+    virtual bool wait(double seconds) = 0;
     /* The time on the clock of Event::time. */
     virtual double now() const = 0;
 
@@ -76,6 +80,16 @@ public:
        window on Windows. It handles the events there are and draws a frame. */
     using Frame = void (*)(void *user);
     virtual void set_frame(Frame frame, void *user) = 0;
+
+    /* Where the system has the loop (a browser), this gives it the program's: `step` is called
+       before each time that the screen is drawn, until it returns false, and this does not
+       return. Elsewhere it does nothing, and returns false. */
+    using Step = bool (*)(void *user);
+    virtual bool run(Step step, void *user) {
+        (void)step;
+        (void)user;
+        return false;
+    }
 
     /* Logical pixels, and framebuffer pixels to one of them. */
     virtual basic::Vec2 window_size(WindowId window) const = 0;
@@ -91,6 +105,20 @@ public:
 
     /* Asks the user for a file; it returns when they answered. UTF-8; none when they gave up. */
     virtual std::optional<std::string> ask_file(const FileDialog &dialog) = 0;
+
+    /* A browser cannot wait for that answer, nor see the user's files. There `browse` asks for a
+       file (`accept`: ".png,.jpg", or "" for any) and returns at once. When the user has chosen,
+       a copy is among the program's own files, `wake` was called, and `browsed` tells its path,
+       once. `download` gives the user a file of the program's own. Elsewhere they do nothing. */
+    virtual bool browse(std::string_view accept) {
+        (void)accept;
+        return false;
+    }
+    virtual std::optional<std::string> browsed() { return std::nullopt; }
+    virtual bool download(const std::string &path) {
+        (void)path;
+        return false;
+    }
 };
 
 /* The system's, or null where there is none. A program has one at a time. */
@@ -105,6 +133,8 @@ struct SystemFont {
 Vector<SystemFont> system_ui_fonts();
 /* The system's font of a kind for code. */
 std::optional<SystemFont> system_monospace_font();
+/* What draws characters where the system gives no font files (a browser); null elsewhere. */
+GlyphSource *system_glyphs();
 
 }  // namespace finlet
 

@@ -182,6 +182,12 @@ class App:
         """The graphics API that draws."""
         return ffi.string(lib.fin_renderer_name()).decode()
 
+    @property
+    def can_open_windows(self) -> bool:
+        """Whether `open_window` can work: a browser has the page and nothing else."""
+        can: int = lib.fin_can_place()
+        return can != 0
+
     def open_window(
         self,
         title: str,
@@ -214,7 +220,11 @@ class App:
         return on != 0
 
     def run(self) -> None:
-        """Runs until the main window is closed, or `quit`."""
+        """Runs until the main window is closed, or `quit`. In a browser it does not return, so
+        nothing may be after it that a program needs there."""
+        _running.append(self)
+        lib.fin_run()  # (the loop itself, in a browser)
+        _running.clear()
         while self.step():
             pass
         self.end()
@@ -224,6 +234,9 @@ class App:
 
     def end(self) -> None:
         end()
+
+
+_running: list[App] = []  # the one whose loop the browser has
 
 
 class EngineApp:
@@ -380,10 +393,18 @@ def connect() -> None:
 def finlet_app(what: int, window: int) -> int:
     if what == lib.FIN_APP_FRAME:
         run_timers()
+        if _wait_for_file:
+            _browsed()
         for hook in hooks:
             hook()
         for f in list(_frames):
             f.action()
+        return 0
+    if what == lib.FIN_APP_STEP:
+        app = _running[0]
+        if app.step():
+            return 1
+        app.end()
         return 0
     if what == lib.FIN_APP_LEFT:
         for left in left_hooks:
@@ -431,6 +452,58 @@ def ask_save_file(
     if p == ffi.NULL:
         return None
     return ffi.string(p).decode()
+
+
+_wait_for_file: list[Callable[[str], None]] = []  # what to call when the user has chosen
+
+
+def _browsed() -> None:
+    p = lib.fin_browsed()
+    if p == ffi.NULL:
+        return
+    path = ffi.string(p).decode()
+    done = _wait_for_file[0]
+    _wait_for_file.clear()
+    done(path)
+
+
+def open_file(
+    done: Callable[[str], None], title: str = "", filters: str = "", window: Window | None = None
+) -> None:
+    """Asks the user for a file and calls `done` with its path. Works in a browser too, where that
+    is a copy, and comes later. Nothing is called when the user gives up."""
+    names: list[str] = []
+    for i, part in enumerate(filters.split("|")):
+        if i % 2 == 1:
+            names.extend(part.split(";"))
+    accept = "" if "*.*" in names or "*" in names else ",".join(n.replace("*", "") for n in names)
+    if lib.fin_browse(accept.encode()) != 0:
+        _wait_for_file.clear()
+        _wait_for_file.append(done)
+        return
+    path = ask_open_file(title, filters, window)
+    if path is not None:
+        done(path)
+
+
+def save_file(
+    write: Callable[[str], None],
+    title: str = "",
+    name: str = "untitled",
+    extension: str = "",
+    filters: str = "",
+    window: Window | None = None,
+) -> None:
+    """Asks the user where to save, and calls `write` with the path, which writes the file. In a
+    browser that is a path of the program's own, and the browser downloads what is there then."""
+    if lib.fin_in_browser() != 0:
+        path = "/" + (name if "." in name or not extension else name + "." + extension)
+        write(path)
+        lib.fin_download(path.encode())
+        return
+    chosen = ask_save_file(title, name, extension, filters, window)
+    if chosen is not None:
+        write(chosen)
 
 
 def open_url(url: str) -> bool:

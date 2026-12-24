@@ -26,6 +26,7 @@ bool App::open(const WindowDesc &main, RendererKind renderer, AppDelegate *deleg
             if (FontId id = fonts.add(f.file, f.face)) fallbacks.push_back(id);
         if (!fallbacks.empty()) fallbacks.erase(fallbacks.begin());    // (the first is the default)
         fonts.set_fallbacks(fallbacks);
+        fonts.set_glyph_source(system_glyphs());
     }
     add_window(0, 0);
     system_->set_frame(
@@ -105,6 +106,7 @@ void App::draw() {
     if (renderer_) {
         for (const Open &w : windows_) ui_->set_window_shown(w.id, system_->window_shown(w.id));
         renderer_->render(ui_->frame(now()));
+        if (renderer_->lost()) animating_ = true;    // (the next frame makes another)
     }
     drawing_ = false;
 }
@@ -119,8 +121,11 @@ bool App::step(double wait) {
     }
     // (With every window hidden no frame waits for the screen: not faster than 60 a second.)
     bool shown = std::any_of(windows_.begin(), windows_.end(), [this](const Open &w) { return system_->window_shown(w.id); });
-    if (!std::exchange(animating_, false)) system_->wait(until);
-    else if (!shown) system_->wait(1.0 / 60.0);
+    if (std::exchange(animating_, false)) {
+        if (!shown) system_->wait(1.0 / 60.0);
+    } else if (!system_->wait(until)) {
+        return true;
+    }
     handle_events();
     // What an event changed is drawn now; one more frame only when somebody asks for it.
     animating_ = false;

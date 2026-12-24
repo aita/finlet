@@ -34,6 +34,7 @@ class Sketch:
         self.stroke: ui.Stroke | None = None
         self.undos: list[Undo] = []
         self.tools: ui.Window | None = None
+        self.inner_tools: ui.InnerWindow | None = None  # in a browser, which has one window
 
     def connect(self) -> None:
         canvas = self.canvas
@@ -98,9 +99,9 @@ class Sketch:
     # ---- files ----
 
     def open(self) -> None:
-        path = ui.ask_open_file("Open a picture", PICTURES, self.app.main)
-        if path is None:
-            return
+        ui.open_file(self.open_picture, "Open a picture", PICTURES, self.app.main)
+
+    def open_picture(self, path: str) -> None:
         try:
             picture = ui.load_bitmap(path)
         except ValueError:
@@ -110,11 +111,14 @@ class Sketch:
         picture.free()
 
     def save(self) -> None:
-        path = ui.ask_save_file("Save as PNG", "sketch.png", "png", "PNG|*.png", self.app.main)
-        if path is not None:
-            flat = self.canvas.flatten()
-            ui.toast("Saved" if flat.save(path) else "It could not be saved")
-            flat.free()
+        ui.save_file(
+            self.save_picture, "Save as PNG", "sketch.png", "png", "PNG|*.png", self.app.main
+        )
+
+    def save_picture(self, path: str) -> None:
+        flat = self.canvas.flatten()
+        ui.toast("Saved" if flat.save(path) else "It could not be saved")
+        flat.free()
 
     # ---- what shows ----
 
@@ -137,16 +141,32 @@ class Sketch:
         if tools is not None and tools.is_open:
             tools.raise_up()
             return
-        w = self.app.open_window("Brush", 250.0, 330.0, x=24.0, y=64.0, parent=self.app.main)
-        box = ui.VBox(gap=10.0).options(anchor="full", padding=12.0)
+        inner = self.inner_tools
+        if inner is not None:
+            inner.visible = True
+            inner.bring_to_front()
+            return
+        box = ui.VBox(gap=10.0).options(padding=4.0)
         box.add(
             ui.ColorPicker(self.brush.color, self.set_color),
             ui.Label("Size"),
             ui.Slider(self.brush.size, 1.0, 100.0, 1.0, self.set_size),
             ui.Checkbox("Eraser", self.brush.blend == "erase", self.set_eraser),
         )
-        w.root.add(box)
-        self.tools = w
+        if self.app.can_open_windows:
+            main = self.app.main
+            w = self.app.open_window("Brush", 250.0, 330.0, x=24.0, y=64.0, parent=main)
+            w.root.add(box.options(anchor="full", padding=12.0))
+            self.tools = w
+        else:
+            inside = ui.InnerWindow("Brush", box, x=24.0, y=64.0, on_close=self.hide_tools)
+            self.app.root.add(inside)
+            self.inner_tools = inside
+
+    def hide_tools(self) -> None:
+        inner = self.inner_tools
+        if inner is not None:
+            inner.visible = False
 
     def build(self) -> None:
         self.connect()

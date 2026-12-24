@@ -146,7 +146,7 @@ public:
 
     bool open(const WindowDesc &desc) override;
     bool poll(Event &out) override;
-    void wait(double seconds) override;
+    bool wait(double seconds) override;
     double now() const override;
     void set_frame(Frame frame, void *user) override { frame_ = frame; frame_user_ = user; }
     basic::Vec2 window_size(WindowId window) const override;
@@ -494,10 +494,11 @@ bool Win32::poll(Event &out) {
     return true;
 }
 
-void Win32::wait(double seconds) {
-    if (read_ < events_.size() || modal_ > 0) return;
+bool Win32::wait(double seconds) {
+    if (read_ < events_.size() || modal_ > 0) return true;
     DWORD ms = seconds < 0.0 ? INFINITE : static_cast<DWORD>(std::min(std::ceil(seconds * 1000.0), 1.0e9));
     MsgWaitForMultipleObjectsEx(0, nullptr, ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    return true;
 }
 
 void Win32::wake() {
@@ -1137,6 +1138,7 @@ Vector<SystemFont> system_ui_fonts() {
     return out;
 }
 
+GlyphSource *system_glyphs() { return nullptr; }
 std::optional<SystemFont> system_monospace_font() {
     for (const wchar_t *name : {L"consola.ttf", L"cour.ttf"}) {
         Vector<std::uint8_t> file = read_font(name);

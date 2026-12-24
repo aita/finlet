@@ -147,7 +147,7 @@ public:
 
     bool open(const WindowDesc &desc) override;
     bool poll(Event &out) override;
-    void wait(double seconds) override;
+    bool wait(double seconds) override;
     double now() const override;
     /* (X keeps no program from its loop.) */
     void set_frame(Frame, void *) override {}
@@ -752,13 +752,14 @@ bool X11::poll(Event &out) {
     return true;
 }
 
-void X11::wait(double seconds) {
-    if (read_ < events_.size() || x.XPending(display_) > 0) return;
+bool X11::wait(double seconds) {
+    if (read_ < events_.size() || x.XPending(display_) > 0) return true;
     pollfd files[] = {{x.XConnectionNumber(display_), POLLIN, 0}, {wake_[0], POLLIN, 0}};
     int ms = seconds < 0.0 ? -1 : static_cast<int>(std::min(std::ceil(seconds * 1000.0), 1.0e9));
     ::poll(files, 2, ms);
     char gone[64];
     while (read(wake_[0], gone, sizeof gone) > 0) {}
+    return true;
 }
 
 void X11::wake() {
@@ -1657,6 +1658,7 @@ Vector<SystemFont> system_ui_fonts() {
     return fonts_for(patterns, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
 }
 
+GlyphSource *system_glyphs() { return nullptr; }
 std::optional<SystemFont> system_monospace_font() {
     constexpr const char *pattern[] = {"monospace:lang=en"};
     Vector<SystemFont> found = fonts_for(pattern, "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");

@@ -51,7 +51,6 @@ constexpr GLenum gl_triangles = 0x0004, gl_one = 1, gl_one_minus_src_alpha = 0x0
     X(void, BindTexture, (GLenum, GLuint))                                                                       \
     X(void, BlendEquation, (GLenum))                                                                             \
     X(void, ColorMask, (GLboolean, GLboolean, GLboolean, GLboolean))                                             \
-    X(void, PolygonMode, (GLenum, GLenum))                                                                       \
     X(void, BindVertexArray, (GLuint))                                                                           \
     X(void, BlendFunc, (GLenum, GLenum))                                                                         \
     X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))       \
@@ -99,14 +98,23 @@ constexpr GLenum gl_triangles = 0x0004, gl_one = 1, gl_one_minus_src_alpha = 0x0
     X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *))                      \
     X(void, Viewport, (GLint, GLint, GLsizei, GLsizei))
 
+// OpenGL ES 3 and WebGL 2 have less, and other words at the start of a shader.
+#if defined(__EMSCRIPTEN__)
+#define FINLET_GLSL "#version 300 es\nprecision highp float;\n"
+constexpr bool gl_es = true;
+#else
+#define FINLET_GLSL "#version 330 core\n"
+constexpr bool gl_es = false;
+#endif
+
 struct Functions {
 #define X(result, name, parameters) result(FINLET_GLAPI *name) parameters = nullptr;
     FINLET_GL(X)
 #undef X
+    void(FINLET_GLAPI *PolygonMode)(GLenum, GLenum) = nullptr;    // not in OpenGL ES
 };
 
-constexpr const char *vertex_source = R"(#version 330 core
-layout(location = 0) in vec2 position;
+constexpr const char *vertex_source = FINLET_GLSL R"(layout(location = 0) in vec2 position;
 layout(location = 1) in vec2 uv;
 layout(location = 2) in vec4 color;
 uniform vec2 scale;
@@ -118,8 +126,7 @@ void main() {
     gl_Position = vec4(position.x * scale.x - 1.0, 1.0 - position.y * scale.y, 0.0, 1.0);
 }
 )";
-constexpr const char *fragment_source = R"(#version 330 core
-in vec2 frag_uv;
+constexpr const char *fragment_source = FINLET_GLSL R"(in vec2 frag_uv;
 in vec4 frag_color;
 uniform sampler2D image;
 uniform float coverage;
@@ -183,6 +190,10 @@ bool OpenGl::load() {
     all = all && gl.name;
     FINLET_GL(X)
 #undef X
+    if (!gl_es) {
+        gl.PolygonMode = reinterpret_cast<void(FINLET_GLAPI *)(GLenum, GLenum)>(context_->find("glPolygonMode"));
+        all = all && gl.PolygonMode;
+    }
     for (const char *name : {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusARB", "glGetGraphicsResetStatusKHR"})
         if (!reset_status_ && context_->tells_reset())
             reset_status_ = reinterpret_cast<GLenum(FINLET_GLAPI *)()>(context_->find(name));
@@ -191,7 +202,11 @@ bool OpenGl::load() {
 
 bool OpenGl::start() {
     context_ = make_gl_context(system_);
-    if (!context_ || !load()) return false;
+    if (!context_) return false;
+    if (!load()) {
+        context_.reset();    // (the functions that delete may be missing)
+        return false;
+    }
     name_ = reinterpret_cast<const char *>(gl.GetString(gl_renderer));
     GLint most = 0;
     gl.GetIntegerv(gl_max_samples, &most);
@@ -331,9 +346,11 @@ void OpenGl::draw(const DrawData &d) {
     gl.Enable(gl_blend);
     gl.BlendEquation(gl_func_add);
     gl.BlendFunc(gl_one, gl_one_minus_src_alpha);
-    gl.PolygonMode(gl_front_and_back, gl_fill);
+    if (gl.PolygonMode) gl.PolygonMode(gl_front_and_back, gl_fill);
     gl.BindSampler(0, 0);
-    for (GLenum off : {gl_depth_test, gl_cull_face, gl_stencil_test, gl_framebuffer_srgb, gl_color_logic_op}) gl.Disable(off);
+    for (GLenum off : {gl_depth_test, gl_cull_face, gl_stencil_test}) gl.Disable(off);
+    if (!gl_es)
+        for (GLenum off : {gl_framebuffer_srgb, gl_color_logic_op}) gl.Disable(off);
     gl.UseProgram(program_);
     basic::Vec2 scale = projection(d, size.width, size.height);
     gl.Uniform2f(scale_at_, scale.x, scale.y);
