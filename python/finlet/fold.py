@@ -357,9 +357,14 @@ class InnerWindow(Control):
         r = self.style_number("radius")
         shade = self.style_color("background", 0, "shadow")
         if shade != 0:
-            for i in range(SHADOW, 0, -2):  # (softer the further it is, and more below)
+            # Rings, softer the further they are, and more below. (Each place is painted once:
+            # many thin coats would round to other colours on a dark ground.)
+            p.rect(0.0, 10.0, w, h, shade, r)
+            for i in range(2, SHADOW + 1, 2):
                 by = float(i)
-                p.rect(-by, 10.0 - by, w + 2.0 * by, h + 2.0 * by, shade, r + by)
+                soft = int(float(shade & 255) * (1.0 - (by - 1.0) / float(SHADOW)) + 0.5)
+                color = (shade & ~255) | soft
+                p.outline(-by, 10.0 - by, w + 2.0 * by, h + 2.0 * by, 2.0, color, r + by)
         # The grounds end under the border, so that only that makes the edge.
         line = self.style_number("border_width")
         by = line * 0.5
