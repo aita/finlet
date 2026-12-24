@@ -186,6 +186,13 @@ class CellInput(TextInput):
             on_edit(self.row, text)
             table.refresh()
 
+    def give_up(self) -> None:
+        """Leaves the cell as it was."""
+        self._done = True
+        self.table.rows.grab_focus()
+        self._done = False
+        self.finish(False)
+
     def submit(self) -> None:
         self.table.rows.grab_focus()  # (its `blur` finishes it)
         self.finish(True)
@@ -196,10 +203,7 @@ class CellInput(TextInput):
             self.finish(True)
             return True
         if e.kind == "dismiss" and not self.composition:
-            self._done = True
-            self.table.rows.grab_focus()
-            self._done = False
-            self.finish(False)
+            self.give_up()
             return True
         return super().ui_event(e)
 
@@ -369,6 +373,7 @@ class Table(Scroll):
                 c.width = max(w + by, 24.0)
                 c.grow = 0.0
         self.body.mark_layout()
+        self._place_editor()
 
     def move_column(self, a: int, b: int) -> None:
         """Moves a column that shows before the one at place b (their number: to the end)."""
@@ -381,10 +386,15 @@ class Table(Scroll):
         at = self.columns.index(before) if before is not None else len(self.columns)
         self.columns.insert(at, column)
         self.header.mark_layout()
+        self._place_editor()
 
     def show_column(self, column: Column, on: bool) -> None:
+        editor = self.editor
+        if editor is not None and editor.column is column and not on:
+            editor.submit()
         column.visible = on
         self.body.mark_layout()
+        self._place_editor()
 
     def open_menu(self, x: float = 0.0, y: float = 0.0) -> None:
         """The menu of the columns, at a point of the titles."""
@@ -398,7 +408,11 @@ class Table(Scroll):
     # ---- the rows ----
 
     def refresh(self, rows: int = -1) -> None:
-        """The rows changed; `rows`: there are so many now."""
+        """The rows changed; `rows`: there are so many now. A cell that the user is changing stays
+        with its row, and is given up if there are fewer rows, as it may be another's now."""
+        editor = self.editor
+        if editor is not None and 0 <= rows < self.row_count:
+            editor.give_up()
         if rows >= 0:
             self.row_count = rows
         self._arrange_rows()
@@ -446,6 +460,7 @@ class Table(Scroll):
                 self.rows.current = line
         self.rows.selection = lines
         self.rows.refresh()
+        self._place_editor()
 
     @property
     def selection(self) -> set[int]:
@@ -485,17 +500,23 @@ class Table(Scroll):
             old.finish(True)
         if row not in self.order or not column.visible:
             return
-        line = self.order.index(row)
-        self.rows.reveal_row(line)
+        self.rows.reveal_row(self.order.index(row))
+        field = CellInput(self, row, column)
+        self.editor = field
+        self._place_editor()
+        self.rows.rows.add_child(field)
+        field.grab_focus()
+        field.select_all()
+
+    def _place_editor(self) -> None:
+        """Puts the field over its cell, wherever that is now."""
+        field = self.editor
+        if field is None or field.row not in self.order:
+            return
+        y = float(self.order.index(field.row)) * self.row_height
         for c, x, w in self.places():
-            if c is column:
-                field = CellInput(self, row, column)
-                self.editor = field
-                y = float(line) * self.row_height
+            if c is field.column:
                 field.options(x=x, y=y, width=w, height=self.row_height)
-                self.rows.rows.add_child(field)
-                field.grab_focus()
-                field.select_all()
 
 
 def _switch(table: Table, column: Column) -> Callable[[], None]:

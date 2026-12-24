@@ -627,13 +627,27 @@ class Dropdown(Control):
     ) -> None:
         super().__init__(type_name="Dropdown")
         self.choices = options
-        self.selected = selected
+        self.typed = ""  # a text that is none of them, where one may be entered
+        self._selected = selected
         self.on_change = on_change
         setup(self.id, lib.FIN_FOCUSABLE, 1.0)
 
     @property
+    def selected(self) -> int:
+        """Which is chosen; -1: none."""
+        return self._selected
+
+    @selected.setter
+    def selected(self, i: int) -> None:
+        """The program's: `on_change` does not hear it."""
+        self._selected = i
+        self.typed = ""
+
+    @property
     def value(self) -> str:
-        """The text of what is chosen."""
+        """The text of what is chosen, or typed."""
+        if self.typed:
+            return self.typed
         return self.choices[self.selected] if 0 <= self.selected < len(self.choices) else ""
 
     def choose(self, i: int) -> None:

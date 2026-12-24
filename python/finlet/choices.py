@@ -44,7 +44,6 @@ class ComboSearch(TextInput):
         i = self.found[line] if 0 <= line < len(self.found) else -1
         self.layer.close()
         if i >= 0:
-            combo.typed = ""
             combo.choose(i)
         elif combo.free and text:
             combo.type_in(text)
@@ -74,19 +73,11 @@ class ComboBox(Dropdown):
         super().__init__(options, selected, on_change)
         self.free = free
         self.rows = rows  # how many of the list show at once, at most
-        self.typed = ""
-
-    @property
-    def value(self) -> str:
-        """The text of what is chosen, or typed."""
-        if self.typed:
-            return self.typed
-        return self.choices[self.selected] if 0 <= self.selected < len(self.choices) else ""
 
     def type_in(self, text: str) -> None:
         """Takes a text of the user's own."""
-        self.typed = text
         self.selected = -1
+        self.typed = text
         on_change = self.on_change
         if on_change is not None:
             on_change(-1)

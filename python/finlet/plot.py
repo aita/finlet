@@ -28,7 +28,7 @@ class Series:
 
 def tick_step(span: float, count: float) -> float:
     """A round step (1, 2 or 5 times a power of ten) that makes about so many of the span."""
-    if span <= 0.0 or count <= 0.0:
+    if span <= 0.0 or count <= 0.0 or not math.isfinite(span):
         return 1.0
     rough = span / count
     power = math.pow(10.0, math.floor(math.log10(rough)))
@@ -36,6 +36,44 @@ def tick_step(span: float, count: float) -> float:
         if m * power >= rough:
             return m * power
     return 10.0 * power
+
+
+def ticks(low: float, high: float, step: float) -> list[float]:
+    """The multiples of the step from low to high."""
+    first = math.ceil(low / step) * 1.0
+    # (Counted, since a step may be too small to change a big number.)
+    count = min(max(high / step - first, -1.0), 1000.0)
+    return [(first + float(i)) * step for i in range(int(math.floor(count)) + 1)]
+
+
+def apart(low: float, high: float) -> tuple[float, float]:
+    """The two, or as far around them as numbers of that size need to differ."""
+    big = max(abs(low), abs(high))
+    if high - low > big * 1.0e-13:
+        return low, high
+    by = max(0.5, big * 1.0e-12)
+    return low - by, max(low, high) + by
+
+
+def cut_line(
+    ax: float, ay: float, bx: float, by: float, far: float
+) -> tuple[float, float, float, float] | None:
+    """The part of a line that is in the square from -far to far; None: it does not come there."""
+    dx = bx - ax
+    dy = by - ay
+    begin = 0.0
+    end = 1.0
+    for way, room in ((-dx, ax + far), (dx, far - ax), (-dy, ay + far), (dy, far - ay)):
+        if way == 0.0:
+            if room < 0.0:
+                return None
+        elif way < 0.0:
+            begin = max(begin, room / way)
+        else:
+            end = min(end, room / way)
+    if begin > end:
+        return None
+    return ax + dx * begin, ay + dy * begin, ax + dx * end, ay + dy * end
 
 
 def tick_text(value: float, step: float) -> str:
@@ -171,19 +209,16 @@ class Plot(Control):
                 if half > 0.0:
                     y0 = min(y0, 0.0)
                     y1 = max(y1, 0.0)
-        if x1 <= x0:
-            x0 -= 0.5
-            x1 += 0.5
-        if y1 <= y0:
-            y0 -= 0.5
-            y1 += 0.5
+        x0, x1 = apart(x0, x1)
+        y0, y1 = apart(y0, y1)
         if self.axes:
             room = (y1 - y0) * 0.05
             y0 -= room
             y1 += room
         low = self.low
         high = self.high
-        return x0, low if low is not None else y0, x1, high if high is not None else y1
+        y0, y1 = apart(low if low is not None else y0, high if high is not None else y1)
+        return x0, y0, x1, y1
 
     def _area(self, look: TextLook) -> tuple[float, float, float, float]:
         """Where the series are: x, y, width and height."""
@@ -211,6 +246,8 @@ class Plot(Control):
     def set_view(self, x0: float, y0: float, x1: float, y1: float) -> None:
         """Shows this part of the axes, until `fit`."""
         if not (x1 - x0 > 1.0e-12 and y1 - y0 > 1.0e-12):
+            return
+        if apart(x0, x1) != (x0, x1) or apart(y0, y1) != (y0, y1):
             return
         self.fits = False
         self.view = (x0, y0, x1, y1)
@@ -276,20 +313,16 @@ class Plot(Control):
         if self.axes:
             grid = self.style_color("background", 0x80808040, "grid")
             step = tick_step(x1 - x0, aw / 80.0)
-            v = math.ceil(x0 / step) * step
-            while v <= x1:
+            for v in ticks(x0, x1, step):
                 x = ax + (v - x0) / (x1 - x0) * aw
                 p.rect(x, ay, 1.0, ah, grid)
                 text = tick_text(v, step)
                 p.text_box(text, x - 40.0, ay + ah + 4.0, 80.0, look.size, look, "center")
-                v += step
             step = tick_step(y1 - y0, ah / 40.0)
-            v = math.ceil(y0 / step) * step
-            while v <= y1:
+            for v in ticks(y0, y1, step):
                 y = ay + (y1 - v) / (y1 - y0) * ah
                 p.rect(ax, y, aw, 1.0, grid)
                 p.text_box(tick_text(v, step), 0.0, y - 8.0, ax - 6.0, 16.0, look, "right")
-                v += step
         p.clip(ax, ay, aw, ah)
         for s in self.series:
             if s.visible:
@@ -331,6 +364,8 @@ class Plot(Control):
         far = 1.0e5  # (what is far outside is only cut off)
         column = 0
         held = 0  # of `out`, the points of this column
+        before = False  # there is a point before this one
+        was_x = was_y = 0.0
         for i in range(n):
             x = ax + (s.xs[i] - x0) * kx
             y = ay + (y1 - s.ys[i]) * ky
@@ -339,9 +374,31 @@ class Plot(Control):
                     p.lines(out, s.size, color)
                 out = []
                 held = 0
+                before = False
                 continue
-            q = (min(max(x, -far), far), min(max(y, -far), far))
-            c = int(math.floor(q[0]))
+            near = abs(x) <= far and abs(y) <= far
+            if before and not (near and abs(was_x) <= far and abs(was_y) <= far):
+                cut = cut_line(was_x, was_y, x, y, far)
+                if cut is not None:
+                    if not out:
+                        out.append((cut[0], cut[1]))
+                    out.append((cut[2], cut[3]))
+                if not near or cut is None:
+                    if len(out) > 1:
+                        p.lines(out, s.size, color)
+                    out = []
+                was_x = x
+                was_y = y
+                held = 1 if out else 0
+                column = int(math.floor(x)) if near else 0
+                continue
+            before = True
+            was_x = x
+            was_y = y
+            if not near:
+                continue
+            q = (x, y)
+            c = int(math.floor(x))
             if held >= 4 and c == column:
                 a, b, d = out[-3], out[-2], out[-1]
                 low, high = (a, b) if a[1] <= b[1] else (b, a)

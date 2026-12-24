@@ -209,6 +209,7 @@ class InnerWindow(Control):
         self.folded = False
         self._height = height  # before it was folded
         self._moving = False
+        self._moved = False  # (then its click is none)
         self._grab_x = 0.0
         self._grab_y = 0.0
         self.body = VBox()
@@ -220,6 +221,7 @@ class InnerWindow(Control):
         if content is not None:
             self.body.add_child(content.options(grow=1.0))
         adopt(self.id, self.children, self.body)
+        _windows.append(self)
         for closes in (False, True):
             button = FrameButton(self, closes)
             self.buttons.append(button)
@@ -231,6 +233,10 @@ class InnerWindow(Control):
                         edge = InnerEdge(self, dx, dy)
                         self.edges.append(edge)
                         adopt(self.id, self.children, edge)
+
+    def on_destroyed(self) -> None:
+        if self in _windows:
+            _windows.remove(self)
 
     @property
     def bar_height(self) -> float:
@@ -319,6 +325,7 @@ class InnerWindow(Control):
             if e.target is not self or e.button != "left":
                 return e.target is self
             self._moving = e.y < self.bar_height
+            self._moved = False
             self._grab_x = e.x
             self._grab_y = e.y
             return True
@@ -332,12 +339,13 @@ class InnerWindow(Control):
                 x = min(max(x, KEEP - self.width), parent.width - KEEP)
                 y = min(max(y, 0.0), max(parent.height - self.bar_height, 0.0))
             self.options(x=x, y=y)
+            self._moved = True
             return True
         if e.kind == "up" or e.kind == "cancel":
             self._moving = False
             return True
         if e.kind == "click" and e.button == "left" and e.y < self.bar_height:
-            if self.collapsible and e.clicks == 2:
+            if self.collapsible and e.clicks == 2 and not self._moved:
                 self.fold(not self.folded)
             return True
         return e.kind == "drag_start" or e.kind == "click"
@@ -371,10 +379,17 @@ class InnerWindow(Control):
 
 
 _front: list[int] = [0]  # the highest z of an InnerWindow
+_windows: list[InnerWindow] = []  # all there are
 
 
 def _next_front() -> int:
-    _front[0] = _front[0] + 1 if _front[0] < 800 else 1  # (below the dialogs and menus)
+    if _front[0] >= 800:  # (below the dialogs and menus) they are numbered anew, in their order
+        order = [(_windows[i].z_index, i) for i in range(len(_windows))]
+        order.sort()
+        for k in range(len(order)):
+            _windows[order[k][1]].z_index = k + 1
+        _front[0] = len(order)
+    _front[0] += 1
     return _front[0]
 
 

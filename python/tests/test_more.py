@@ -6,7 +6,7 @@ from collections.abc import Callable
 import finlet as ui
 from finlet.choices import days_of, weekday_of
 from finlet.control import ALT, SHIFT
-from finlet.plot import tick_step, tick_text
+from finlet.plot import cut_line, tick_step, tick_text, ticks
 
 
 def near(a: float, b: float, by: float = 0.001) -> bool:
@@ -177,6 +177,20 @@ def test_inner_window() -> None:
     assert (b.x, b.width, b.height) == (80.0, 180.0, 110.0)
     app.click(a.x + a.width - 12.0, a.y + 10.0)
     assert heard == ["close"] and a.z_index > b.z_index
+    # A drag that ends a second click only moves it.
+    app.frame(1.0)
+    app.click(a.x + 20.0, a.y + 10.0)
+    app.pointer("down", a.x + 20.0, a.y + 10.0)
+    app.pointer("move", a.x + 23.0, a.y + 40.0)
+    app.pointer("up", a.x + 20.0, a.y + 10.0)
+    assert not a.folded
+    # However often they are raised, the last one is in front.
+    for _ in range(900):
+        b.bring_to_front()
+        assert b.z_index > a.z_index
+        a.bring_to_front()
+        assert a.z_index > b.z_index
+    assert a.z_index <= 801
     app.end()
 
 
@@ -261,7 +275,23 @@ def test_table() -> None:
     assert names[3] == "Cherry" and t.editor is None
     t.sort_by(None)
     assert t.order == [0, 1, 2, 3]
+    # The field stays with its row, and is given up when that may be gone.
+    heard.clear()
+    t.edit(3, name)
+    app.type("Date")
+    field = t.editor
+    assert field is not None and field.y == 3.0 * t.row_height
+    t.sort_by(size, True)
+    app.frame()
+    assert t.order == [1, 3, 0, 2] and t.editor is field and field.y == t.row_height
+    app.key("enter")
+    assert heard == ["3=Date"]
+    t.sort_by(None)
+    t.edit(3, name)
+    app.type("no")
     t.refresh(2)
+    app.frame()
+    assert t.editor is None and names[3] == "Date"
     assert t.order == [0, 1] and t.selection == {1}
     app.end()
 
@@ -298,6 +328,25 @@ def test_plot() -> None:
     app.root.add(many.options(width=100.0, height=30.0))
     app.frame()
     assert app.triangles() < 20000  # (a few points for each column of pixels)
+    # Numbers so big that a step does not change them, and a view with no height.
+    now = 1.7e18
+    big = ui.Plot()
+    big.line([now, now], [now, now + 1000.0])
+    big.low = 3.0
+    big.high = 3.0
+    app.root.clear()
+    app.root.add(big.options(anchor="full"))
+    app.frame()
+    assert big.view[2] > big.view[0] and big.view[3] > big.view[1]
+    big.low = big.high = None
+    app.frame()
+    assert big.view[3] > big.view[1]
+    assert ticks(0.0, 10.0, 5.0) == [0.0, 5.0, 10.0] and len(ticks(1.0, 2.0, 5.0)) == 0
+    assert ticks(-7.0, 4.0, 5.0) == [-5.0, 0.0] and len(ticks(now, now + 512.0, 0.5)) <= 1026
+    # What is far outside is cut where the line leaves, not bent.
+    assert cut_line(0.0, 0.0, 400.0, 200.0, 100.0) == (0.0, 0.0, 100.0, 50.0)
+    assert cut_line(-300.0, 0.0, 300.0, 0.0, 100.0) == (-100.0, 0.0, 100.0, 0.0)
+    assert cut_line(0.0, 300.0, 300.0, 0.0, 100.0) is None
     h = many.histogram([1.0, 1.0, 2.0, 5.0], 4)
     assert h.ys == [2.0, 1.0, 0.0, 1.0]
     app.end()
@@ -323,6 +372,14 @@ def test_combo() -> None:
     app.click_on(c)
     app.click(50.0, c.height + 55.0)
     assert c.value == "Apple"
+    # A choice replaces what was typed.
+    c.type_in("Durian")
+    assert c.value == "Durian"
+    app.key("down")
+    assert c.value == "Apple" and c.selected == 0
+    c.type_in("Durian")
+    c.selected = 2
+    assert c.value == "Cherry"
     app.end()
 
 
