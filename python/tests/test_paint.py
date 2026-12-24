@@ -30,6 +30,39 @@ def test_bitmap() -> None:
     app.end()
 
 
+def test_curves() -> None:
+    app = ui.TestApp()
+    ink = ui.Brush(0x000000FF, 4.0, hardness=1.0)
+    corner = ui.Bitmap(100, 100)
+    s = ui.Stroke(corner, ink, 10.0, 10.0)
+    s.to(90.0, 10.0)
+    s.to(90.0, 90.0)
+    s.end()
+    assert corner.pixel(88, 11) != 0
+    round = ui.Bitmap(100, 100)
+    s = ui.Stroke(round, ink, 10.0, 10.0, smooth=True)
+    assert round.pixel(10, 10) != 0
+    s.to(90.0, 10.0)
+    assert round.pixel(48, 10) != 0 and round.pixel(60, 10) == 0  # half a step behind
+    s.to(90.0, 90.0)
+    assert round.pixel(88, 11) == 0 and round.pixel(79, 20) != 0 and round.pixel(90, 80) == 0
+    s.end()
+    assert round.pixel(90, 88) != 0
+    x, y, w, h = s.changed
+    assert x <= 8 and y <= 8 and x + w >= 92 and y + h >= 92
+    c = Curves()
+    app.root.add(c.options(anchor="full"))
+    app.frame()
+    assert app.triangles() > 40
+    app.end()
+
+
+class Curves(ui.Control):
+    def draw(self, p: ui.Painter) -> None:
+        p.curve((10.0, 10.0), (110.0, 10.0), (10.0, 110.0), (110.0, 110.0), 2.0, 0xFFFFFFFF)
+        p.smooth([(10.0, 10.0), (60.0, 90.0), (110.0, 10.0)], 2.0, 0xFFFFFFFF, True)
+
+
 def test_canvas() -> None:
     app = ui.TestApp(232.0, 132.0)
     canvas = ui.Canvas(100, 50)
@@ -185,6 +218,7 @@ def test_immediate() -> None:
 def main() -> None:
     test_canvas_tells_its_view()
     test_bitmap()
+    test_curves()
     test_canvas()
     test_colors()
     test_immediate()

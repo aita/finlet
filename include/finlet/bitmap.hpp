@@ -93,6 +93,10 @@ public:
        dab was, from one piece of a stroke to the next: start a stroke with 0. */
     PixelRect stroke(float x0, float y0, float diameter0, float x1, float y1, float diameter1, const Brush &brush,
                      float &carry) noexcept;
+    /* The same along a curve, which leaves the first point towards (cx, cy) and comes to the
+       last one from there. */
+    PixelRect stroke_curve(float x0, float y0, float diameter0, float cx, float cy, float x1, float y1,
+                           float diameter1, const Brush &brush, float &carry);
     /* Puts a part of another bitmap at (x, y). */
     PixelRect blend(const Bitmap &from, PixelRect part, std::int32_t x, std::int32_t y, float opacity = 1.0f,
                     BlendMode mode = BlendMode::normal) noexcept;

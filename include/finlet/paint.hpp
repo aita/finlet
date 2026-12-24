@@ -74,6 +74,9 @@ public:
     void stroke_rect(Rect r, float width, Color c, float radius = 0.0f);
     void line(Vec2 a, Vec2 b, float width, Color c);
     void polyline(std::span<const Vec2> points, float width, Color c, bool closed = false);
+    /* Along a cubic Bezier curve, or smoothly through all the points (curve.hpp). */
+    void curve(Vec2 a, Vec2 b, Vec2 c, Vec2 d, float width, Color color);
+    void smooth_line(std::span<const Vec2> points, float width, Color c, bool closed = false);
     void fill_convex(std::span<const Vec2> points, Color c);
     void fill_circle(Vec2 centre, float radius, Color c);
     void stroke_circle(Vec2 centre, float radius, float width, Color c);

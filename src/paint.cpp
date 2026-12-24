@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "finlet/curve.hpp"
 #include "finlet/scroll.hpp"
 
 namespace finlet {
@@ -51,6 +52,16 @@ void Painter::polyline(std::span<const Vec2> points, float width, Color c, bool 
     points_.clear();
     for (const Vec2 &p : points) points_.push_back(as<Vec2>(window(p)));
     list_.polyline(points_, width * now_.transform.scale, faded(c), closed);
+}
+void Painter::curve(Vec2 a, Vec2 b, Vec2 c, Vec2 d, float width, Color color) {
+    // (Made in the window, so that it stays smooth when it is zoomed.)
+    list_.polyline(bezier(as<Vec2>(window(a)), as<Vec2>(window(b)), as<Vec2>(window(c)), as<Vec2>(window(d))),
+                   width * now_.transform.scale, faded(color));
+}
+void Painter::smooth_line(std::span<const Vec2> points, float width, Color c, bool closed) {
+    points_.clear();
+    for (const Vec2 &p : points) points_.push_back(as<Vec2>(window(p)));
+    list_.polyline(smooth_curve(points_, closed), width * now_.transform.scale, faded(c), closed);
 }
 void Painter::fill_convex(std::span<const Vec2> points, Color c) {
     points_.clear();

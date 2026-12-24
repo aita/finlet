@@ -13,6 +13,7 @@ option(FINLET_SANITIZE "Build with AddressSanitizer and UBSan (gcc, clang)" OFF)
 
 set(FINLET_SOURCES
     src/bitmap.cpp
+    src/curve.cpp
     src/draw.cpp
     src/fonts.cpp
     src/layout.cpp
@@ -67,6 +68,7 @@ if(FINLET_TESTS)
         tests/main.cpp
         tests/test_types.cpp
         tests/test_bitmap.cpp
+        tests/test_curve.cpp
         tests/test_draw.cpp
         tests/test_paint.cpp
         tests/test_theme.cpp

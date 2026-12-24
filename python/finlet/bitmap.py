@@ -143,10 +143,20 @@ class Brush:
 
 class Stroke:
     """A line painted from point to point, as thick as the pen presses. `changed` is what it
-    painted so far: x, y, width, height."""
+    painted so far: x, y, width, height.
+
+    A `smooth` one rounds the corners between the points. It stays half a step behind the last
+    point until `end`."""
 
     def __init__(
-        self, bitmap: Bitmap, brush: Brush, x: float, y: float, pressure: float = 1.0
+        self,
+        bitmap: Bitmap,
+        brush: Brush,
+        x: float,
+        y: float,
+        pressure: float = 1.0,
+        *,
+        smooth: bool = False,
     ) -> None:
         self.bitmap = bitmap
         self.brush = brush
@@ -158,19 +168,45 @@ class Stroke:
         self.top = y
         self.right = x
         self.bottom = y
-        self.to(x, y, pressure)
+        self.smooth = smooth
+        self.next_x = x  # the last point, which a smooth one has not come to yet
+        self.next_y = y
+        self.next_pressure = pressure
+        self._paint(x, y, x, y, pressure)
 
     def to(self, x: float, y: float, pressure: float = 1.0) -> None:
+        if self.smooth:
+            cx = self.next_x
+            cy = self.next_y
+            between = (self.next_pressure + pressure) * 0.5
+            self._paint(cx, cy, (cx + x) * 0.5, (cy + y) * 0.5, between)
+        else:
+            self._paint(x, y, x, y, pressure)
+        self.next_x = x
+        self.next_y = y
+        self.next_pressure = pressure
+
+    def end(self) -> None:
+        """Brings a smooth one to the last point."""
+        if self.x != self.next_x or self.y != self.next_y:
+            self._paint(self.next_x, self.next_y, self.next_x, self.next_y, self.next_pressure)
+
+    def _paint(self, cx: float, cy: float, x: float, y: float, pressure: float) -> None:
+        """On to a point, straight or towards (cx, cy) first."""
         b = self.brush
         lib.fin_brush(b.color, b.hardness, b.spacing, b.flow, name_index(BLENDS, b.blend, "blend"))
         d0 = b.diameter(self.pressure)
         d1 = b.diameter(pressure)
-        self.carry = lib.fin_bitmap_stroke(self.bitmap.id, self.x, self.y, d0, x, y, d1, self.carry)
+        n = self.bitmap.id
+        if cx == x and cy == y:
+            self.carry = lib.fin_bitmap_stroke(n, self.x, self.y, d0, x, y, d1, self.carry)
+        else:
+            self.carry = lib.fin_bitmap_curve(n, self.x, self.y, d0, cx, cy, x, y, d1, self.carry)
         r = max(d0, d1) * 0.5 + 1.0
-        self.left = min(self.left, x - r, self.x - r)
-        self.top = min(self.top, y - r, self.y - r)
-        self.right = max(self.right, x + r, self.x + r)
-        self.bottom = max(self.bottom, y + r, self.y + r)
+        self.left = min(self.left, x - r, self.x - r, cx - r)
+        self.top = min(self.top, y - r, self.y - r, cy - r)
+        self.right = max(self.right, x + r, self.x + r, cx + r)
+        self.bottom = max(self.bottom, y + r, self.y + r, cy + r)
         self.x = x
         self.y = y
         self.pressure = pressure

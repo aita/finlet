@@ -1131,6 +1131,13 @@ void fin_draw_line(float x0, float y0, float x1, float y1, float line, unsigned 
 void fin_draw_lines(const float *points, int count, float line, unsigned int color, int closed) {
     if (painter) painter->polyline(points_of(points, count), line, color_of(color), closed != 0);
 }
+void fin_draw_smooth(const float *points, int count, float line, unsigned int color, int closed) {
+    if (painter) painter->smooth_line(points_of(points, count), line, color_of(color), closed != 0);
+}
+void fin_draw_curve(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float line,
+                    unsigned int color) {
+    if (painter) painter->curve(vec2(x0, y0), vec2(x1, y1), vec2(x2, y2), vec2(x3, y3), line, color_of(color));
+}
 void fin_draw_shape(const float *points, int count, unsigned int color) {
     if (painter) painter->fill_convex(points_of(points, count), color_of(color));
 }
@@ -1234,6 +1241,11 @@ void fin_bitmap_dab(int bitmap, float x, float y, float diameter) {
 }
 float fin_bitmap_stroke(int bitmap, float x0, float y0, float diameter0, float x1, float y1, float diameter1, float carry) {
     if (Bitmap *b = bitmap_of(bitmap)) b->stroke(x0, y0, diameter0, x1, y1, diameter1, brush, carry);
+    return carry;
+}
+float fin_bitmap_curve(int bitmap, float x0, float y0, float diameter0, float cx, float cy, float x1, float y1,
+                       float diameter1, float carry) {
+    if (Bitmap *b = bitmap_of(bitmap)) b->stroke_curve(x0, y0, diameter0, cx, cy, x1, y1, diameter1, brush, carry);
     return carry;
 }
 void fin_bitmap_blend(int to, int x, int y, int from, int from_x, int from_y, int width, int height, float opacity,

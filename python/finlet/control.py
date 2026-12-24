@@ -261,6 +261,26 @@ class Painter:
     ) -> None:
         lib.fin_draw_lines(_flat(points), len(points), line, color, 1 if closed else 0)
 
+    def smooth(
+        self, points: list[tuple[float, float]], line: float, color: int, closed: bool = False
+    ) -> None:
+        """A smooth line through all the points."""
+        lib.fin_draw_smooth(_flat(points), len(points), line, color, 1 if closed else 0)
+
+    def curve(
+        self,
+        start: tuple[float, float],
+        leave: tuple[float, float],
+        come: tuple[float, float],
+        end: tuple[float, float],
+        line: float,
+        color: int,
+    ) -> None:
+        """A Bezier curve: from `start` towards `leave`, to `end` from `come`."""
+        lib.fin_draw_curve(
+            start[0], start[1], leave[0], leave[1], come[0], come[1], end[0], end[1], line, color
+        )
+
     def shape(self, points: list[tuple[float, float]], color: int) -> None:
         """A filled shape without dents."""
         lib.fin_draw_shape(_flat(points), len(points), color)

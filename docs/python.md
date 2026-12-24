@@ -75,7 +75,9 @@ docks.float_panel(ui.DockPanel("Navigator", navigator), 300.0, 80.0)
 
 The user drags a tab to an edge, beside or into another stack, or anywhere to float; drags the lines
 between them; folds a stack with its arrow; closes a panel with its cross (`docks.show(panel)` brings
-it back). `docks.on_change` hears of each change; `save_layout()` gives the arrangement as text and
+it back). A panel that is let go of outside the window gets a window of its own, which stays above the
+other; its tab, dragged over the space or another stack, brings it back. The program does the same with
+`docks.detach(panel, x, y)`, and wants none of it with `docks.windows = False`. `docks.on_change` hears of each change; `save_layout()` gives the arrangement as text and
 `load_layout(text)` applies one. Panels are known there by `key`, their title unless it is given.
 `samples/docks.py` shows it all.
 
@@ -144,6 +146,7 @@ pasting), `read` and `write` (an undo step keeps what `read` gave), `copy`, `sav
 `Stroke(bitmap, brush, x, y, pressure)` paints a line with `to(x, y, pressure)`. A `Brush` has a
 colour, a size, `hardness`, `spacing`, `flow`, a blend mode (`erase` among them), and `thin`, the part
 of its size that is left at no pressure. `stroke.changed` is the rectangle to keep for undo.
+With `smooth=True` it rounds the corners between the points; call `end()` when the pen is lifted.
 
 `Canvas(width, height)` shows layers of bitmaps, zooms with the wheel and moves with the middle
 button or Space. `on_begin`, `on_move` and `on_end` get a `PenPoint`: the place in the picture's

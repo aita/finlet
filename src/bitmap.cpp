@@ -1,4 +1,5 @@
 #include "finlet/bitmap.hpp"
+#include "finlet/curve.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -241,6 +242,21 @@ PixelRect Bitmap::stroke(float x0, float y0, float d0, float x1, float y1, float
         changed = unite(changed, dab(x0 + dx * k, y0 + dy * k, d0 + (d1 - d0) * k, brush));
     }
     carry = std::max(length - at, 1.0e-4f);
+    return changed;
+}
+
+PixelRect Bitmap::stroke_curve(float x0, float y0, float d0, float cx, float cy, float x1, float y1, float d1,
+                               const Brush &brush, float &carry) {
+    auto third = [](float end, float middle) { return end + (middle - end) * (2.0f / 3.0f); };
+    const Vector<Vec2> points = bezier(vec2(x0, y0), vec2(third(x0, cx), third(y0, cy)),
+                                       vec2(third(x1, cx), third(y1, cy)), vec2(x1, y1), 0.1f);
+    PixelRect changed;
+    const auto pieces = static_cast<float>(points.size() - 1);
+    for (std::size_t i = 0; i + 1 < points.size(); ++i) {
+        const auto a = as<basic::Vec2>(points[i]), b = as<basic::Vec2>(points[i + 1]);
+        const float from = static_cast<float>(i) / pieces, to = static_cast<float>(i + 1) / pieces;
+        changed = unite(changed, stroke(a.x, a.y, d0 + (d1 - d0) * from, b.x, b.y, d0 + (d1 - d0) * to, brush, carry));
+    }
     return changed;
 }
 

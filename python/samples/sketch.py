@@ -49,7 +49,7 @@ class Sketch:
 
     def begin(self, p: ui.PenPoint) -> None:
         self.before = self.layer.bitmap.copy()
-        self.stroke = ui.Stroke(self.layer.bitmap, self.brush, p.x, p.y, p.pressure)
+        self.stroke = ui.Stroke(self.layer.bitmap, self.brush, p.x, p.y, p.pressure, smooth=True)
 
     def move(self, p: ui.PenPoint) -> None:
         stroke = self.stroke
@@ -61,6 +61,7 @@ class Sketch:
         before = self.before
         if stroke is None or before is None:
             return
+        stroke.end()
         x, y, w, h = stroke.changed
         if w > 0 and h > 0:
             self.undos.append(Undo(self.layer, (x, y, w, h), before.read(x, y, w, h)))

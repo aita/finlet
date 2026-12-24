@@ -52,7 +52,10 @@ class Desk:
         self.docks.load_layout(self.kept)
 
     def changed(self) -> None:
-        self.note.text = f"{len(self.docks.stacks)} stacks, {len(self.docks.floats)} floating"
+        k = self.docks
+        self.note.text = (
+            f"{len(k.stacks)} stacks, {len(k.floats)} floating, {len(k.outside)} in windows"
+        )
 
 
 def main() -> None:

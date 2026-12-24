@@ -235,6 +235,10 @@ void fin_draw_frame(float x, float y, float width, float height, float radius, f
 void fin_draw_line(float x0, float y0, float x1, float y1, float line, unsigned int color);
 /* `points`: x and y of each. */
 void fin_draw_lines(const float *points, int count, float line, unsigned int color, int closed);
+/* Smoothly through all the points; and a cubic Bezier curve: its ends are the first and the last. */
+void fin_draw_smooth(const float *points, int count, float line, unsigned int color, int closed);
+void fin_draw_curve(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, float line,
+                    unsigned int color);
 void fin_draw_shape(const float *points, int count, unsigned int color);
 void fin_draw_bitmap(int bitmap, float x, float y, float width, float height, unsigned int tint);
 void fin_draw_bitmap_part(int bitmap, float x, float y, float width, float height, float from_x, float from_y,
@@ -271,6 +275,9 @@ void fin_bitmap_dab(int bitmap, float x, float y, float diameter);
 /* Returns what to give as `carry` for the next piece; 0 starts a stroke. */
 float fin_bitmap_stroke(int bitmap, float x0, float y0, float diameter0, float x1, float y1, float diameter1,
                         float carry);
+/* The same along a curve, which leaves and comes towards (cx, cy). */
+float fin_bitmap_curve(int bitmap, float x0, float y0, float diameter0, float cx, float cy, float x1, float y1,
+                       float diameter1, float carry);
 void fin_bitmap_blend(int to, int x, int y, int from, int from_x, int from_y, int width, int height,
                       float opacity, int blend);
 """)
