@@ -303,6 +303,24 @@ TEST(there_is_a_renderer) {
     CHECK(f.renderer && f.renderer->kind() != RendererKind::automatic);
 }
 
+/* (A card cannot be reset for a test: that the context was made to tell of it is what shows.) */
+TEST(opengl_asks_to_hear_of_a_reset) {
+    Fixture f(RendererKind::opengl);
+    if (!f) return;
+    DrawList l;
+    scene(l);
+    f.draw(l, scene_textures());
+    HMODULE lib = GetModuleHandleW(L"opengl32.dll");
+    auto get = reinterpret_cast<void(APIENTRY *)(unsigned, int *)>(GetProcAddress(lib, "glGetIntegerv"));
+    auto error = reinterpret_cast<unsigned(APIENTRY *)()>(GetProcAddress(lib, "glGetError"));
+    while (error() != 0) {}
+    int strategy = 0;
+    get(0x8256, &strategy);    // GL_RESET_NOTIFICATION_STRATEGY
+    if (error() != 0) return std::printf("  the driver does not tell of a reset\n"), void();
+    CHECK_EQ(strategy, 0x8252);    // GL_LOSE_CONTEXT_ON_RESET
+    CHECK(!f.renderer->lost());
+}
+
 /* A program that draws in the same context, and leaves it as it likes. */
 TEST(opengl_does_not_mind_what_the_program_left) {
     Fixture f(RendererKind::opengl);

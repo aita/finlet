@@ -141,7 +141,7 @@ public:
     const char *device_name() const noexcept override { return name_ ? name_ : ""; }
     void render(const Frame &frame) override;
     void forget_window(WindowId window) override;
-    bool lost() const noexcept override { return false; }
+    bool lost() const noexcept override { return lost_; }
     bool capture(WindowId window, Vector<std::uint8_t> &pixels, std::uint32_t &width, std::uint32_t &height) override;
     void *native_device() const noexcept override { return nullptr; }
 
@@ -163,6 +163,7 @@ private:
     bool build();
     void apply(const TextureRequest &r);
     void draw(const DrawData &d);
+    void look_for_loss();
 
     WindowSystem &system_;
     Functions gl;
@@ -170,6 +171,8 @@ private:
     HGLRC context_ = nullptr;
     int format_ = 0;
     BOOL(WINAPI *swap_interval_)(int) = nullptr;
+    GLenum(APIENTRY *reset_status_)() = nullptr;    // null: the driver does not tell
+    bool lost_ = false;
     const char *name_ = nullptr;
     GLint samples_ = 4;
     GLuint program_ = 0, vertex_array_ = 0, vertices_ = 0, indices_ = 0, white_ = 0;
@@ -213,6 +216,9 @@ bool OpenGl::load() {
     FINLET_GL(X)
 #undef X
     swap_interval_ = reinterpret_cast<BOOL(WINAPI *)(int)>(reinterpret_cast<void *>(find("wglSwapIntervalEXT")));
+    for (const char *name : {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusARB", "glGetGraphicsResetStatusKHR"})
+        if (!reset_status_)
+            reset_status_ = reinterpret_cast<GLenum(APIENTRY *)()>(reinterpret_cast<void *>(find(name)));
     return all;
 }
 
@@ -228,9 +234,11 @@ bool OpenGl::start() {
     }
     using Create = HGLRC(WINAPI *)(HDC, HGLRC, const int *);
     auto create = reinterpret_cast<Create>(reinterpret_cast<void *>(wglGetProcAddress("wglCreateContextAttribsARB")));
-    // Version 3.3, core profile.
-    const int attributes[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0};
+    // Version 3.3, core profile; one that tells when it is lost, where the driver has such.
+    const int attributes[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0x2094, 0x4, 0x8256, 0x8252, 0};
+    const int plainer[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0};
     context_ = create ? create(dc, nullptr, attributes) : nullptr;
+    if (create && !context_) context_ = create(dc, nullptr, plainer);
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext(plain);
     if (!context_ || !wglMakeCurrent(dc, context_) || !load()) return false;
@@ -422,9 +430,17 @@ void OpenGl::draw(const DrawData &d) {
     gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, gl_color_buffer_bit, gl_nearest);
 }
 
+/* The graphics card was reset: nothing that the context has is there any more. */
+void OpenGl::look_for_loss() {
+    if (!reset_status_ || reset_status_() == 0) return;
+    lost_ = true;
+    // It tells the same until the card can be used again; a new renderer needs that.
+    for (int i = 0; i < 200 && reset_status_() != 0; ++i) Sleep(10);
+}
+
 void OpenGl::render(const Frame &frame) {
     HDC dc = nullptr;
-    if (!use(0, dc)) return;
+    if (lost_ || !use(0, dc)) return;
     for (const TextureRequest &r : frame.textures) apply(r);
     for (const DrawData &d : frame.windows) draw(d);
     // Of several windows only the last waits for the screen, or each would for a frame.
@@ -436,12 +452,13 @@ void OpenGl::render(const Frame &frame) {
         if (swap_interval_) swap_interval_(options.vsync && left == 0 ? 1 : 0);
         SwapBuffers(dc);
     }
+    look_for_loss();
 }
 
 bool OpenGl::capture(WindowId window, Vector<std::uint8_t> &pixels, std::uint32_t &width, std::uint32_t &height) {
     auto it = targets_.find(window);
     HDC dc = nullptr;
-    if (it == targets_.end() || it->second.width == 0 || !use(0, dc)) return false;
+    if (lost_ || it == targets_.end() || it->second.width == 0 || !use(0, dc)) return false;
     const Target &t = it->second;
     width = t.width;
     height = t.height;
