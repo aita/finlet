@@ -57,6 +57,9 @@ from finlet.control import UIEvent as UIEvent
 from finlet.control import VBox as VBox
 from finlet.control import color as color
 from finlet.control import rgb as rgb
+from finlet.docks import DockPanel as DockPanel
+from finlet.docks import DockSpace as DockSpace
+from finlet.docks import DockStack as DockStack
 from finlet.field import NumberField as NumberField
 from finlet.field import SpinBox as SpinBox
 from finlet.field import TextInput as TextInput

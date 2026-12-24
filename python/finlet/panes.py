@@ -10,6 +10,7 @@ from finlet.control import (
     CUSTOM,
     Control,
     Painter,
+    TextLook,
     UIEvent,
     adopt,
     setup,
@@ -159,6 +160,63 @@ class TabPage(Control):
             adopt(self.id, self.children, content)
 
 
+def tab_spots(look: TextLook, pages: list[TabPage], room: float) -> list[tuple[float, float]]:
+    """The x and the width of each page's tab in a strip that wide."""
+    out: list[tuple[float, float]] = []
+    x = 4.0
+    for page in pages:
+        w = look.width(page.title) + 20.0 + (18.0 if page.on_close is not None else 0.0)
+        out.append((x, w))
+        x += w + 2.0
+    total = x + 2.0
+    if total > room and total > 0.0:  # they share what there is
+        by = room / total
+        out = [(tx * by, tw * by) for tx, tw in out]
+    return out
+
+
+def tab_at(spots: list[tuple[float, float]], x: float) -> int:
+    """The tab there; -1: none."""
+    for i in range(len(spots)):
+        if spots[i][0] <= x < spots[i][0] + spots[i][1]:
+            return i
+    return -1
+
+
+def draw_tabs(
+    p: Painter,
+    of: Control,
+    pages: list[TabPage],
+    spots: list[tuple[float, float]],
+    selected: int,
+    top: float,
+) -> None:
+    """The strip along the top of a control, with a tab for each page."""
+    p.box(of, "strip", 0.0, 0.0, of.width, top)
+    for i in range(len(spots)):
+        x, tw = spots[i]
+        states = state_mask("selected") if i == selected else 0
+        page = pages[i]
+        p.box(of, "tab", x, 3.0, tw, top - 3.0, states)
+        look = of.text_look("tab", states)
+        cross = 18.0 if page.on_close is not None else 0.0
+        p.text_box(
+            page.title,
+            x + 10.0,
+            3.0,
+            max(tw - 20.0 - cross, 0.0),
+            top - 3.0,
+            look,
+            "center",
+            overflow="ellipsis",
+        )
+        if cross > 0.0:
+            cx = x + tw - 13.0
+            cy = 3.0 + (top - 3.0) * 0.5
+            p.line(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, 1.3, look.color)
+            p.line(cx + 3.5, cy - 3.5, cx - 3.5, cy + 3.5, 1.3, look.color)
+
+
 class Tabs(Control):
     """Pages, one shown at a time, by the tabs on top."""
 
@@ -229,27 +287,12 @@ class Tabs(Control):
 
     def tab_places(self) -> list[tuple[float, float]]:
         """Each tab's x and width."""
-        out: list[tuple[float, float]] = []
-        look = self.text_look("tab")
-        x = 4.0
-        for page in self.pages:
-            w = look.width(page.title) + 20.0 + (18.0 if page.on_close is not None else 0.0)
-            out.append((x, w))
-            x += w + 2.0
-        total = x + 2.0
-        if total > self.width and total > 0.0:  # they share what there is
-            by = self.width / total
-            out = [(tx * by, tw * by) for tx, tw in out]
-        return out
+        return tab_spots(self.text_look("tab"), self.pages, self.width)
 
     def _tab_at(self, x: float, y: float) -> int:
         if y >= self.style_number("tab_height", 28.0):
             return -1
-        places = self.tab_places()
-        for i in range(len(places)):
-            if places[i][0] <= x < places[i][0] + places[i][1]:
-                return i
-        return -1
+        return tab_at(self.tab_places(), x)
 
     def ui_event(self, e: UIEvent) -> bool:
         if e.kind == "down" and e.target is self:
@@ -280,29 +323,6 @@ class Tabs(Control):
         w = self.width
         p.box(self, "", 0.0, 0.0, w, self.height)
         top = self.style_number("tab_height", 28.0)
-        p.box(self, "strip", 0.0, 0.0, w, top)
-        places = self.tab_places()
-        for i in range(len(places)):
-            x, tw = places[i]
-            states = state_mask("selected") if i == self._selected else 0
-            page = self.pages[i]
-            p.box(self, "tab", x, 3.0, tw, top - 3.0, states)
-            look = self.text_look("tab", states)
-            cross = 18.0 if page.on_close is not None else 0.0
-            p.text_box(
-                page.title,
-                x + 10.0,
-                3.0,
-                max(tw - 20.0 - cross, 0.0),
-                top - 3.0,
-                look,
-                "center",
-                overflow="ellipsis",
-            )
-            if cross > 0.0:
-                cx = x + tw - 13.0
-                cy = 3.0 + (top - 3.0) * 0.5
-                p.line(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, 1.3, look.color)
-                p.line(cx + 3.5, cy - 3.5, cx - 3.5, cy + 3.5, 1.3, look.color)
+        draw_tabs(p, self, self.pages, self.tab_places(), self._selected, top)
         if self.focused:
             p.focus_ring(self, 0.0, 0.0, w, top)

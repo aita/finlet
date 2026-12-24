@@ -367,6 +367,13 @@ constexpr std::string_view widget_rules = R"({"rules": {
     "Tabs:hover::tab": {"background": "$hover"},
     "Tabs:selected::tab": {"background": "$tab", "text_color": "$text"},
     "TabPage": {"padding": 8},
+    "DockStack": {"background": "$panel_solid", "tab_height": 28},
+    "DockStack:floating": {"radius": 5, "border_color": "$line", "border_width": 1},
+    "DockStack::strip": {"background": "$header"},
+    "DockStack::tab": {"radius": 5, "text_size": 13, "text_color": "$text_soft"},
+    "DockStack:hover::tab": {"background": "$hover"},
+    "DockStack:selected::tab": {"background": "$tab", "text_color": "$text"},
+    "DockTarget": {"background": "$accent_soft", "border_color": "$accent", "border_width": 2, "radius": 4},
     "ColorSwatch": {"radius": 3, "border_color": "$line", "border_width": 1, "thickness": 24},
     "Canvas": {"background": "$header"},
     "Dialog": {"background": "$panel_solid", "radius": 8, "padding": 16, "gap": 12, "border_color": "$line", "border_width": 1},
@@ -383,11 +390,11 @@ void declare_widget_styles(Styles &s) {
     for (std::string_view name : {"box", "mark", "ring", "dot", "track", "knob", "fill", "bar", "placeholder", "selection",
                                   "caret", "button", "sign", "marker", "shortcut", "divider", "strip", "tab"})
         s.declare_part(name);
-    for (std::string_view name : {"checked", "selected", "current", "invalid"}) s.declare_state(name);
+    for (std::string_view name : {"checked", "selected", "current", "invalid", "floating"}) s.declare_state(name);
     for (std::string_view name :
          {"Flex", "Grid", "Panel", "Label", "Button", "Checkbox", "RadioButton", "Toggle", "Slider", "ProgressBar", "Scroll",
           "ListRow", "TextInput", "SpinBox", "Dropdown", "MenuBar", "MenuTitle", "MenuPanel", "MenuItem", "MenuSeparator",
-          "Tooltip", "Split", "Tabs", "TabPage", "ColorSwatch", "Canvas", "Picture", "Dialog", "Shade"})
+          "Tooltip", "Split", "Tabs", "TabPage", "DockStack", "DockTarget", "ColorSwatch", "Canvas", "Picture", "Dialog", "Shade"})
         s.declare_type(name);
     s.declare_type("Heading", s.find("Label"));
     s.declare_type("ListView", s.find("Scroll"));
