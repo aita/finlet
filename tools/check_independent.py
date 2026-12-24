@@ -74,7 +74,7 @@ def quoted_dirs(path: Path) -> list[Path]:
     if parts[0] == "capi":
         dirs.append(ROOT / "capi")
     if parts[1:2] == ("tests",):
-        dirs.append(ROOT / "window" / "tests")
+        dirs += [ROOT / "window" / "tests", ROOT / "window" / "src"]
     if parts[0] == "backends" and len(parts) > 2:
         dirs.append(ROOT / "backends" / parts[1] / "include")
     return dirs

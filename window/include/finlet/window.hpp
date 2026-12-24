@@ -16,7 +16,8 @@
  * Window 0 is the main one, made by `open`; `create_window` makes the others. All of it
  * runs on the thread that made it, but `wake`, which any thread may call.
  *
- * Systems: Windows (Win32). `make_window_system` gives null on the others for now.
+ * Systems: Windows (Win32), and Linux (X11, which Wayland's desktops have through XWayland).
+ * `make_window_system` gives null on the others for now, and where no X server is.
  */
 #ifndef FINLET_WINDOW_HPP
 #define FINLET_WINDOW_HPP
@@ -37,10 +38,10 @@ namespace finlet {
 
 /* A window as the system names it. */
 struct NativeWindow {
-    enum class Kind : std::uint8_t { none, win32 };
+    enum class Kind : std::uint8_t { none, win32, x11 };
     Kind kind = Kind::none;
-    void *window = nullptr;    // win32: HWND
-    void *display = nullptr;   // win32: HINSTANCE
+    void *window = nullptr;    // win32: HWND; x11: the Window, a number
+    void *display = nullptr;   // win32: HINSTANCE; x11: Display *
 };
 
 /* The files a file dialog shows: "Images" and "*.png;*.jpg". */

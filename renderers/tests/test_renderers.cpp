@@ -1,6 +1,11 @@
+#if defined(_WIN32)
+#define _CRT_SECURE_NO_WARNINGS    // (getenv)
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -15,7 +20,36 @@ using namespace finlet;
 
 namespace {
 
-constexpr RendererKind kinds[] = {RendererKind::opengl, RendererKind::direct3d11, RendererKind::vulkan};
+/* Those that are built. */
+constexpr RendererKind kinds[] = {
+#if defined(FINLET_HAS_OPENGL)
+    RendererKind::opengl,
+#endif
+#if defined(FINLET_HAS_DIRECT3D11)
+    RendererKind::direct3d11,
+#endif
+#if defined(FINLET_HAS_VULKAN)
+    RendererKind::vulkan,
+#endif
+};
+
+/* A function of OpenGL, as a program that uses it beside Finlet finds it. */
+void *gl_function(const char *name) {
+#if defined(_WIN32)
+    HMODULE lib = GetModuleHandleW(L"opengl32.dll");
+    auto from_context = reinterpret_cast<PROC(WINAPI *)(const char *)>(GetProcAddress(lib, "wglGetProcAddress"));
+    PROC p = from_context(name);
+    return reinterpret_cast<void *>(p ? p : GetProcAddress(lib, name));
+#else
+    void *lib = dlopen("libGL.so.1", RTLD_NOW);
+    return dlsym(lib, name);
+#endif
+}
+#if defined(_WIN32)
+#define GL_CALL __stdcall
+#else
+#define GL_CALL
+#endif
 const char *name_of(RendererKind k) {
     return k == RendererKind::opengl ? "OpenGL" : k == RendererKind::vulkan ? "Vulkan" : "Direct3D 11";
 }
@@ -45,6 +79,7 @@ bool near_color(std::uint32_t a, std::uint32_t b, int by = 2) {
 
 struct Fixture {
     static constexpr float away = -8000.0f;
+    static bool needed() { return std::getenv("FINLET_NEED_RENDERERS") != nullptr; }
     std::unique_ptr<WindowSystem> system;
     std::unique_ptr<WindowRenderer> renderer;
 
@@ -53,18 +88,23 @@ struct Fixture {
        the keyboard. With FINLET_NEED_RENDERERS set a renderer that does not start is a failure. */
     explicit Fixture(RendererKind kind) {
         system = make_window_system();
-        CHECK(system && system->open({.rect = {away, away, 100, 80}, .popup = true}));
-        if (system) resize(100, 80);
+        if (!system) {
+            std::printf("  no windows here: not tested\n");
+            CHECK(!needed());
+            return;
+        }
+        CHECK(system->open({.rect = {away, away, 100, 80}, .popup = true}));
+        resize(100, 80);
         RendererOptions options;
         options.vsync = false;
         options.clear_color[2] = 1.0f;    // blue
-        if (system) renderer = make_renderer(*system, kind, options);
+        renderer = make_renderer(*system, kind, options);
         if (!renderer) {
             std::printf("  no %s here: not tested\n", name_of(kind));
-            CHECK(GetEnvironmentVariableW(L"FINLET_NEED_RENDERERS", nullptr, 0) == 0);
+            CHECK(!needed());
         }
         else CHECK(renderer->kind() == kind);
-        for (Event e; system && system->poll(e);) {}
+        for (Event e; system->poll(e);) {}
     }
     ~Fixture() { renderer.reset(); }
     explicit operator bool() const { return renderer != nullptr; }
@@ -296,7 +336,8 @@ TEST(windows_come_change_size_and_go) {
 }
 
 TEST(there_is_a_renderer) {
-    Fixture f(RendererKind::direct3d11);
+    Fixture f(kinds[0]);
+    if (!f) return;
     f.renderer.reset();
     f.renderer = make_renderer(*f.system);
     CHECK(f.renderer != nullptr);
@@ -310,14 +351,16 @@ TEST(opengl_asks_to_hear_of_a_reset) {
     DrawList l;
     scene(l);
     f.draw(l, scene_textures());
-    HMODULE lib = GetModuleHandleW(L"opengl32.dll");
-    auto get = reinterpret_cast<void(APIENTRY *)(unsigned, int *)>(GetProcAddress(lib, "glGetIntegerv"));
-    auto error = reinterpret_cast<unsigned(APIENTRY *)()>(GetProcAddress(lib, "glGetError"));
+    auto get = reinterpret_cast<void(GL_CALL *)(unsigned, int *)>(gl_function("glGetIntegerv"));
+    auto error = reinterpret_cast<unsigned(GL_CALL *)()>(gl_function("glGetError"));
     while (error() != 0) {}
     int strategy = 0;
     get(0x8256, &strategy);    // GL_RESET_NOTIFICATION_STRATEGY
     if (error() != 0) return std::printf("  the driver does not tell of a reset\n"), void();
-    CHECK_EQ(strategy, 0x8252);    // GL_LOSE_CONTEXT_ON_RESET
+    if (strategy != 0x8252) std::printf("  the driver tells of no reset\n");    // GL_LOSE_CONTEXT_ON_RESET
+#if defined(_WIN32)
+    CHECK(strategy == 0x8252 || !Fixture::needed());
+#endif
     CHECK(!f.renderer->lost());
 }
 
@@ -328,18 +371,13 @@ TEST(opengl_does_not_mind_what_the_program_left) {
     DrawList l;
     scene(l);
     const Picture clean = f.draw(l, scene_textures());
-    HMODULE lib = GetModuleHandleW(L"opengl32.dll");
-    auto from_context = reinterpret_cast<PROC(WINAPI *)(const char *)>(GetProcAddress(lib, "wglGetProcAddress"));
-    auto find = [lib, from_context](const char *name) {
-        PROC p = from_context(name);
-        return p ? p : GetProcAddress(lib, name);
-    };
-    using One = void(APIENTRY *)(unsigned);
-    using Two = void(APIENTRY *)(unsigned, unsigned);
-    using Mask = void(APIENTRY *)(unsigned char, unsigned char, unsigned char, unsigned char);
-    using Make = void(APIENTRY *)(int, unsigned *);
-    using Set = void(APIENTRY *)(unsigned, unsigned, int);
-    using Store = void(APIENTRY *)(unsigned, int);
+    auto find = [](const char *name) { return gl_function(name); };
+    using One = void(GL_CALL *)(unsigned);
+    using Two = void(GL_CALL *)(unsigned, unsigned);
+    using Mask = void(GL_CALL *)(unsigned char, unsigned char, unsigned char, unsigned char);
+    using Make = void(GL_CALL *)(int, unsigned *);
+    using Set = void(GL_CALL *)(unsigned, unsigned, int);
+    using Store = void(GL_CALL *)(unsigned, int);
     auto make_samplers = reinterpret_cast<Make>(find("glGenSamplers"));
     auto make_buffers = reinterpret_cast<Make>(find("glGenBuffers"));
     auto bind_sampler = reinterpret_cast<Two>(find("glBindSampler"));

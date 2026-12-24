@@ -1,11 +1,20 @@
+#if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 
+#include "desktop.hpp"
+#else
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+
+#include "xlib.hpp"
+#endif
+
 #include <vector>
 
 #include "check.hpp"
-#include "desktop.hpp"
 #include "finlet/app.hpp"
 
 using namespace finlet;
@@ -24,7 +33,25 @@ struct Log : AppDelegate {
     void frame(double) override { ++frames; }
 };
 
-HWND handle(App &app, WindowId w) { return static_cast<HWND>(app.system()->native(w).window); }
+/* The user closes a window. */
+void user_closes(App &app, WindowId w) {
+    const NativeWindow n = app.system()->native(w);
+#if defined(_WIN32)
+    PostMessageW(static_cast<HWND>(n.window), WM_CLOSE, 0, 0);
+#else
+    x11::Xlib x;
+    x.load();
+    auto *display = static_cast<x11::Display *>(n.display);
+    x11::XEvent e;
+    e.message.type = x11::client_message;
+    e.message.window = static_cast<x11::Id>(reinterpret_cast<std::uintptr_t>(n.window));
+    e.message.message_type = x.XInternAtom(display, "WM_PROTOCOLS", 0);
+    e.message.format = 32;
+    e.message.data[0] = static_cast<long>(x.XInternAtom(display, "WM_DELETE_WINDOW", 0));
+    x.XSendEvent(display, e.message.window, 0, 0, &e);
+    x.XSync(display, 0);
+#endif
+}
 
 Control &root(App &app, WindowId window, Color c) {
     Control &r = app.ui().tree().create(LayoutKind::panel);
@@ -45,13 +72,22 @@ int middle(App &app, WindowId window) {
 }  // namespace
 
 TEST(app_many_windows) {
+#if defined(_WIN32)
     own_desktop();
+    constexpr RendererKind renderer = RendererKind::direct3d11;
+#else
+    if (!std::getenv("FINLET_TEST_ON_SCREEN")) {
+        std::printf("  not tested without FINLET_TEST_ON_SCREEN: the windows show\n");
+        return;
+    }
+    constexpr RendererKind renderer = RendererKind::automatic;
+#endif
     App app;
     Log log;
     WindowDesc main;
     main.title = "Finlet test";
     main.rect = {0, 0, 200, 100};
-    CHECK(app.open(main, RendererKind::direct3d11, &log));
+    CHECK(app.open(main, renderer, &log));
     if (!app.is_open()) return;
     root(app, 0, rgba8(255, 0, 0));
     WindowDesc tool = main;
@@ -64,6 +100,7 @@ TEST(app_many_windows) {
     root(app, a, rgba8(0, 255, 0));
     root(app, b, rgba8(0, 0, 255));
     for (int i = 0; i < 3; ++i) CHECK(app.step(0));
+    for (int i = 0; i < 100 && middle(app, b) != 0x0000ff; ++i) app.step(0.05);    // (X shows them when it can)
     CHECK_EQ(middle(app, 0), 0xff0000);
     CHECK_EQ(middle(app, a), 0x00ff00);
     CHECK_EQ(middle(app, b), 0x0000ff);
@@ -71,7 +108,7 @@ TEST(app_many_windows) {
 
     // The program may keep a window that the user closes.
     log.keep = true;
-    PostMessageW(handle(app, a), WM_CLOSE, 0, 0);
+    user_closes(app, a);
     app.step(0.1);
     CHECK((log.asked == std::vector<WindowId>{a}));
     CHECK(log.closed.empty());
@@ -84,7 +121,7 @@ TEST(app_many_windows) {
     CHECK_EQ(middle(app, 0), 0xff0000);
     // The main window ends it.
     log.keep = false;
-    PostMessageW(handle(app, 0), WM_CLOSE, 0, 0);
+    user_closes(app, 0);
     bool on = true;
     for (int i = 0; i < 5 && on; ++i) on = app.step(0.1);
     CHECK(!on);

@@ -5,8 +5,8 @@ and a renderer backend you choose draws them, while a platform backend you choos
 the clipboard, input methods and windows. Programs are written in Python, compiled by Snakehead or
 run by CPython from the same source, or in C++, or in anything that calls C.
 
-It has a windowing library of its own (Windows today, with input methods, pens and any number of
-windows) and renderers for OpenGL 3.3, Direct3D 11 and Vulkan. Its own parts do not use SDL; an
+It has a windowing library of its own (Windows, and Linux by X11, with input methods, pens and any
+number of windows) and renderers for OpenGL 3.3, Direct3D 11 and Vulkan. Its own parts do not use SDL; an
 optional SDL3 backend is in `backends/sdl3` (`-DFINLET_SDL3=ON`). An engine can give it its own
 vector, rectangle and colour types and allocator at build time (`FINLET_CONFIG_DIR`).
 

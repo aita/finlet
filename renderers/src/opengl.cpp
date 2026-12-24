@@ -1,12 +1,11 @@
-// The OpenGL 3.3 renderer. Its context comes from WGL.
-#define NOMINMAX
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-
+// The OpenGL 3.3 renderer. Its context comes from the system's part (gl_context.hpp).
+#include <chrono>
 #include <cstddef>
 #include <cstring>
+#include <thread>
 
 #include "common.hpp"
+#include "gl_context.hpp"
 
 namespace finlet::render {
 
@@ -34,9 +33,9 @@ constexpr GLenum gl_triangles = 0x0004, gl_one = 1, gl_one_minus_src_alpha = 0x0
                  gl_texture_wrap_s = 0x2802, gl_texture_wrap_t = 0x2803, gl_clamp_to_edge = 0x812F, gl_rgba8 = 0x8058,
                  gl_r8 = 0x8229, gl_texture0 = 0x84C0, gl_array_buffer = 0x8892, gl_element_array_buffer = 0x8893,
                  gl_stream_draw = 0x88E0, gl_fragment_shader = 0x8B30, gl_vertex_shader = 0x8B31,
-                 gl_compile_status = 0x8B81, gl_link_status = 0x8B82, gl_read_framebuffer = 0x8CA8,
+                 gl_link_status = 0x8B82, gl_read_framebuffer = 0x8CA8,
                  gl_draw_framebuffer = 0x8CA9, gl_framebuffer = 0x8D40, gl_renderbuffer = 0x8D41,
-                 gl_color_attachment0 = 0x8CE0, gl_framebuffer_complete = 0x8CD5, gl_color_buffer_bit = 0x4000,
+                 gl_color_attachment0 = 0x8CE0, gl_color_buffer_bit = 0x4000,
                  gl_max_samples = 0x8D57, gl_func_add = 0x8006, gl_pixel_unpack_buffer = 0x88EC,
                  gl_pixel_pack_buffer = 0x88EB, gl_unpack_skip_rows = 0x0CF3, gl_unpack_skip_pixels = 0x0CF4,
                  gl_color_logic_op = 0x0BF2, gl_rasterizer_discard = 0x8C89, gl_front_and_back = 0x0408, gl_fill = 0x1B02,
@@ -101,7 +100,7 @@ constexpr GLenum gl_triangles = 0x0004, gl_one = 1, gl_one_minus_src_alpha = 0x0
     X(void, Viewport, (GLint, GLint, GLsizei, GLsizei))
 
 struct Functions {
-#define X(result, name, parameters) result(APIENTRY *name) parameters = nullptr;
+#define X(result, name, parameters) result(FINLET_GLAPI *name) parameters = nullptr;
     FINLET_GL(X)
 #undef X
 };
@@ -153,12 +152,10 @@ private:
     };
     /* What a window is drawn into, before it is shown. */
     struct Target {
-        HDC dc = nullptr;
         GLuint framebuffer = 0, color = 0;
         std::uint32_t width = 0, height = 0;
     };
 
-    bool use(WindowId window, HDC &dc);
     bool load();
     bool build();
     void apply(const TextureRequest &r);
@@ -167,11 +164,8 @@ private:
 
     WindowSystem &system_;
     Functions gl;
-    HMODULE library_ = nullptr;
-    HGLRC context_ = nullptr;
-    int format_ = 0;
-    BOOL(WINAPI *swap_interval_)(int) = nullptr;
-    GLenum(APIENTRY *reset_status_)() = nullptr;    // null: the driver does not tell
+    std::unique_ptr<GlContext> context_;
+    GLenum(FINLET_GLAPI *reset_status_)() = nullptr;    // null: the driver does not tell
     bool lost_ = false;
     const char *name_ = nullptr;
     GLint samples_ = 4;
@@ -181,67 +175,23 @@ private:
     Map<WindowId, Target> targets_;
 };
 
-/* Makes the context current on a window. Every window gets the main one's pixel format. */
-bool OpenGl::use(WindowId window, HDC &dc) {
-    auto hwnd = static_cast<HWND>(system_.native(window).window);
-    if (!hwnd) return false;
-    dc = GetDC(hwnd);    // (the window's own: it is not given back)
-    if (GetPixelFormat(dc) == 0) {
-        PIXELFORMATDESCRIPTOR p{};
-        p.nSize = sizeof p;
-        p.nVersion = 1;
-        p.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-        p.iPixelType = PFD_TYPE_RGBA;
-        p.cColorBits = 24;
-        p.cAlphaBits = 8;
-        if (format_ == 0) format_ = ChoosePixelFormat(dc, &p);
-        if (format_ == 0 || !SetPixelFormat(dc, format_, &p)) return false;
-    }
-    return !context_ || wglMakeCurrent(dc, context_);
-}
-
 bool OpenGl::load() {
-    auto find = [this](const char *name) {
-        PROC p = wglGetProcAddress(name);
-        auto value = reinterpret_cast<std::intptr_t>(p);
-        // (The oldest functions are the library's own.)
-        if (value >= -1 && value <= 3) p = GetProcAddress(library_, name);
-        return p;
-    };
     bool all = true;
 #define X(result, name, parameters)                                                                \
-    gl.name = reinterpret_cast<result(APIENTRY *) parameters>(                                     \
-        reinterpret_cast<void *>(find("gl" #name)));                                               \
+    gl.name = reinterpret_cast<result(FINLET_GLAPI *) parameters>(                                     \
+        context_->find("gl" #name));                                               \
     all = all && gl.name;
     FINLET_GL(X)
 #undef X
-    swap_interval_ = reinterpret_cast<BOOL(WINAPI *)(int)>(reinterpret_cast<void *>(find("wglSwapIntervalEXT")));
     for (const char *name : {"glGetGraphicsResetStatus", "glGetGraphicsResetStatusARB", "glGetGraphicsResetStatusKHR"})
-        if (!reset_status_)
-            reset_status_ = reinterpret_cast<GLenum(APIENTRY *)()>(reinterpret_cast<void *>(find(name)));
+        if (!reset_status_ && context_->tells_reset())
+            reset_status_ = reinterpret_cast<GLenum(FINLET_GLAPI *)()>(context_->find(name));
     return all;
 }
 
 bool OpenGl::start() {
-    library_ = LoadLibraryExW(L"opengl32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-    HDC dc = nullptr;
-    if (!library_ || !use(0, dc)) return false;
-    // A plain context first: only from it can a core one be asked for.
-    HGLRC plain = wglCreateContext(dc);
-    if (!plain || !wglMakeCurrent(dc, plain)) {
-        if (plain) wglDeleteContext(plain);
-        return false;
-    }
-    using Create = HGLRC(WINAPI *)(HDC, HGLRC, const int *);
-    auto create = reinterpret_cast<Create>(reinterpret_cast<void *>(wglGetProcAddress("wglCreateContextAttribsARB")));
-    // Version 3.3, core profile; one that tells when it is lost, where the driver has such.
-    const int attributes[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0x2094, 0x4, 0x8256, 0x8252, 0};
-    const int plainer[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0};
-    context_ = create ? create(dc, nullptr, attributes) : nullptr;
-    if (create && !context_) context_ = create(dc, nullptr, plainer);
-    wglMakeCurrent(nullptr, nullptr);
-    wglDeleteContext(plain);
-    if (!context_ || !wglMakeCurrent(dc, context_) || !load()) return false;
+    context_ = make_gl_context(system_);
+    if (!context_ || !load()) return false;
     name_ = reinterpret_cast<const char *>(gl.GetString(gl_renderer));
     GLint most = 0;
     gl.GetIntegerv(gl_max_samples, &most);
@@ -288,8 +238,7 @@ bool OpenGl::build() {
 }
 
 OpenGl::~OpenGl() {
-    HDC dc = nullptr;
-    if (context_ && use(0, dc)) {
+    if (context_ && context_->use(0)) {
         for (auto &[id, t] : textures_) gl.DeleteTextures(1, &t.name);
         for (auto &[id, t] : targets_) {
             gl.DeleteFramebuffers(1, &t.framebuffer);
@@ -301,16 +250,12 @@ OpenGl::~OpenGl() {
         gl.DeleteVertexArrays(1, &vertex_array_);
         gl.DeleteProgram(program_);
     }
-    wglMakeCurrent(nullptr, nullptr);
-    if (context_) wglDeleteContext(context_);
-    if (library_) FreeLibrary(library_);
 }
 
 void OpenGl::forget_window(WindowId window) {
     auto it = targets_.find(window);
     if (it == targets_.end()) return;
-    HDC dc = nullptr;
-    if (use(0, dc)) {
+    if (context_->use(0)) {
         gl.DeleteFramebuffers(1, &it->second.framebuffer);
         gl.DeleteRenderbuffers(1, &it->second.color);
     }
@@ -356,12 +301,10 @@ void OpenGl::apply(const TextureRequest &r) {
 }
 
 void OpenGl::draw(const DrawData &d) {
-    HDC dc = nullptr;
     WindowSystem::Pixels size = system_.framebuffer_size(d.window);
-    if (size.width == 0 || size.height == 0 || !use(d.window, dc)) return;
+    if (size.width == 0 || size.height == 0 || !context_->use(d.window)) return;
     auto width = static_cast<GLsizei>(size.width), height = static_cast<GLsizei>(size.height);
     Target &t = targets_[d.window];
-    t.dc = dc;
     if (t.width != size.width || t.height != size.height) {
         if (!t.framebuffer) {
             gl.GenFramebuffers(1, &t.framebuffer);
@@ -425,9 +368,6 @@ void OpenGl::draw(const DrawData &d) {
         }
     }
     gl.Disable(gl_scissor_test);
-    gl.BindFramebuffer(gl_read_framebuffer, t.framebuffer);
-    gl.BindFramebuffer(gl_draw_framebuffer, 0);
-    gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, gl_color_buffer_bit, gl_nearest);
 }
 
 /* The graphics card was reset: nothing that the context has is there any more. */
@@ -435,12 +375,11 @@ void OpenGl::look_for_loss() {
     if (!reset_status_ || reset_status_() == 0) return;
     lost_ = true;
     // It tells the same until the card can be used again; a new renderer needs that.
-    for (int i = 0; i < 200 && reset_status_() != 0; ++i) Sleep(10);
+    for (int i = 0; i < 200 && reset_status_() != 0; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 }
 
 void OpenGl::render(const Frame &frame) {
-    HDC dc = nullptr;
-    if (lost_ || !use(0, dc)) return;
+    if (lost_ || !context_->use(0)) return;
     for (const TextureRequest &r : frame.textures) apply(r);
     for (const DrawData &d : frame.windows) draw(d);
     // Of several windows only the last waits for the screen, or each would for a frame.
@@ -448,17 +387,20 @@ void OpenGl::render(const Frame &frame) {
     for (const DrawData &d : frame.windows) {
         --left;
         auto it = targets_.find(d.window);
-        if (it == targets_.end() || !use(d.window, dc)) continue;
-        if (swap_interval_) swap_interval_(options.vsync && left == 0 ? 1 : 0);
-        SwapBuffers(dc);
+        if (it == targets_.end() || !context_->use(d.window)) continue;
+        // (Only now: what is in a window's buffer may be gone when another was current since.)
+        auto width = static_cast<GLsizei>(it->second.width), height = static_cast<GLsizei>(it->second.height);
+        gl.BindFramebuffer(gl_read_framebuffer, it->second.framebuffer);
+        gl.BindFramebuffer(gl_draw_framebuffer, 0);
+        gl.BlitFramebuffer(0, 0, width, height, 0, 0, width, height, gl_color_buffer_bit, gl_nearest);
+        context_->show(options.vsync && left == 0);
     }
     look_for_loss();
 }
 
 bool OpenGl::capture(WindowId window, Vector<std::uint8_t> &pixels, std::uint32_t &width, std::uint32_t &height) {
     auto it = targets_.find(window);
-    HDC dc = nullptr;
-    if (lost_ || it == targets_.end() || it->second.width == 0 || !use(0, dc)) return false;
+    if (lost_ || it == targets_.end() || it->second.width == 0 || !context_->use(0)) return false;
     const Target &t = it->second;
     width = t.width;
     height = t.height;

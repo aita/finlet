@@ -424,7 +424,8 @@ int fin_open([[maybe_unused]] const char *title, [[maybe_unused]] float width, [
     desc.rect = {0.0f, 0.0f, width, height};
     if (renderer < 0 || renderer > 3 ||
         !context->app->open(desc, static_cast<RendererKind>(renderer), &context->delegate)) {
-        error = context->app->system() ? "no window with this renderer could be made" : "Finlet has no windows on this system yet";
+        error = context->app->system() ? "no window with this renderer could be made"
+                                       : "there are no windows here (no X server, or a system that Finlet does not know yet)";
         context.reset();
         return 0;
     }

@@ -3,12 +3,16 @@
 // Every window is drawn into an image of 4 samples a pixel, which resolves into one of 1;
 // that is copied to the window's swapchain. So the pipeline does not depend on a window's
 // format, and what was drawn can be read back.
+#if defined(_WIN32)
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#define VK_USE_PLATFORM_WIN32_KHR
+#else
+#include <dlfcn.h>
+#endif
 
 #define VK_NO_PROTOTYPES
-#define VK_USE_PLATFORM_WIN32_KHR
 #include <vulkan/vulkan.h>
 
 #include <cstddef>
@@ -22,8 +26,27 @@ namespace finlet::render {
 
 namespace {
 
+#if defined(_WIN32)
+#define FINLET_VK_SURFACE(X) X(CreateWin32SurfaceKHR)
+constexpr const char *surface_extension = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
+#else
+/* VK_KHR_xlib_surface, declared here: Vulkan's own header for it needs X11's. */
+struct XlibSurfaceInfo {
+    VkStructureType type;
+    const void *next;
+    VkFlags flags;
+    void *display;
+    unsigned long window;
+};
+constexpr auto xlib_surface_info = static_cast<VkStructureType>(1000004000);
+using PFN_vkCreateXlibSurfaceKHR = VkResult(VKAPI_PTR *)(VkInstance, const XlibSurfaceInfo *,
+                                                         const VkAllocationCallbacks *, VkSurfaceKHR *);
+#define FINLET_VK_SURFACE(X) X(CreateXlibSurfaceKHR)
+constexpr const char *surface_extension = "VK_KHR_xlib_surface";
+#endif
+
 #define FINLET_VK_INSTANCE(X)                                                                                  \
-    X(CreateDevice) X(CreateWin32SurfaceKHR) X(DestroyInstance) X(DestroySurfaceKHR)                           \
+    FINLET_VK_SURFACE(X) X(CreateDevice) X(DestroyInstance) X(DestroySurfaceKHR)                           \
     X(EnumerateDeviceExtensionProperties) X(EnumeratePhysicalDevices) X(GetDeviceProcAddr)                     \
     X(GetPhysicalDeviceMemoryProperties) X(GetPhysicalDeviceProperties)                                        \
     X(GetPhysicalDeviceQueueFamilyProperties) X(GetPhysicalDeviceSurfaceCapabilitiesKHR)                       \
@@ -166,7 +189,7 @@ private:
 
     WindowSystem &system_;
     Functions vk;
-    HMODULE library_ = nullptr;
+    void *library_ = nullptr;
     PFN_vkGetInstanceProcAddr find_ = nullptr;
     bool lost_ = false;
     VkInstance instance_ = VK_NULL_HANDLE;
@@ -193,17 +216,24 @@ private:
 // ---- the device ----
 
 bool Vulkan::make_instance() {
+    constexpr const char *entry = "vkGetInstanceProcAddr";
+#if defined(_WIN32)
     library_ = LoadLibraryExW(L"vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!library_) return false;
-    find_ = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
-        reinterpret_cast<void *>(GetProcAddress(library_, "vkGetInstanceProcAddr")));
+    void *found = reinterpret_cast<void *>(GetProcAddress(static_cast<HMODULE>(library_), entry));
+#else
+    library_ = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!library_) return false;
+    void *found = dlsym(library_, entry);
+#endif
+    find_ = reinterpret_cast<PFN_vkGetInstanceProcAddr>(found);
     if (!find_) return false;
     auto create = reinterpret_cast<PFN_vkCreateInstance>(find_(nullptr, "vkCreateInstance"));
     if (!create) return false;
     auto app = make<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
     app.pEngineName = "Finlet";
     app.apiVersion = VK_API_VERSION_1_0;
-    const char *extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+    const char *extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, surface_extension};
     auto info = make<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
     info.pApplicationInfo = &app;
     info.enabledExtensionCount = static_cast<std::uint32_t>(std::size(extensions));
@@ -481,7 +511,11 @@ Vulkan::~Vulkan() {
     if (instance_ && vk.DestroySurfaceKHR)
         for (auto &[id, t] : targets_) vk.DestroySurfaceKHR(instance_, t.surface, nullptr);
     if (instance_ && vk.DestroyInstance) vk.DestroyInstance(instance_, nullptr);
-    if (library_) FreeLibrary(library_);
+#if defined(_WIN32)
+    if (library_) FreeLibrary(static_cast<HMODULE>(library_));
+#else
+    if (library_) dlclose(library_);
+#endif
 }
 
 // ---- memory ----
@@ -575,11 +609,20 @@ bool Vulkan::room(Buffer &b, VkDeviceSize need, VkBufferUsageFlags usage) {
 VkSurfaceKHR Vulkan::make_surface(WindowId window) {
     NativeWindow native = system_.native(window);
     if (!native.window) return VK_NULL_HANDLE;
+    VkSurfaceKHR s = VK_NULL_HANDLE;
+#if defined(_WIN32)
+    if (native.kind != NativeWindow::Kind::win32) return VK_NULL_HANDLE;
     auto info = make<VkWin32SurfaceCreateInfoKHR>(VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR);
     info.hinstance = static_cast<HINSTANCE>(native.display);
     info.hwnd = static_cast<HWND>(native.window);
-    VkSurfaceKHR s = VK_NULL_HANDLE;
-    return vk.CreateWin32SurfaceKHR(instance_, &info, nullptr, &s) == VK_SUCCESS ? s : VK_NULL_HANDLE;
+    const VkResult r = vk.CreateWin32SurfaceKHR(instance_, &info, nullptr, &s);
+#else
+    if (native.kind != NativeWindow::Kind::x11) return VK_NULL_HANDLE;
+    const XlibSurfaceInfo info{xlib_surface_info, nullptr, 0, native.display,
+                               static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(native.window))};
+    const VkResult r = vk.CreateXlibSurfaceKHR(instance_, &info, nullptr, &s);
+#endif
+    return r == VK_SUCCESS ? s : VK_NULL_HANDLE;
 }
 
 Vulkan::Target *Vulkan::target(WindowId window) {

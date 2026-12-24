@@ -51,11 +51,11 @@ struct PlatformCapabilities {
 
 /* A window Finlet asks the platform for. */
 struct WindowDesc {
-    std::string title;
+    std::string title{};
     /* Logical pixels. With a parent: relative to the parent's top-left corner
        (always for popups). Without: on the screen, honoured only when
        position_windows; otherwise only the size is. */
-    basic::Rect rect;
+    basic::Rect rect{};
     WindowId parent = 0;        // kept above its parent; closed with it
     bool popup = false;         // a menu or tooltip: no decoration, no taskbar entry, focus kept by the parent
     bool decorated = true;      // a title bar and border (ignored for popups)
