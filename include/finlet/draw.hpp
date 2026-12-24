@@ -52,15 +52,21 @@ struct DrawCmd {
 /*
  * Triangles in submission order, cut into commands where the clip rectangle or
  * the texture changes. Each shape call appends its vertices and indices and
- * extends the last command, or starts a new one. Shapes are not anti-aliased
- * here: a backend that wants smooth edges renders with MSAA. (Edge fringes may
- * come later, as an option of the list.)
+ * extends the last command, or starts a new one. With a feather, round and
+ * slanted edges fade out over that width; without one they are hard, and a
+ * backend that wants them smooth renders with MSAA.
  */
 class DrawList {
 public:
     /* The clip of shapes outside any push_clip: larger than any window, and
        small enough that times any display scale it stays in a 32-bit integer. */
     static constexpr basic::Rect no_clip{-1.0e6f, -1.0e6f, 2.0e6f, 2.0e6f};
+
+    /* How wide, in logical pixels, an edge fades: one pixel of the screen looks best (1 over
+       the scale). 0: not at all. An edge that lies between two pixels stays sharp. `clear`
+       keeps it. */
+    void set_feather(float width) noexcept { feather_ = width > 0.0f ? width : 0.0f; }
+    float feather() const noexcept { return feather_; }
 
     std::span<const Vertex> vertices() const noexcept { return vertices_; }
     std::span<const std::uint32_t> indices() const noexcept { return indices_; }
@@ -84,7 +90,8 @@ public:
     /* The same along rounded corners. */
     void stroke_rounded_rect(Rect r, float radius, float width, Color c);
     /* Segments from point to point, `width` thick, without overlaps at the corners (a sharp
-       one is cut short); with butt ends, or closed: back to the first point. */
+       one is cut short); closed: back to the first point. The ends are butt, and with a feather
+       round. */
     void polyline(std::span<const Vec2> points, float width, Color c, bool closed = false);
     /* A segment `width` thick, with butt ends. */
     void line(Vec2 a, Vec2 b, float width, Color c);
@@ -102,10 +109,14 @@ private:
     void quad(basic::Vec2 a, basic::Vec2 b, basic::Vec2 c, basic::Vec2 d, basic::Vec2 uva,
               basic::Vec2 uvb, basic::Vec2 uvc, basic::Vec2 uvd, std::uint32_t color);
 
+    /* Rings of points, one inside the other, each with its colour: the bands between them. */
+    void bands(std::span<const Vector<Vec2>> rings, std::span<const std::uint32_t> colors);
+
     Vector<Vertex> vertices_;
     Vector<std::uint32_t> indices_;
     Vector<DrawCmd> commands_;
     Vector<basic::Rect> clips_;
+    float feather_ = 0.0f;
 };
 
 enum class TextureFormat : std::uint8_t {

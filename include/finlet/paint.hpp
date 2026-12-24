@@ -111,6 +111,7 @@ private:
         float opacity = 1.0f;
     };
     basic::Rect window(Rect r) const noexcept;
+    basic::Rect sharp(Rect r, float radius) const noexcept;
     basic::Vec2 window(Vec2 p) const noexcept;
     Color faded(Color c) const noexcept;
 

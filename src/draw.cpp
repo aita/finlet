@@ -67,13 +67,48 @@ void rounded_outline(basic::Rect r, float rad, int n, Vector<Vec2> &points) {
 }
 
 /* Segments a quarter circle: steps about two pixels long (a quarter circle is about
-   1.57 * rad long), at least 2 and at most 64 (from a radius of about 80 on, the steps
-   grow). Clamped as a float: rad may be huge. */
-int quarter_segments(float rad) noexcept {
+   1.57 * rad long), with a feather one, at least 2 and at most 64 (from a radius of about 80 on,
+   the steps grow). Clamped as a float: rad may be huge. */
+int quarter_segments(float rad, float feather) noexcept {
+    if (feather > 0.0f) return static_cast<int>(std::clamp(std::ceil(rad * 1.57f / feather), 4.0f, 64.0f));
     return static_cast<int>(std::clamp(std::ceil(rad * 0.785f), 2.0f, 64.0f));
 }
 
+/* The outline `by` further out (below 0: further in), with as many points. */
+void grown_outline(basic::Rect r, float rad, float by, int n, Vector<Vec2> &points) {
+    by = std::max(by, -std::min(r.w, r.h) * 0.5f);
+    rounded_outline({r.x - by, r.y - by, r.w + 2.0f * by, r.h + 2.0f * by}, std::max(rad + by, 0.0f), n, points);
+}
+
+/* A line's cross section: solid to `solid` from its middle, then fading to `end`. One thinner than
+   the feather is fainter instead. */
+struct Section {
+    float solid, end, strength;
+    Section(float width, float feather) noexcept
+        : solid(std::max(width - feather, 0.0f) * 0.5f), end(solid + feather), strength(std::min(width / feather, 1.0f)) {}
+};
+
+Color weaker(Color c, float strength) noexcept {
+    auto b = as<basic::Color>(c);
+    b.a = static_cast<std::uint8_t>(std::lround(static_cast<float>(b.a) * strength));
+    return as<Color>(b);
+}
+
 }  // namespace
+
+void DrawList::bands(std::span<const Vector<Vec2>> rings, std::span<const std::uint32_t> colors) {
+    const auto base = static_cast<std::uint32_t>(vertices_.size());
+    const auto count = static_cast<std::uint32_t>(rings[0].size());
+    for (std::size_t r = 0; r < rings.size(); ++r)
+        for (const Vec2 &p : rings[r]) vertices_.push_back({as<V>(p), {}, colors[r]});
+    for (std::uint32_t r = 0; r + 1 < rings.size(); ++r)
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint32_t j = (i + 1) % count, a = base + r * count, b = a + count;
+            const std::uint32_t idx[6] = {a + i, a + j, b + j, a + i, b + j, b + i};
+            indices_.insert(indices_.end(), idx, idx + 6);
+        }
+    commands_.back().index_count += 6 * count * static_cast<std::uint32_t>(rings.size() - 1);
+}
 
 void DrawList::fill_rounded_rect(Rect r_, float radius, Color c) {
     auto r = as<basic::Rect>(r_);
@@ -83,8 +118,26 @@ void DrawList::fill_rounded_rect(Rect r_, float radius, Color c) {
         fill_rect(r_, c);
         return;
     }
+    const int n = quarter_segments(rad, feather_);
+    if (feather_ > 0.0f) {
+        if (!begin_shape({})) return;
+        Vector<Vec2> rings[2];
+        grown_outline(r, rad, feather_ * 0.5f, n, rings[0]);
+        grown_outline(r, rad, feather_ * -0.5f, n, rings[1]);
+        const std::uint32_t colors[2] = {0, vertex_color(c)};
+        bands(rings, colors);
+        // The inside, a fan over the inner ring.
+        const auto count = static_cast<std::uint32_t>(rings[1].size());
+        const auto base = static_cast<std::uint32_t>(vertices_.size()) - count;
+        for (std::uint32_t i = 1; i + 1 < count; ++i) {
+            const std::uint32_t idx[3] = {base, base + i, base + i + 1};
+            indices_.insert(indices_.end(), idx, idx + 3);
+        }
+        commands_.back().index_count += 3 * (count - 2);
+        return;
+    }
     Vector<Vec2> points;
-    rounded_outline(r, rad, quarter_segments(rad), points);
+    rounded_outline(r, rad, n, points);
     fill_convex(points, c);
 }
 
@@ -99,7 +152,18 @@ void DrawList::stroke_rounded_rect(Rect r_, float radius, float width, Color c) 
     float w = std::min({width, r.w * 0.5f, r.h * 0.5f});
     if (!begin_shape({})) return;
     // As many points inside as outside, each across from its own.
-    int n = quarter_segments(rad);
+    int n = quarter_segments(rad, feather_);
+    if (feather_ > 0.0f) {
+        const Section s(w, feather_);
+        Vector<Vec2> rings[4];
+        grown_outline(r, rad, s.end - w * 0.5f, n, rings[0]);
+        grown_outline(r, rad, s.solid - w * 0.5f, n, rings[1]);
+        grown_outline(r, rad, -s.solid - w * 0.5f, n, rings[2]);
+        grown_outline(r, rad, -s.end - w * 0.5f, n, rings[3]);
+        const std::uint32_t color = vertex_color(weaker(c, s.strength)), colors[4] = {0, color, color, 0};
+        bands(rings, colors);
+        return;
+    }
     Vector<Vec2> outer, inner;
     rounded_outline(r, rad, n, outer);
     rounded_outline({r.x + w, r.y + w, r.w - 2.0f * w, r.h - 2.0f * w}, std::max(0.0f, rad - w), n, inner);
@@ -132,6 +196,52 @@ void DrawList::polyline(std::span<const Vec2> points, float width, Color c, bool
         float k = width * 0.5f / std::sqrt(d.x * d.x + d.y * d.y);
         return V{-d.y * k, d.x * k};
     };
+    if (feather_ > 0.0f) {
+        // Four points across the line at each of its points: no colour, colour, colour, none.
+        const Section s(width, feather_);
+        const std::uint32_t color = vertex_color(weaker(c, s.strength)), colors[4] = {0, color, color, 0};
+        const float off[4] = {s.end, s.solid, -s.solid, -s.end}, h = width * 0.5f;
+        auto base = static_cast<std::uint32_t>(vertices_.size());
+        for (std::size_t i = 0; i < n; ++i) {
+            bool first = i == 0 && !closed, last = i + 1 == n && !closed;
+            V b = last ? normal(i - 1) : normal(i);
+            V a = first ? b : normal((i + n - 1) % n);
+            V m = add(a, b);
+            float dot = m.x * m.x + m.y * m.y;
+            m = dot > 0.25f * h * h ? mul(m, 2.0f * h * h / dot) : b;
+            for (int k = 0; k < 4; ++k) vertices_.push_back({add(p[i], mul(m, off[k] / h)), {}, colors[k]});
+        }
+        auto count = static_cast<std::uint32_t>(n), pieces = closed ? count : count - 1;
+        for (std::uint32_t i = 0; i < pieces; ++i)
+            for (std::uint32_t k = 0; k < 3; ++k) {
+                std::uint32_t a = base + 4 * i + k, b = base + 4 * ((i + 1) % count) + k;
+                const std::uint32_t idx[6] = {a, b, b + 1, a, b + 1, a + 1};
+                indices_.insert(indices_.end(), idx, idx + 6);
+            }
+        commands_.back().index_count += 18 * pieces;
+        if (closed) return;
+        for (int end = 0; end < 2; ++end) {
+            // Half a circle past the end, from one side of the line to the other.
+            const V at = end == 0 ? p[0] : p[n - 1], side = mul(normal(end == 0 ? 0 : n - 2), end == 0 ? 1.0f : -1.0f);
+            const float steps = std::clamp(std::ceil(s.end * 2.0f / feather_), 4.0f, 32.0f);
+            const auto first = static_cast<std::uint32_t>(vertices_.size());
+            vertices_.push_back({at, {}, color});
+            for (float i = 0.0f; i <= steps; i += 1.0f) {
+                const float t = 3.14159265358979f * i / steps, x = std::cos(t) / h, y = std::sin(t) / h;
+                const V d{side.x * x - side.y * y, side.y * x + side.x * y};
+                vertices_.push_back({add(at, mul(d, s.solid)), {}, color});
+                vertices_.push_back({add(at, mul(d, s.end)), {}, 0});
+            }
+            const auto many = static_cast<std::uint32_t>(steps);
+            for (std::uint32_t i = 0; i < many; ++i) {
+                const std::uint32_t a = first + 1 + 2 * i;
+                const std::uint32_t idx[9] = {first, a, a + 2, a, a + 1, a + 3, a, a + 3, a + 2};
+                indices_.insert(indices_.end(), idx, idx + 9);
+            }
+            commands_.back().index_count += 9 * many;
+        }
+        return;
+    }
     auto base = static_cast<std::uint32_t>(vertices_.size());
     std::uint32_t color = vertex_color(c);
     for (std::size_t i = 0; i < n; ++i) {
@@ -170,13 +280,67 @@ void DrawList::line(Vec2 a_, Vec2 b_, float width, Color c) {
     V d = sub(b, a);
     float len = std::sqrt(d.x * d.x + d.y * d.y);
     if (!(len > 0.0f) || !(width > 0.0f) || !begin_shape({})) return;
-    V n{-d.y / len * width * 0.5f, d.x / len * width * 0.5f};
     V z{};
+    if (feather_ > 0.0f && std::fabs(d.x) > 1e-3f && std::fabs(d.y) > 1e-3f) {   // a slanted one
+        const Section s(width, feather_);
+        const std::uint32_t color = vertex_color(weaker(c, s.strength)), colors[4] = {0, color, color, 0};
+        const float off[4] = {s.end, s.solid, -s.solid, -s.end};
+        const auto base = static_cast<std::uint32_t>(vertices_.size());
+        for (const V &at : {a, b})
+            for (int k = 0; k < 4; ++k)
+                vertices_.push_back({add(at, mul(V{-d.y / len, d.x / len}, off[k])), {}, colors[k]});
+        for (std::uint32_t k = 0; k < 3; ++k) {
+            const std::uint32_t i = base + k, idx[6] = {i, i + 4, i + 5, i, i + 5, i + 1};
+            indices_.insert(indices_.end(), idx, idx + 6);
+        }
+        commands_.back().index_count += 18;
+        return;
+    }
+    V n{-d.y / len * width * 0.5f, d.x / len * width * 0.5f};
     quad(add(a, n), add(b, n), sub(b, n), sub(a, n), z, z, z, z, vertex_color(c));
 }
 
 void DrawList::fill_convex(std::span<const Vec2> points, Color c) {
     if (points.size() < 3 || !begin_shape({})) return;
+    if (feather_ > 0.0f) {
+        Vector<V> p;    // without repeated points
+        for (const Vec2 &q : points)
+            if (V v = as<V>(q); p.empty() || !equal(p.back(), v)) p.push_back(v);
+        while (p.size() > 1 && equal(p.front(), p.back())) p.pop_back();
+        const std::size_t n = p.size();
+        if (n < 3) return;
+        float area = 0.0f;
+        for (std::size_t i = 0; i < n; ++i) {
+            const V a = sub(p[i], p[0]), b = sub(p[(i + 1) % n], p[0]);
+            area += a.x * b.y - a.y * b.x;
+        }
+        const float way = area < 0.0f ? -1.0f : 1.0f;
+        auto normal = [&](std::size_t i) {    // of the edge from point i, outwards
+            const V d = sub(p[(i + 1) % n], p[i]);
+            const float k = way / std::sqrt(d.x * d.x + d.y * d.y);
+            return V{d.y * k, -d.x * k};
+        };
+        const auto base = static_cast<std::uint32_t>(vertices_.size()), color = vertex_color(c);
+        const auto count = static_cast<std::uint32_t>(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const V m = add(normal((i + n - 1) % n), normal(i));
+            const float dot = m.x * m.x + m.y * m.y;
+            const V by = mul(m, feather_ * 0.5f * std::min(2.0f / std::max(dot, 1e-6f), 4.0f));
+            vertices_.push_back({sub(p[i], by), {}, color});
+            vertices_.push_back({add(p[i], by), {}, 0});
+        }
+        for (std::uint32_t i = 1; i + 1 < count; ++i) {
+            const std::uint32_t idx[3] = {base, base + 2 * i, base + 2 * i + 2};
+            indices_.insert(indices_.end(), idx, idx + 3);
+        }
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const std::uint32_t a = base + 2 * i, b = base + 2 * ((i + 1) % count);
+            const std::uint32_t idx[6] = {a, b, b + 1, a, b + 1, a + 1};
+            indices_.insert(indices_.end(), idx, idx + 6);
+        }
+        commands_.back().index_count += 3 * (count - 2) + 6 * count;
+        return;
+    }
     auto base = static_cast<std::uint32_t>(vertices_.size());
     std::uint32_t color = vertex_color(c);
     for (const Vec2 &p : points) vertices_.push_back({as<V>(p), {}, color});

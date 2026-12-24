@@ -97,6 +97,59 @@ TEST(draw_polyline) {
     CHECK(l.indices().empty());
 }
 
+TEST(draw_feathered) {
+    // What a pixel of the screen gets: the colour at its middle.
+    auto alpha = [](const DrawList &l, float x, float y) {
+        float a = 0;
+        for (std::size_t i = 0; i + 2 < l.indices().size(); i += 3) {
+            const Vertex &p = l.vertices()[l.indices()[i]], &q = l.vertices()[l.indices()[i + 1]],
+                         &r = l.vertices()[l.indices()[i + 2]];
+            float d = (q.pos.x - p.pos.x) * (r.pos.y - p.pos.y) - (r.pos.x - p.pos.x) * (q.pos.y - p.pos.y);
+            if (std::fabs(d) < 1e-6f) continue;
+            float u = ((x - p.pos.x) * (r.pos.y - p.pos.y) - (r.pos.x - p.pos.x) * (y - p.pos.y)) / d;
+            float v = ((q.pos.x - p.pos.x) * (y - p.pos.y) - (x - p.pos.x) * (q.pos.y - p.pos.y)) / d;
+            if (u < -1e-4f || v < -1e-4f || u + v > 1.0001f) continue;
+            auto of = [](const Vertex &w) { return static_cast<float>(w.color >> 24) / 255.0f; };
+            a = std::fmax(a, of(p) * (1 - u - v) + of(q) * u + of(r) * v);
+        }
+        return a;
+    };
+    DrawList l;
+    l.set_feather(1);
+    l.fill_rounded_rect(rect(10, 10, 20, 20), 6, red);
+    CHECK_NEAR(alpha(l, 20.5f, 10.5f), 1, 0.01);    // its straight sides are sharp
+    CHECK_NEAR(alpha(l, 20.5f, 9.5f), 0, 0.01);
+    CHECK_NEAR(alpha(l, 10.5f, 10.5f), 0, 0.01);
+    float edge = alpha(l, 11.5f, 11.5f);             // and the corner fades
+    CHECK(edge > 0.05f && edge < 0.95f);
+    l.clear();
+    l.stroke_rounded_rect(rect(10, 10, 20, 20), 6, 1, red);
+    CHECK_NEAR(alpha(l, 20.5f, 10.5f), 1, 0.01);
+    CHECK_NEAR(alpha(l, 20.5f, 9.5f), 0, 0.01);
+    CHECK_NEAR(alpha(l, 20.5f, 11.5f), 0, 0.01);
+    l.clear();
+    const Vec2 bent[] = {vec2(10, 10), vec2(20, 10), vec2(20, 20)};
+    l.polyline(bent, 2, red);
+    CHECK_NEAR(alpha(l, 15.5f, 9.5f), 1, 0.01);
+    CHECK_NEAR(alpha(l, 15.5f, 8.5f), 0, 0.01);
+    CHECK(alpha(l, 9.6f, 10.0f) > 0.8f && alpha(l, 7.9f, 10.0f) < 0.01f);    // a round end, outwards
+    l.clear();
+    const Vec2 left[] = {vec2(0, 0), vec2(0, 10), vec2(10, 10)}, right[] = {vec2(0, 0), vec2(10, 10), vec2(0, 10)};
+    for (auto way : {std::span(left), std::span(right)}) {   // either winding
+        l.clear();
+        l.fill_convex(way, red);
+        CHECK_NEAR(alpha(l, 0.5f, 6.5f), 1, 0.01);
+        CHECK_NEAR(alpha(l, -0.5f, 6.5f), 0, 0.01);
+    }
+}
+
+TEST(paint_on_whole_pixels) {
+    Paint p;
+    Painter fine(p.list, p.fonts, 1.25f);
+    fine.fill_rect(rect(0.3f, 0, 10, 1), red);    // 0.375 to 12.875 pixels, and 1.25 high
+    CHECK(is(as<Rect>(extent(p.list, 0)), 0, 0, 10.4f, 0.8f, 0.001f));
+}
+
 TEST(paint_in_order) {
     Paint p;
     Control &root = p.box(nullptr, rect(0, 0, 100, 100), red);

@@ -92,6 +92,7 @@ const Frame &Ui::frame(double now) {
         if (platform_) tell_platform(w);
         if (!w.shown) continue;
         w.list->clear();
+        w.list->set_feather(w.scale > 0.0f ? 1.0f / w.scale : 0.0f);
         Painter painter(*w.list, fonts_, w.scale);
         for (Control *root : router_.roots(w.id)) paint(*root, painter);
         DrawData &d = frame_.windows.emplace_back();

@@ -38,12 +38,28 @@ Color Painter::faded(Color c) const noexcept {
     return as<Color>(b);
 }
 
+/* On whole pixels of the screen, so that its sides are sharp: at least one of them wide and high.
+   (Not a circle, which would change its shape as it moves.) */
+basic::Rect Painter::sharp(Rect r_, float radius) const noexcept {
+    const basic::Rect r = window(r_);
+    if (is_empty(r) || !(scale_ > 0.0f) || !(r.w < 1.0e6f && r.h < 1.0e6f)) return r;
+    if (radius > 0.0f && std::fabs(r.w - r.h) < 0.01f && radius * now_.transform.scale * 2.0f >= r.w - 0.01f) return r;
+    auto on = [&](float v) { return std::round(v * scale_) / scale_; };
+    // (A thin one is as thick wherever it is.)
+    auto along = [&](float from, float size) {
+        const float wide = size * scale_ < 4.0f ? on(size) : on(from + size) - on(from);
+        return std::max(wide, 1.0f / scale_);
+    };
+    return {on(r.x), on(r.y), along(r.x, r.w), along(r.y, r.h)};
+}
+
 void Painter::fill_rect(Rect r, Color c, float radius) {
-    list_.fill_rounded_rect(as<Rect>(window(r)), radius * now_.transform.scale, faded(c));
+    list_.fill_rounded_rect(as<Rect>(sharp(r, radius)), radius * now_.transform.scale, faded(c));
 }
 void Painter::stroke_rect(Rect r, float width, Color c, float radius) {
-    float k = now_.transform.scale;
-    list_.stroke_rounded_rect(as<Rect>(window(r)), radius * k, width * k, faded(c));
+    float k = now_.transform.scale, line = width * k;
+    if (scale_ > 0.0f && line > 0.0f) line = std::max(std::round(line * scale_), 1.0f) / scale_;
+    list_.stroke_rounded_rect(as<Rect>(sharp(r, radius)), radius * k, line, faded(c));
 }
 void Painter::line(Vec2 a, Vec2 b, float width, Color c) {
     list_.line(as<Vec2>(window(a)), as<Vec2>(window(b)), width * now_.transform.scale, faded(c));
@@ -142,10 +158,23 @@ void Painter::text(std::string_view text, Rect r, const TextBox &how) {
 
 void Painter::box(const Control &control, Rect r, StyleName part, StateMask states) {
     float radius = control.style(style::radius, part, states).value_or(0.0f);
-    if (StyleResult b = control.style(style::background, part, states)) background(r, *b.value, radius);
     float width = control.style(style::border_width, part, states).value_or(0.0f);
-    if (width > 0.0f)
-        if (const Color *c = control.style(style::border_color, part, states).get<Color>()) stroke_rect(r, width, *c, radius);
+    const Color *line = width > 0.0f ? control.style(style::border_color, part, states).get<Color>() : nullptr;
+    if (StyleResult b = control.style(style::background, part, states)) {
+        // (Under a border that hides it, not out to its edge, where it would shine through.)
+        const bool under = line && radius > 0.0f && as<basic::Color>(*line).a == 255 && std::holds_alternative<Color>(*b.value);
+        const float in = under ? width * 0.5f : 0.0f;
+        auto q = as<basic::Rect>(r);
+        if (in > 0.0f && q.w > 2.0f * width && q.h > 2.0f * width) {
+            const basic::Rect s = sharp(r, radius);    // in the window
+            const float k = now_.transform.scale, by = in * k;
+            list_.fill_rounded_rect(rect(s.x + by, s.y + by, s.w - 2.0f * by, s.h - 2.0f * by), std::max(radius - in, 0.0f) * k,
+                                    faded(std::get<Color>(*b.value)));
+        } else {
+            background(r, *b.value, radius);
+        }
+    }
+    if (line) stroke_rect(r, width, *line, radius);
 }
 
 void Painter::focus_ring(const Control &control, Rect r_) {
