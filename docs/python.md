@@ -24,6 +24,7 @@ import finlet as ui
 - `Shortcut("ctrl+s", f)`; Ctrl is Command on a Mac. `scope=` limits it to when the focus is inside
   a control, `owner=` to a control's window. `MenuBar` makes those of its items.
 - `ask_open_file`, `ask_save_file`, `copy_text`, `open_url`, `load_font`, `message`, `toast`.
+  Load only fonts that you trust: a font file is not checked against a harmful one.
 
 In a game or another program that an engine runs, `EngineApp()` stands for `App`: the engine has the
 loop and opens the windows, and `app.window(number)` is the one it calls `number`. The rest is the
@@ -138,7 +139,7 @@ control takes a value of its own with `set_number("radius", 4.0)` and `set_color
 
 `Bitmap(width, height)` is a picture that the program changes: `fill`, `flood`, `blend` (layers, and
 pasting), `read` and `write` (an undo step keeps what `read` gave), `copy`, `save` (PNG), and
-`load_bitmap(path)`. Free the big ones with `free()`.
+`load_bitmap(path)`, of at most 64 million pixels. Free the big ones with `free()`.
 
 `Stroke(bitmap, brush, x, y, pressure)` paints a line with `to(x, y, pressure)`. A `Brush` has a
 colour, a size, `hardness`, `spacing`, `flow`, a blend mode (`erase` among them), and `thin`, the part

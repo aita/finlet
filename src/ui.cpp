@@ -1,14 +1,15 @@
 #include "finlet/ui.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace finlet {
 
 Ui::Ui(Platform *platform, StylesRef styles) : platform_(platform), tree_(std::move(styles)), router_(tree_) {}
 
 Ui::Window *Ui::find(WindowId window) noexcept {
-    for (Window &w : windows_)
-        if (w.id == window) return &w;
+    for (const auto &w : windows_)
+        if (w->id == window) return w.get();
     return nullptr;
 }
 const Ui::Window *Ui::find(WindowId window) const noexcept { return const_cast<Ui *>(this)->find(window); }
@@ -16,10 +17,11 @@ const Ui::Window *Ui::find(WindowId window) const noexcept { return const_cast<U
 void Ui::set_window(WindowId window, Vec2 size, float scale) {
     Window *w = find(window);
     if (!w) {
-        w = &windows_.emplace_back();
+        w = windows_.emplace_back(std::make_unique<Window>()).get();
         w->id = window;
         w->list = std::make_unique<DrawList>();
     }
+    std::erase(leaving_, window);
     w->size = as<basic::Vec2>(size);
     w->scale = scale > 0.0f ? scale : 1.0f;
     router_.set_window_size(window, size);
@@ -28,8 +30,13 @@ void Ui::set_window_shown(WindowId window, bool shown) noexcept {
     if (Window *w = find(window)) w->shown = shown;
 }
 void Ui::forget_window(WindowId window) {
+    if (framing_) {
+        if (find(window) && std::find(leaving_.begin(), leaving_.end(), window) == leaving_.end())
+            leaving_.push_back(window);
+        return;
+    }
     router_.forget_window(window);
-    std::erase_if(windows_, [window](const Window &w) { return w.id == window; });
+    std::erase_if(windows_, [window](const auto &w) { return w->id == window; });
 }
 Vec2 Ui::window_size(WindowId window) const noexcept {
     const Window *w = find(window);
@@ -64,12 +71,15 @@ bool Ui::handle(const Event &event) {
 }
 
 const Frame &Ui::frame(double now) {
+    if (framing_) return frame_;    // (from a draw)
     if (answer_) handle(*std::exchange(answer_, std::nullopt));
     router_.update(now);
     fonts_.begin_frame();
     frame_.textures.clear();
     frame_.windows.clear();
-    for (Window &w : windows_) {
+    framing_ = true;
+    for (std::size_t i = 0; i < windows_.size(); ++i) {
+        Window &w = *windows_[i];
         if (platform_) tell_platform(w);
         if (!w.shown) continue;
         w.list->clear();
@@ -80,6 +90,11 @@ const Frame &Ui::frame(double now) {
         d.size = w.size;
         d.scale = w.scale;
         d.lists.push_back(w.list.get());
+    }
+    framing_ = false;
+    for (WindowId id : std::exchange(leaving_, {})) {
+        std::erase_if(frame_.windows, [id](const DrawData &d) { return d.window == id; });
+        forget_window(id);
     }
     textures_.collect(frame_.textures);
     fonts_.end_frame(frame_.textures);
@@ -133,15 +148,16 @@ void Ui::stop_text_input(const Control &control) noexcept {
 }
 
 bool Ui::paste(Control &control) {
-    for (const Window &w : windows_) {
-        if (router_.focused(w.id) != &control) continue;
+    for (const auto &w : windows_) {
+        const WindowId id = w->id;
+        if (router_.focused(id) != &control) continue;
         pasting_ = control.id();
         if (platform_) {
-            platform_->request_clipboard_text(w.id);
+            platform_->request_clipboard_text(id);
         } else {
             Event e;
             e.type = EventType::clipboard_text;
-            e.window = w.id;
+            e.window = id;
             e.text = clipboard_;
             answer_ = std::move(e);
         }

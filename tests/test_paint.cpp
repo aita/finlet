@@ -220,3 +220,28 @@ TEST(paint_scroll_bars) {
     CHECK(is(as<Rect>(extent(p.list, 1)), 94, 0, 6, 100, 0.01f));
     CHECK_EQ(colours(p.list).size(), 3);
 }
+
+TEST(a_draw_cannot_change_the_tree) {
+    struct Rude : ControlDelegate {
+        Control *other = nullptr, *box = nullptr;
+        int refused = 0;
+        void draw(Control &c, Painter &) override {
+            Tree &t = c.tree();
+            refused += !t.destroy(*other);
+            refused += !t.detach(*other);
+            refused += !t.add_child(*box, c);
+            refused += !t.layout(c.root(), vec2(10, 10));
+        }
+    } rude;
+    Paint p;
+    Control &root = p.box(nullptr, rect(0, 0, 100, 100), red);
+    Control &first = p.tree.create(LayoutKind::place, &rude);
+    p.tree.add_child(root, first);
+    rude.other = &p.box(&root, rect(0, 0, 10, 10), blue);
+    rude.box = &p.box(&root, rect(20, 0, 10, 10), green);
+    const ControlId other = rude.other->id();
+    p.draw(root);
+    CHECK_EQ(rude.refused, 4);
+    CHECK(p.tree.get(other) && first.parent() == &root);
+    CHECK(p.tree.destroy(*rude.other) && !p.tree.get(other));    // now it can
+}

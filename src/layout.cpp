@@ -689,7 +689,7 @@ bool Tree::needs_layout(const Control &root, Vec2 canvas) const noexcept {
 }
 
 bool Tree::layout(Control &root, Vec2 canvas) {
-    if (measuring_ || !needs_layout(root, canvas)) return false;
+    if (measuring_ || painting_ || !needs_layout(root, canvas)) return false;
     LayoutPass::run(root, usable(as<V>(canvas)));
     return true;
 }

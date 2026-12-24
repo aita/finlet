@@ -128,3 +128,47 @@ TEST(ui_clipboard_of_its_own) {
     ui.frame(1);
     CHECK(typed.text == "abc");
 }
+
+TEST(windows_may_come_and_go_while_a_frame_is_drawn) {
+    struct Opens : ControlDelegate {
+        Ui *ui = nullptr;
+        void draw(Control &, Painter &p) override {
+            for (WindowId w = 10; w < 40; ++w) ui->set_window(w, vec2(10, 10), 1.0f);
+            ui->forget_window(0);
+            ui->forget_window(1);
+            ui->forget_window(39);
+            CHECK(ui->frame(0.0).windows.size() < 2);    // (not again)
+            p.fill_rect(rect(0, 0, 5, 5), rgba8(1, 2, 3));
+        }
+    } opens;
+    Ui ui;
+    opens.ui = &ui;
+    ui.set_window(0, vec2(100, 100), 1.0f);
+    ui.set_window(1, vec2(100, 100), 1.0f);
+    ui.router().add_root(ui.tree().create(LayoutKind::place, &opens), 0);
+    const Frame &f = ui.frame(0.0);
+    CHECK(!ui.has_window(0) && !ui.has_window(1) && !ui.has_window(39) && ui.has_window(38));
+    CHECK_EQ(f.windows.size(), 29u);
+    for (const DrawData &d : f.windows) CHECK(d.window >= 10 && d.window < 39 && !d.lists.empty() && d.lists[0]->indices().empty());
+}
+
+TEST(a_platform_may_answer_at_once) {
+    struct Eager : Calls {
+        Ui *ui = nullptr;
+        void set_cursor(WindowId w, Cursor c) override {
+            Calls::set_cursor(w, c);
+            for (WindowId n = 10; n < 30; ++n) ui->set_window(n, vec2(10, 10), 1.0f);
+            ui->forget_window(w);
+        }
+    } eager;
+    Ui ui(&eager);
+    eager.ui = &ui;
+    ui.set_window(0, vec2(100, 100), 1.0f);
+    Control &c = ui.tree().create();
+    c.set_size(vec2(50, 50));
+    c.set_cursor(Cursor::text);
+    ui.router().add_root(c, 0);
+    ui.handle(pointer(EventType::pointer_move, 0, 5, 5));
+    ui.frame(0.0);
+    CHECK(!ui.has_window(0) && ui.has_window(10));
+}

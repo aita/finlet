@@ -529,8 +529,8 @@ public:
     bool set_default_theme(ThemeRef v);
 
     /* The changes below return false, and do nothing, for controls of another tree
-       or being destroyed, and while a layout runs (except inside a control whose
-       ControlDelegate::arrange is running). */
+       or being destroyed, while a layout runs (except inside a control whose
+       ControlDelegate::arrange is running), and while the tree is painted. */
 
     static constexpr std::size_t at_end = static_cast<std::size_t>(-1);
     /* Puts `child` in `parent` at `index` (counted without the child itself; past
@@ -561,6 +561,7 @@ public:
 private:
     friend class Control;
     friend struct LayoutPass;
+    friend void paint(Control &root, Painter &painter);
 
     struct Slot {
         Control *control = nullptr;
@@ -584,6 +585,7 @@ private:
     std::size_t count_ = 0;
     std::uint64_t pass_ = 0;            // the last pass's number
     bool measuring_ = false;            // a pass runs (a layout, or a measurement alone)
+    bool painting_ = false;             // `paint` walks it
     Control *arranging_ = nullptr;      // whose ControlDelegate::arrange runs
 };
 

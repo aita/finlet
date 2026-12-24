@@ -193,3 +193,14 @@ TEST(textures_send_what_changed) {
     t.collect(out);
     CHECK_EQ(out.size(), 1);
 }
+
+TEST(a_picture_with_too_many_pixels_is_not_read) {
+    const Vector<std::uint8_t> file = Bitmap(20, 10).encode_png();
+    CHECK(Bitmap::decode(file, 199).pixels().empty());
+    CHECK_EQ(Bitmap::decode(file, 200).width(), 20u);
+    // A small file that says it is 16384 x 16384.
+    Vector<std::uint8_t> bmp(58);
+    bmp[0] = 'B', bmp[1] = 'M', bmp[10] = 54, bmp[14] = 40, bmp[26] = 1, bmp[28] = 24;
+    bmp[19] = bmp[23] = 0x40;
+    CHECK(Bitmap::decode(bmp).pixels().empty());
+}

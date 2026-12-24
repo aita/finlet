@@ -75,6 +75,7 @@ if(FINLET_TESTS)
         tests/test_gestures.cpp
         tests/test_config.cpp
         tests/test_layout.cpp
+        tests/test_random.cpp
         tests/test_router.cpp
         tests/test_scroll.cpp
         tests/test_style.cpp

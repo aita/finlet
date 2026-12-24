@@ -294,10 +294,13 @@ void Router::drop_press(std::uint64_t pointer, PointerButton button) {
     if (Control *c = tree_.get(old)) send(*c, e, Phase::target, at);
 }
 
-/* The control to tell of a held button; one that was hidden or disabled loses it. */
+/* The control to tell of a held button; one that was hidden, disabled or taken out of its
+   window loses it. */
 Control *Router::usable_holder(std::uint64_t pointer, PointerButton button) {
-    Control *c = holder(pointer, button);
-    if (!c || (!c->disabled() && c->shown())) return c;
+    Pointer *p = find(pointer);
+    const Press *x = p ? find(*p, button) : nullptr;
+    Control *c = x ? tree_.get(x->holder) : nullptr;
+    if (!c || (shows(*c) && !c->disabled() && c->shown())) return c;
     give(pointer, button, {});
     return nullptr;
 }

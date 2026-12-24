@@ -493,8 +493,9 @@ class Control:
     def remove(self) -> None:
         """Takes it out of its parent, or its window."""
         parent = self.parent
+        if parent is not None and lib.fin_control_detach(self.id) == 0:
+            raise RuntimeError("a control cannot be taken out while its tree is measured or drawn")
         lib.fin_root_remove(self.id)
-        lib.fin_control_detach(self.id)
         if parent is not None:
             parent.children.remove(self)
 
@@ -503,10 +504,15 @@ class Control:
         if not self.alive:
             return
         parent = self.parent
-        if parent is not None:
-            parent.children.remove(self)
         controls[self.id] = self
-        lib.fin_control_destroy(self.id)
+        if lib.fin_control_destroy(self.id) == 0:
+            if self.alive:
+                raise RuntimeError(
+                    "a control cannot be destroyed while its tree is measured or drawn"
+                )
+            return  # (it is being destroyed)
+        if parent is not None and self in parent.children:
+            parent.children.remove(self)
 
     def show_in(self, window: int) -> None:
         """Makes it a root of a window, by the window's number: over what is there already."""

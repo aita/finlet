@@ -1,5 +1,6 @@
 #include "finlet/paint.hpp"
 
+#include <utility>
 #include <algorithm>
 #include <cmath>
 
@@ -207,12 +208,16 @@ void paint_control(Control &c, Painter &p) {
 }  // namespace
 
 void paint(Control &root, Painter &painter) {
+    // A draw must not change the tree under this walk: refused as in a layout.
+    Tree &tree = root.tree();
+    const bool painting = std::exchange(tree.painting_, true);
     Transform t = root.root_transform();
     painter.save();
     painter.translate(vec2(t.x, t.y));
     painter.zoom(t.scale);
     paint_control(root, painter);
     painter.restore();
+    tree.painting_ = painting;
 }
 
 void ControlDelegate::draw(Control &control, Painter &painter) {

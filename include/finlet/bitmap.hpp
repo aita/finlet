@@ -97,8 +97,10 @@ public:
     PixelRect blend(const Bitmap &from, PixelRect part, std::int32_t x, std::int32_t y, float opacity = 1.0f,
                     BlendMode mode = BlendMode::normal) noexcept;
 
-    /* A picture file's bytes: PNG, JPEG, BMP or GIF. Empty when it cannot be read. */
-    static Bitmap decode(std::span<const std::uint8_t> file);
+    /* A picture file's bytes: PNG, JPEG, BMP or GIF. Empty when it cannot be read, or has more
+       pixels than that: a small file may ask for a lot of memory. */
+    static constexpr std::uint64_t usual_pixels = std::uint64_t{1} << 26;    // 256 MiB of them
+    static Bitmap decode(std::span<const std::uint8_t> file, std::uint64_t max_pixels = usual_pixels);
     /* As a PNG file. */
     Vector<std::uint8_t> encode_png() const;
 

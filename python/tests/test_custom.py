@@ -107,7 +107,40 @@ def test_timers() -> None:
     app.end()
 
 
+class Rude(ui.Control):
+    """Tries to destroy another control in its draw."""
+
+    def __init__(self, other: ui.Control) -> None:
+        super().__init__()
+        self.other = other
+        self.errors = 0
+
+    def draw(self, p: ui.Painter) -> None:
+        try:
+            self.other.destroy()
+        except RuntimeError:
+            self.errors += 1
+        try:
+            self.other.remove()
+        except RuntimeError:
+            self.errors += 1
+
+
+def test_no_changes_in_draw() -> None:
+    app = ui.TestApp()
+    other = ui.Panel()
+    rude = Rude(other)
+    app.root.add(rude, other)
+    app.frame()
+    assert rude.errors >= 2 and other.alive and other.parent is not None
+    rude.destroy()
+    other.destroy()
+    assert not other.alive and app.root.children == []
+    app.end()
+
+
 def main() -> None:
+    test_no_changes_in_draw()
     test_custom()
     test_theme()
     test_timers()

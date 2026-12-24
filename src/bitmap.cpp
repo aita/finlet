@@ -267,11 +267,12 @@ PixelRect Bitmap::blend(const Bitmap &from, PixelRect part, std::int32_t x, std:
     return r;
 }
 
-Bitmap Bitmap::decode(std::span<const std::uint8_t> file) {
+Bitmap Bitmap::decode(std::span<const std::uint8_t> file, std::uint64_t max_pixels) {
     int w = 0, h = 0, channels = 0;
     if (file.empty() || file.size() > 0x7FFFFFFF) return {};
     if (!stbi_info_from_memory(file.data(), static_cast<int>(file.size()), &w, &h, &channels) || w <= 0 || h <= 0 ||
-        w > static_cast<int>(max_side) || h > static_cast<int>(max_side))
+        w > static_cast<int>(max_side) || h > static_cast<int>(max_side) ||
+        static_cast<std::uint64_t>(w) * static_cast<std::uint64_t>(h) > max_pixels)
         return {};
     stbi_uc *pixels = stbi_load_from_memory(file.data(), static_cast<int>(file.size()), &w, &h, &channels, 4);
     if (!pixels) return {};

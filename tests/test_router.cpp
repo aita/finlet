@@ -4,6 +4,7 @@
 
 #include "controls.hpp"
 #include "finlet/router.hpp"
+#include "pointing.hpp"
 
 using namespace controls;
 
@@ -510,4 +511,35 @@ TEST(resizing_the_window_lays_its_roots_out_again) {
     u.router.handle(e);
     u.router.update(0);
     CHECK(is(u.root.rect(), 0, 0, 500, 200));
+}
+
+TEST(a_held_control_that_is_taken_out_gets_cancel) {
+    using pointing::Pointing;
+    for (int how = 0; how < 3; ++how) {
+        Pointing p;
+        Control &root = p.make('r', nullptr, 0, 0, 200, 200);
+        Control &c = p.make('c', &root, 10, 10, 50, 50);
+        p.down(20, 20);
+        CHECK(p.router.is_held(c));
+        p.took();
+        if (how == 0) p.tree.detach(c);
+        else p.router.remove_root(root);
+        if (how == 2) p.up(20, 20);
+        else p.router.update(0.0);
+        CHECK(pointing::same(p.took(), "c:cancel"));
+        CHECK(!p.router.is_held(c) && !(c.states() & state::held));
+        if (how == 0) p.tree.add_child(root, c);
+        else p.router.add_root(root);
+        p.up(20, 20);
+        CHECK(pointing::same(p.took(), ""));
+    }
+    // Moved to another parent within a frame, it keeps the button.
+    Pointing p;
+    Control &root = p.make('r', nullptr, 0, 0, 200, 200);
+    Control &box = p.make('b', &root, 100, 0, 100, 100);
+    Control &c = p.make('c', &root, 10, 10, 50, 50);
+    p.down(20, 20);
+    p.tree.add_child(box, c);
+    p.router.update(0.0);
+    CHECK(p.router.is_held(c));
 }

@@ -54,6 +54,8 @@ public:
     void set_window(WindowId window, Vec2 size, float scale);
     /* One that is minimised or covered is left out of the frames. */
     void set_window_shown(WindowId window, bool shown) noexcept;
+    /* During `frame` (from a draw, or a Platform's answer): at its end, and the frame is
+       without the window. */
     void forget_window(WindowId window);
     bool has_window(WindowId window) const noexcept { return find(window) != nullptr; }
     Vec2 window_size(WindowId window) const noexcept;
@@ -103,7 +105,9 @@ private:
     Router router_;
     Fonts fonts_;
     Textures textures_;
-    Vector<Window> windows_;
+    Vector<std::unique_ptr<Window>> windows_;    // (a frame may add some)
+    Vector<WindowId> leaving_;                   // forgotten while `frame` runs
+    bool framing_ = false;
     TextInput input_;
     ControlId pasting_;
     std::string clipboard_;            // without a platform

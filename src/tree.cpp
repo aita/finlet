@@ -329,7 +329,7 @@ Control *Tree::get(ControlId id) const noexcept {
 }
 
 bool Tree::may_change(const Control &c) const noexcept {
-    if (&c.tree_ != this || c.dying_) return false;
+    if (&c.tree_ != this || c.dying_ || painting_) return false;
     if (!measuring_) return true;
     if (!arranging_ || &c == arranging_) return false;
     return c.inside(*arranging_) || &const_cast<Control &>(c).root() != &arranging_->root();
