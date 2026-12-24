@@ -20,7 +20,7 @@ from finlet.control import (
 from finlet.widgets import draw_arrow, draw_cross
 
 EDGE: Final = 5.0  # how wide the sides are that resize an InnerWindow
-SHADOW: Final = 14
+SHADOW: Final = 24
 KEEP: Final = 40.0  # so much of an InnerWindow stays where the pointer can get it
 
 
@@ -349,16 +349,21 @@ class InnerWindow(Control):
         r = self.style_number("radius")
         shade = self.style_color("background", 0, "shadow")
         if shade != 0:
-            for i in range(SHADOW, 0, -1):
+            for i in range(SHADOW, 0, -2):  # (softer the further it is, and more below)
                 by = float(i)
-                p.rect(-by, 4.0 - by, w + 2.0 * by, h + 2.0 * by, shade, r + by)
-        p.box(self, "", 0.0, 0.0, w, h)
-        p.box(self, "bar", 1.0, 1.0, max(w - 2.0, 0.0), (h if self.folded else top) - 2.0)
-        if not self.folded and r > 0.0:  # square below, where the body goes on
-            c = self.style_color("background", 0, "bar")
-            p.rect(1.0, top - r - 1.0, max(w - 2.0, 0.0), r, c)
-        edge = self.style_color("border_color")
-        p.outline(0.0, 0.0, w, h, self.style_number("border_width"), edge, r)
+                p.rect(-by, 10.0 - by, w + 2.0 * by, h + 2.0 * by, shade, r + by)
+        # The grounds end under the border, so that only that makes the edge.
+        line = self.style_number("border_width")
+        by = line * 0.5
+        wide = max(w - line, 0.0)
+        bar = self.style_color("background", 0, "bar")
+        if self.folded:
+            p.rect(by, by, wide, h - line, bar, r - by)
+        else:
+            p.rect(by, by, wide, h - line, self.style_color("background"), r - by)
+            p.rect(by, by, wide, top - by, bar, r - by)
+            p.rect(by, top - r, wide, r, bar)
+        p.outline(0.0, 0.0, w, h, line, self.style_color("border_color"), r)
         look = self.text_look("bar")
         look.color = self.title_color()
         room = max(w - 20.0 - self._buttons_width(), 0.0)
