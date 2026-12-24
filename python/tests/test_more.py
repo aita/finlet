@@ -434,7 +434,7 @@ def test_looks() -> None:
     tabs.add_page(ui.TabPage("B"))
     app.root.add(tabs.options(anchor="full"))
     heights: list[float] = []
-    for look in ("standard", "desktop", "material"):
+    for look in ("tide", "slate", "coral"):
         for light in (False, True):
             ui.set_theme(ui.default_theme(light, look))
             app.frame()

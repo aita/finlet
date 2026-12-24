@@ -28,14 +28,14 @@ void declare_widget_styles(Styles &styles);
 
 enum class ThemeKind : unsigned char { dark, light };
 enum class ThemeLook : unsigned char {
-    standard,
-    desktop,     // as on desktop systems: small, square, with lines around things
-    material,    // after Material Design: round and roomy, mostly without lines
+    tide,
+    slate,    // as on desktop systems: small, square, with lines around things
+    coral,    // after Material Design: round and roomy, mostly without lines
 };
 
 /* The themes that come with Finlet, drawn with shapes only. They declare the widgets' names,
    and give every one of their colours through variables ("accent", "fill", "text", ...). */
-ThemeRef default_theme(const StylesRef &styles, ThemeKind kind = ThemeKind::dark, ThemeLook look = ThemeLook::standard);
+ThemeRef default_theme(const StylesRef &styles, ThemeKind kind = ThemeKind::dark, ThemeLook look = ThemeLook::tide);
 
 /* Finds the picture a theme names; false when there is none. */
 class ThemeImages {

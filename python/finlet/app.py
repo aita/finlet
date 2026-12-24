@@ -529,12 +529,12 @@ def load_font(path: str, family: str = "", face: int = 0) -> int:
 # ---- themes ----
 
 
-LOOKS: Final = ("standard", "desktop", "material")
+LOOKS: Final = ("tide", "slate", "coral")
 
 
-def default_theme(light: bool = False, look: str = "standard") -> int:
-    """A theme that comes with Finlet. `look`: "standard", "desktop" (small and square, as on
-    desktop systems) or "material" (round and roomy, after Material Design)."""
+def default_theme(light: bool = False, look: str = "tide") -> int:
+    """A theme that comes with Finlet. `look`: "tide", "slate" (small and square, as on
+    desktop systems) or "coral" (round and roomy, after Material Design)."""
     n: int = lib.fin_theme_default(1 if light else 0, name_index(LOOKS, look, "look"))
     return n
 

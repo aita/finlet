@@ -952,7 +952,7 @@ fin_text_look fin_style_text(Id control, int part, long long states) {
 }
 int fin_theme_default(int light, int look) {
     if (!ui()) return 0;
-    const ThemeLook as = look == 1 ? ThemeLook::desktop : look == 2 ? ThemeLook::material : ThemeLook::standard;
+    const ThemeLook as = look == 1 ? ThemeLook::slate : look == 2 ? ThemeLook::coral : ThemeLook::tide;
     return keep(default_theme(ui()->tree().styles(), light ? ThemeKind::light : ThemeKind::dark, as));
 }
 int fin_theme_parse(const char *json, int base) {

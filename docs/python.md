@@ -150,8 +150,8 @@ Colours are numbers, `0xRRGGBBAA`; `rgb(r, g, b)` and `color("#rrggbb")` make th
 
 ## Themes
 
-`set_theme(default_theme(light=True))`; `default_theme(look="desktop")` is small and square, as on
-desktop systems, and `look="material"` round and roomy, after Material Design. Or a theme of JSON over
+`set_theme(default_theme(light=True))`; `default_theme(look="slate")` is small and square, as on
+desktop systems, and `look="coral"` round and roomy, after Material Design. Or a theme of JSON over
 one of them:
 
 ```python

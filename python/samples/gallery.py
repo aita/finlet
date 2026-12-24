@@ -205,7 +205,7 @@ def main() -> None:
     app = ui.App("Finlet gallery", 860.0, 560.0)
     tuning = Tuning()
     light = ui.MenuItem("Light theme")
-    looks = [ui.MenuItem("Standard", checked=True), ui.MenuItem("Desktop"), ui.MenuItem("Material")]
+    looks = [ui.MenuItem("Tide", checked=True), ui.MenuItem("Slate"), ui.MenuItem("Coral")]
 
     def set_look() -> None:
         for look in looks:

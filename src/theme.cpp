@@ -390,7 +390,7 @@ constexpr std::string_view widget_rules = R"({"rules": {
     "Collapsing": {"radius": 5, "padding": [6, 5]},
     "Collapsing:hover": {"background": "$hover"},
     "InnerWindow": {"background": "$panel_solid", "radius": 8.5, "border_color": "$edge", "border_width": 1, "tab_height": 32},
-    "InnerWindow::shadow": {"background": "#00000003"},
+    "InnerWindow::shadow": {"background": "#00000022"},
     "InnerWindow:disabled::bar": {"text_color": "$text_dim"},
     "FrameButton:hover": {"background": "$hover"}, "FrameButton:held": {"background": "$fill_held"},
     "FrameButton.close:hover": {"background": "#c42b1c", "text_color": "#ffffff"},
@@ -416,7 +416,7 @@ constexpr std::string_view widget_rules = R"({"rules": {
 }})";
 
 // Over the above: like the widgets of desktop systems, small and square.
-constexpr std::string_view desktop_dark_vars = R"({"vars": {
+constexpr std::string_view slate_dark_vars = R"({"vars": {
     "text": "#ececec", "text_dim": "#909090", "text_off": "#808080", "text_soft": "#c4c4c4",
     "accent": "#3b8fd6", "accent_hover": "#55a2e2", "accent_held": "#2f79b8", "accent_off": "#5a5f64",
     "accent_soft": "#3b8fd670", "selected": "#2d74b0", "on_accent": "#ffffff", "ring": "#6bb4ec", "link": "#6bb4ec",
@@ -427,7 +427,7 @@ constexpr std::string_view desktop_dark_vars = R"({"vars": {
     "good": "#3b8fd6", "bad": "#e06c6c", "hover": "#ffffff14", "bar": "#ffffff48", "bar_hover": "#ffffff80", "bar_track": "#00000030",
     "shade": "#00000080"
 }})";
-constexpr std::string_view desktop_light_vars = R"({"vars": {
+constexpr std::string_view slate_light_vars = R"({"vars": {
     "text": "#1c1c1c", "text_dim": "#8c8c8c", "text_off": "#a0a0a0", "text_soft": "#4c4c4c",
     "accent": "#2f83c5", "accent_hover": "#4395d5", "accent_held": "#266ca4", "accent_off": "#b4bcc4",
     "accent_soft": "#2f83c550", "selected": "#2f83c5", "on_accent": "#ffffff", "ring": "#5aa5de", "link": "#1f6aa5",
@@ -438,7 +438,7 @@ constexpr std::string_view desktop_light_vars = R"({"vars": {
     "good": "#2f83c5", "bad": "#c93a3a", "hover": "#00000010", "bar": "#00000048", "bar_hover": "#00000080", "bar_track": "#0000000c",
     "shade": "#00000050"
 }})";
-constexpr std::string_view desktop_rules = R"({"rules": {
+constexpr std::string_view slate_rules = R"({"rules": {
     "*": {"text_size": 13}, "*::focus_ring": {"border_width": 1},
     "Flex": {"gap": 6}, "Grid": {"gap": 6},
     "Panel": {"radius": 3},
@@ -476,7 +476,7 @@ constexpr std::string_view desktop_rules = R"({"rules": {
     "Dialog": {"radius": 4, "padding": 14, "gap": 12}
 }})";
 // Over the first: after Material Design, round and roomy.
-constexpr std::string_view material_dark_vars = R"({"vars": {
+constexpr std::string_view coral_dark_vars = R"({"vars": {
     "text": "#e6e1e9", "text_dim": "#938f99", "text_off": "#77737d", "text_soft": "#cac4d0",
     "accent": "#cfbcff", "accent_hover": "#dccdff", "accent_held": "#bfa8f7", "accent_off": "#4b4751",
     "accent_soft": "#cfbcff48", "selected": "#4a4458", "on_accent": "#37265e", "ring": "#cfbcff", "link": "#cfbcff",
@@ -487,7 +487,7 @@ constexpr std::string_view material_dark_vars = R"({"vars": {
     "good": "#cfbcff", "bad": "#f2b8b5", "hover": "#e6e1e914", "bar": "#e6e1e948", "bar_hover": "#e6e1e980", "bar_track": "#00000000",
     "shade": "#00000090", "on_selected": "#e8def8"
 }})";
-constexpr std::string_view material_light_vars = R"({"vars": {
+constexpr std::string_view coral_light_vars = R"({"vars": {
     "text": "#1d1b20", "text_dim": "#79747e", "text_off": "#a29ea6", "text_soft": "#49454f",
     "accent": "#65558f", "accent_hover": "#76659f", "accent_held": "#55467c", "accent_off": "#cac5cd",
     "accent_soft": "#65558f40", "selected": "#e4d9f7", "on_accent": "#ffffff", "ring": "#65558f", "link": "#65558f",
@@ -498,7 +498,7 @@ constexpr std::string_view material_light_vars = R"({"vars": {
     "good": "#65558f", "bad": "#b3261e", "hover": "#1d1b2012", "bar": "#1d1b2048", "bar_hover": "#1d1b2080", "bar_track": "#00000000",
     "shade": "#00000060", "on_selected": "#1d192b"
 }})";
-constexpr std::string_view material_rules = R"({"rules": {
+constexpr std::string_view coral_rules = R"({"rules": {
     "Flex": {"gap": 10}, "Grid": {"gap": 10},
     "Panel": {"radius": 12, "border_width": 0},
     "Button": {"radius": 20, "padding": [20, 8], "border_width": 0},
@@ -590,12 +590,12 @@ ThemeRef default_theme(const StylesRef &styles, ThemeKind kind, ThemeLook look) 
     auto over = [&](std::string_view json) {
         if (theme) theme = parse_theme(styles, json, error, theme.get());
     };
-    if (look == ThemeLook::desktop) {
-        over(desktop_rules);
-        over(light ? desktop_light_vars : desktop_dark_vars);
-    } else if (look == ThemeLook::material) {
-        over(material_rules);
-        over(light ? material_light_vars : material_dark_vars);
+    if (look == ThemeLook::slate) {
+        over(slate_rules);
+        over(light ? slate_light_vars : slate_dark_vars);
+    } else if (look == ThemeLook::coral) {
+        over(coral_rules);
+        over(light ? coral_light_vars : coral_dark_vars);
     } else {
         over(light ? light_vars : dark_vars);
     }

@@ -261,7 +261,7 @@ TEST(paint_text) {
 TEST(paint_scroll_bars) {
     ScrollDelegate bars;    // (outlives the tree)
     Paint p;
-    p.tree.set_default_theme(default_theme(p.tree.styles(), ThemeKind::dark, ThemeLook::desktop));    // (it shows the track)
+    p.tree.set_default_theme(default_theme(p.tree.styles(), ThemeKind::dark, ThemeLook::slate));    // (it shows the track)
     Control &scroll = p.tree.create(LayoutKind::scroll, &bars);
     scroll.set_type(p.tree.styles()->find("Scroll"));
     scroll.set_size(vec2(100, 100));
