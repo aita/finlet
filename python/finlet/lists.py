@@ -17,7 +17,9 @@ class Rows(Control):
 
     def content_size(self, width: float) -> tuple[float, float]:
         v = self.view
-        return 0.0, float(v.count()) * v.row_height if v is not None else 0.0
+        if v is None:
+            return 0.0, 0.0
+        return v.row_width(), float(v.count()) * v.row_height
 
     def ui_event(self, e: UIEvent) -> bool:
         v = self.view
@@ -71,6 +73,7 @@ class ListView(Scroll):
         self.on_select = on_select
         self.on_activate = on_activate
         self.on_move = on_move
+        self.on_pick: Callable[[int], None] | None = None  # a click on a row, chosen or not
         self.multiple = multiple
         self.row_height = row_height
         self.selection: set[int] = set()
@@ -97,6 +100,10 @@ class ListView(Scroll):
         p.text_box(
             self.items[i], x + 6.0, y, max(width - 12.0, 0.0), height, look, overflow="ellipsis"
         )
+
+    def row_width(self) -> float:
+        """The least width that a row needs."""
+        return 0.0
 
     # ---- the choice ----
 
@@ -171,7 +178,10 @@ class ListView(Scroll):
             self._dragged = i if e.button == "left" and i < self.count() else -1
             return e.button == "left"
         if e.kind == "click" and e.button == "left":
-            if e.clicks == 2 and i < self.count():
+            on_pick = self.on_pick
+            if on_pick is not None and 0 <= i < self.count():
+                on_pick(i)
+            elif e.clicks == 2 and i < self.count():
                 self.activate(i)
             return True
         if e.kind == "drag" and self.on_move is not None and self._dragged >= 0:

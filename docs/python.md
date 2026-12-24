@@ -38,7 +38,7 @@ control:
 
 | Options | |
 |---|---|
-| `x`, `y`, `width`, `height` | the place and the size asked for |
+| `x`, `y`, `width`, `height` | the place and the size in a window or a `Panel`; boxes and grids place what is in them themselves |
 | `min_width`, `min_height`, `max_width`, `max_height` | limits |
 | `anchor`, `set_offset` | what it fills of a `Panel`: `full`, `center`, `top_left`, `bottom_wide`, ... |
 | `grow`, `shrink`, `basis`, `align_self`, `justify_self` | in a `Flex` or a `Grid` |
@@ -50,9 +50,30 @@ Containers: `Panel` (by anchors), `HBox`, `VBox`, `Flex`, `Grid`, `Center`, `Spa
 `Split` (panes with lines to drag), `Tabs` with `TabPage`s, `DockSpace` with `DockPanel`s (below), `Dialog`.
 
 Widgets: `Label`, `Button`, `Checkbox`, `Toggle`, `RadioButton` with a `RadioGroup`, `Slider`,
-`ProgressBar`, `Separator`, `Dropdown`, `TextInput` (one line or several, passwords, input methods,
-undo), `NumberField`, `SpinBox`, `ColorField`, `ColorPicker`, `ColorSwatch`, `ListView`, `TreeView`,
-`MenuBar`, `popup_menu`, `Picture`, `Canvas`, `Drawing`.
+`RangeSlider`, `ProgressBar`, `Spinner`, `Separator` (with a title or without), `Dropdown`,
+`ComboBox` (with a search field), `TextInput` (one line or several, passwords, input methods, undo),
+`NumberField`, `SpinBox`, `DragNumber`, `VectorField`, `AngleField`, `DateField`, `Calendar`,
+`ColorField`, `ColorPicker`, `ColorSwatch`, `ListView`, `TreeView`, `Table`, `Plot`, `Selectable`,
+`Link`, `Bullet`, `ArrowButton`, `PictureButton`, `MenuButton`, `MenuBar`, `popup_menu`, `Picture`,
+`Canvas`, `Drawing`. `Collapsing` folds what is in it, `InnerWindow` is a window inside a control,
+and `ZoomView` zooms and moves one.
+
+`Table` shows rows by a function for each column, and draws only what shows, so there may be very
+many. The user sorts it by a title, drags the columns' edges and places, hides them by the right
+button, and changes cells where a column has `on_edit`:
+
+```python
+files = ui.Table(
+    [
+        ui.Column("Name", lambda i: names[i], grow=1.0, on_edit=rename),
+        ui.Column("Size", lambda i: f"{sizes[i]:.0f}", 80.0, align="right", key=lambda i: sizes[i]),
+    ],
+    len(names),
+)
+```
+
+`Plot` shows lines, points, bars and histograms: `plot.line(ys, name="speed")`. The wheel zooms it, a
+drag moves it and a double click shows all again.
 
 A widget tells the program through functions given to it: `on_press`, `on_change`, ... They hear
 what the user does, not what the program sets. A widget whose value the user drags (`Slider`,
@@ -116,7 +137,9 @@ Colours are numbers, `0xRRGGBBAA`; `rgb(r, g, b)` and `color("#rrggbb")` make th
 
 ## Themes
 
-`set_theme(default_theme(light=True))`; or a theme of JSON over it:
+`set_theme(default_theme(light=True))`; `default_theme(look="desktop")` is small and square, as on
+desktop systems, and `look="material"` round and roomy, after Material Design. Or a theme of JSON over
+one of them:
 
 ```python
 theme = ui.parse_theme(
@@ -167,6 +190,11 @@ def tools(im: ui.Immediate) -> None:
 
 ui.Immediate(app.root, tools)
 ```
+
+There is a call for nearly every widget: `drag`, `vector`, `range_slider`, `dropdown`, `combo`,
+`color`, `date`, `list_box`, `table`, `plot`, `menu`, ... `with` puts widgets inside others: `panel`,
+`window`, `row`, `column`, `grid`, `scroll`, `collapsing`, `tabs` with `tab`s, and `disabled`.
+`tooltip` is for the widget before it.
 
 ## Tests
 

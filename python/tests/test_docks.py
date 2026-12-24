@@ -35,15 +35,15 @@ def test_places() -> None:
     d = docks.dock(ui.DockPanel("D", ui.Label("d")), "bottom")
     e = docks.tab(ui.DockPanel("E", ui.Label("e")), a)
     app.frame()
-    assert center.rect == (225.0, 0.0, 350.0, 435.0)
+    assert center.rect == (227.0, 0.0, 346.0, 433.0)
     sb, sc, sd = docks.stack_of(b), docks.stack_of(c), docks.stack_of(d)
     assert sb is not None and sc is not None and sd is not None
-    assert sb.x == 580.0 and sb.y == 0.0 and abs(sb.height - 297.5) < 1.0
-    assert sc.x == 580.0 and sd.rect == (225.0, 440.0, 350.0, 160.0)
+    assert sb.x == 580.0 and sb.y == 0.0 and abs(sb.height - 296.5) < 1.0
+    assert sc.x == 580.0 and sd.rect == (227.0, 440.0, 346.0, 160.0)
     assert e.visible and not a.visible and len(docks.stacks) == 4
     # The lines: of a side, and between two stacks of one.
     drag(app, 222.0, 100.0, 272.0, 100.0)
-    assert abs(docks.side_size("left") - 270.0) < 0.01 and abs(center.x - 275.0) < 0.01
+    assert abs(docks.side_size("left") - 270.0) < 0.01 and abs(center.x - 277.0) < 0.01
     drag(app, 577.0, 100.0, 527.0, 100.0)
     assert abs(docks.side_size("right") - 270.0) < 0.01
     before = sb.height
@@ -105,7 +105,7 @@ def test_moving() -> None:
     assert docks.closed == [] and docks.sides[1][0].panels == [b] and b.shown
     # The arrow folds it.
     app.click(790.0, 12.0)
-    assert docks.sides[1][0].collapsed and docks.sides[1][0].height == 28.0 and not b.shown
+    assert docks.sides[1][0].collapsed and docks.sides[1][0].height == 30.0 and not b.shown
     app.click(790.0, 12.0)
     assert b.shown
     app.end()

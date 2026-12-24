@@ -275,9 +275,11 @@ class TextInput(EditSpan):
         return min(lines[k].begin + len(data[:b].decode()), len(self._text))
 
     def content_size(self, width: float) -> tuple[float, float]:
-        size = self.text_look().size
-        rows = float(self.rows) if self.multiline else 1.0
-        return size * self.columns, size * 1.25 * rows
+        look = self.text_look()
+        size = look.size
+        if self.multiline:
+            return size * self.columns, size * 1.25 * float(self.rows)
+        return size * self.columns, look.line_height
 
     # ---- moving ----
 

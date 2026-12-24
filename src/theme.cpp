@@ -249,160 +249,316 @@ struct Loader {
 // ---- Finlet's own ----
 
 constexpr std::string_view dark_vars = R"({"vars": {
-    "text": "#ffffff", "text_dim": "#8c90a0", "text_off": "#82848c", "text_soft": "#a0a5b4",
-    "accent": "#6e8cdc", "accent_soft": "#6e8cdc6e", "accent_faint": "#6e8cdc3c", "accent_off": "#505464",
-    "selected": "#506ebe", "on_accent": "#ffffff", "ring": "#8cb4ff",
-    "panel": "#20222ceb", "panel_solid": "#20222c", "header": "#181a22", "popup": "#1e202afa", "line": "#454b61", "edge": "#7a829e",
-    "fill": "#3e445c", "fill_hover": "#545c78", "fill_held": "#242630", "fill_off": "#34363e",
-    "track": "#34384a", "knob": "#ebeef5", "knob_hover": "#ffffff",
-    "input": "#181a22", "input_focus": "#1e212c", "input_off": "#282a32",
-    "good": "#6ec88c", "bad": "#e65a5a", "hover": "#ffffff14", "bar": "#ffffff78", "bar_hover": "#ffffffb4", "bar_track": "#ffffff19",
-    "tab": "#282b38", "shade": "#00000078"
+    "text": "#e8eaf0", "text_dim": "#7f8598", "text_off": "#6b7080", "text_soft": "#a9aebd",
+    "accent": "#5b8def", "accent_hover": "#74a0f5", "accent_held": "#4775d1", "accent_off": "#4a5064",
+    "accent_soft": "#5b8def70", "selected": "#3d66bd", "on_accent": "#ffffff", "ring": "#9dbeff", "link": "#82aaff",
+    "panel": "#262932f2", "panel_solid": "#23252d", "header": "#1a1c22", "popup": "#2a2d37", "line": "#3a3f4d", "edge": "#5d647a",
+    "fill": "#363b4a", "fill_hover": "#424859", "fill_held": "#2b2f3b", "fill_off": "#2a2d36",
+    "track": "#4b5163", "knob": "#f2f4f9", "knob_hover": "#ffffff",
+    "input": "#191b21", "input_focus": "#1b1e25", "input_off": "#22242b",
+    "good": "#4fb87a", "bad": "#e5686a", "hover": "#ffffff12", "bar": "#ffffff50", "bar_hover": "#ffffff90", "bar_track": "#00000000",
+    "shade": "#00000090"
 }})";
 constexpr std::string_view light_vars = R"({"vars": {
-    "text": "#1c1e26", "text_dim": "#7a7f90", "text_off": "#9a9ea8", "text_soft": "#5a5f70",
-    "accent": "#4a6fd4", "accent_soft": "#4a6fd46e", "accent_faint": "#4a6fd43c", "accent_off": "#b4bac8",
-    "selected": "#4a6fd4", "on_accent": "#ffffff", "ring": "#2f5fd0",
-    "panel": "#f4f5f8f5", "panel_solid": "#f4f5f8", "header": "#e2e5ec", "popup": "#fcfcfefc", "line": "#b9bfcc", "edge": "#7f879a",
-    "fill": "#dfe3ec", "fill_hover": "#cfd5e2", "fill_held": "#bcc4d4", "fill_off": "#ebedf1",
-    "track": "#ccd1dc", "knob": "#ffffff", "knob_hover": "#f4f8ff",
-    "input": "#ffffff", "input_focus": "#ffffff", "input_off": "#eceef2",
-    "good": "#3fa866", "bad": "#d23c3c", "hover": "#0000000f", "bar": "#00000064", "bar_hover": "#00000096", "bar_track": "#00000014",
-    "tab": "#f4f5f8", "shade": "#00000050"
+    "text": "#1f222b", "text_dim": "#8a90a0", "text_off": "#a3a8b5", "text_soft": "#5b6172",
+    "accent": "#3468d6", "accent_hover": "#4a7be2", "accent_held": "#2857bb", "accent_off": "#b6bccb",
+    "accent_soft": "#3468d650", "selected": "#3468d6", "on_accent": "#ffffff", "ring": "#7da2f0", "link": "#2857bb",
+    "panel": "#fbfbfdf5", "panel_solid": "#f7f8fa", "header": "#e9ebf0", "popup": "#ffffff", "line": "#d5d9e2", "edge": "#a4abbc",
+    "fill": "#ffffff", "fill_hover": "#eef2fb", "fill_held": "#dde4f3", "fill_off": "#f0f1f4",
+    "track": "#c3c9d6", "knob": "#ffffff", "knob_hover": "#ffffff",
+    "input": "#ffffff", "input_focus": "#ffffff", "input_off": "#f0f1f4",
+    "good": "#2f9e5e", "bad": "#d23f42", "hover": "#1f222b10", "bar": "#1f222b50", "bar_hover": "#1f222b88", "bar_track": "#00000000",
+    "shade": "#1f222b60"
 }})";
 constexpr std::string_view widget_rules = R"({"rules": {
-    "*": {"text_color": "$text"},
+    "*": {"text_color": "$text", "text_size": 14},
     "*:disabled": {"text_color": "$text_off"},
     "*::focus_ring": {"border_color": "$ring", "border_width": 2},
-    "Flex": {"gap": 4}, "Grid": {"gap": 4},
-    "Panel": {"background": "$panel", "radius": 6, "border_color": "$line", "border_width": 1},
-    "Button": {"background": "$fill", "radius": 4, "padding": [12, 6], "border_color": "$edge", "border_width": 1},
+    "Flex": {"gap": 8}, "Grid": {"gap": 8},
+    "Panel": {"background": "$panel", "radius": 8, "border_color": "$line", "border_width": 1},
+    "Button": {"background": "$fill", "radius": 5, "padding": [14, 5], "border_color": "$edge", "border_width": 1},
     "Button:hover": {"background": "$fill_hover"},
     "Button:held": {"background": "$fill_held"},
-    "Button:checked": {"background": "$selected", "text_color": "$on_accent"},
+    "Button:checked": {"background": "$selected", "text_color": "$on_accent", "border_color": "$selected"},
     "Button:disabled": {"background": "$fill_off", "text_color": "$text_off", "border_color": "$line"},
-    "Button.primary": {"background": "$accent", "text_color": "$on_accent", "border_color": "$ring"},
-    "Button.primary:hover": {"background": "$ring"},
-    "Button.primary:held": {"background": "$selected"},
+    "Button.primary": {"background": "$accent", "text_color": "$on_accent", "border_color": "$accent"},
+    "Button.primary:hover": {"background": "$accent_hover", "border_color": "$accent_hover"},
+    "Button.primary:held": {"background": "$accent_held", "border_color": "$accent_held"},
     "Button.flat": {"background": null, "border_width": 0},
     "Button.flat:hover": {"background": "$hover"},
-    "Checkbox": {"gap": 8},
-    "Checkbox::box": {"background": "$input", "radius": 3, "border_color": "$edge", "border_width": 1},
-    "Checkbox:hover::box": {"background": "$fill_hover"},
-    "Checkbox:checked::box": {"background": "$accent", "border_color": "$ring"},
+    "Button.arrow": {"padding": [5, 5]},
+    "Button.picture": {"padding": [5, 5]},
+    "Link": {"background": null, "border_width": 0, "padding": 0, "radius": 2, "text_color": "$link"},
+    "Selectable": {"background": null, "border_width": 0, "radius": 4, "padding": [8, 3]},
+    "Selectable:hover": {"background": "$hover"},
+    "Selectable:checked": {"background": "$selected", "text_color": "$on_accent"},
+    "Spinner": {"text_color": "$accent", "thickness": 20},
+    "Checkbox": {"gap": 8, "radius": 4},
+    "Checkbox::box": {"background": "$input", "radius": 4, "border_color": "$edge", "border_width": 1},
+    "Checkbox:hover::box": {"border_color": "$accent"},
+    "Checkbox:checked::box": {"background": "$accent", "border_color": "$accent"},
+    "Checkbox:mixed::box": {"background": "$accent", "border_color": "$accent"},
     "Checkbox:disabled::box": {"background": "$fill_off", "border_color": "$line"},
     "Checkbox::mark": {"border_color": "$on_accent"},
     "Checkbox:disabled::mark": {"border_color": "$text_off"},
-    "RadioButton": {"gap": 8},
+    "RadioButton": {"gap": 8, "radius": 4},
     "RadioButton::ring": {"background": "$input", "border_color": "$edge", "border_width": 1},
-    "RadioButton:hover::ring": {"background": "$fill_hover"},
-    "RadioButton:checked::ring": {"background": "$accent", "border_color": "$ring"},
+    "RadioButton:hover::ring": {"border_color": "$accent"},
+    "RadioButton:checked::ring": {"background": "$accent", "border_color": "$accent"},
     "RadioButton:disabled::ring": {"background": "$fill_off", "border_color": "$line"},
     "RadioButton::dot": {"background": "$on_accent"},
-    "Toggle": {"gap": 8, "ease": 0.12},
-    "Toggle::track": {"background": "$track", "border_color": "$edge", "border_width": 1},
-    "Toggle:checked::track": {"background": "$accent", "border_color": "$ring"},
-    "Toggle:disabled::track": {"border_color": "$line"},
-    "Toggle:checked:disabled::track": {"background": "$accent_off", "border_color": "$line"},
-    "Toggle::knob": {"background": "$knob"},
-    "Toggle:hover::knob": {"background": "$knob_hover"},
+    "Toggle": {"gap": 8, "ease": 0.12, "radius": 4},
+    "Toggle::track": {"background": "$input", "border_color": "$edge", "border_width": 1},
+    "Toggle:hover::track": {"border_color": "$accent"},
+    "Toggle:checked::track": {"background": "$accent", "border_color": "$accent"},
+    "Toggle:disabled::track": {"background": "$fill_off", "border_color": "$line"},
+    "Toggle:checked:disabled::track": {"background": "$accent_off", "border_color": "$accent_off"},
+    "Toggle::knob": {"background": "$text_soft"},
+    "Toggle:checked::knob": {"background": "$on_accent"},
     "Toggle:disabled::knob": {"background": "$text_off"},
-    "Slider": {"thickness": 20, "track_height": 6},
-    "Slider::track": {"background": "$track", "border_color": "$edge", "border_width": 1},
+    "Slider": {"thickness": 20, "track_height": 4, "radius": 4},
+    "Slider::track": {"background": "$track"},
     "Slider::fill": {"background": "$accent"},
-    "Slider:disabled::track": {"border_color": "$line"},
     "Slider:disabled::fill": {"background": "$accent_off"},
     "Slider::knob": {"background": "$knob", "border_color": "$edge", "border_width": 1},
-    "Slider:hover::knob": {"background": "$knob_hover"},
-    "Slider:disabled::knob": {"background": "$text_off"},
-    "ProgressBar": {"thickness": 12, "radius": 3, "background": "$track", "border_color": "$edge", "border_width": 1},
-    "ProgressBar::fill": {"background": "$good"},
+    "Slider:hover::knob": {"background": "$knob_hover", "border_color": "$accent"},
+    "Slider:disabled::knob": {"background": "$text_off", "border_color": "$line"},
+    "ProgressBar": {"thickness": 8, "radius": 4, "background": "$track", "text_size": 12},
+    "ProgressBar::fill": {"background": "$good", "text_color": "$on_accent"},
     "Scroll": {"bar_width": 6, "bar_gap": 6},
     "Scroll::bar": {"background": "$bar"},
     "Scroll:hover::bar": {"background": "$bar_hover"},
     "Scroll::track": {"background": "$bar_track"},
-    "ListView": {"background": "$input", "padding": 1, "border_color": "$edge", "border_width": 1},
-    "ListRow": {"padding": [6, 0]},
-    "ListRow:hover": {"background": "$hover"},
+    "ListView": {"background": "$input", "radius": 6, "padding": 4, "border_color": "$line", "border_width": 1},
+    "ListRow": {"padding": [6, 0], "radius": 4},
+    "ListRow:hover": {"background": null},
     "ListRow:selected": {"background": "$selected", "text_color": "$on_accent"},
     "ListRow:current": {"border_color": "$ring", "border_width": 1},
     "TreeView": {"indent": 16},
-    "TextInput": {"background": "$input", "radius": 4, "padding": [8, 6], "border_color": "$edge", "border_width": 1},
+    "TextInput": {"background": "$input", "radius": 5, "padding": [8, 5], "border_color": "$edge", "border_width": 1},
     "TextInput:focus": {"background": "$input_focus", "border_color": "$accent"},
     "TextInput:disabled": {"background": "$input_off", "border_color": "$line"},
     "TextInput:invalid": {"border_color": "$bad"},
     "TextInput::placeholder": {"text_color": "$text_dim"},
     "TextInput::selection": {"background": "$accent_soft"},
     "TextInput::caret": {"border_color": "$text"},
-    "SpinBox": {"background": "$input", "radius": 4, "padding": [8, 6], "repeat_delay": 0.4, "repeat_interval": 0.06,
+    "DragNumber": {"background": "$fill", "padding": [6, 5]},
+    "DragNumber:hover": {"background": "$fill_hover"},
+    "DragNumber:focus": {"background": "$input_focus", "border_color": "$accent"},
+    "SpinBox": {"background": "$input", "radius": 5, "padding": [8, 5], "repeat_delay": 0.4, "repeat_interval": 0.06,
                 "border_color": "$edge", "border_width": 1},
-    "SpinBox:disabled": {"border_color": "$line"},
     "SpinBox:focus": {"border_color": "$accent"},
-    "SpinBox::button": {"background": "$fill", "radius": 3},
-    "SpinBox:hover::button": {"background": "$fill_hover"},
-    "SpinBox:held::button": {"background": "$fill_held"},
-    "SpinBox:disabled::button": {"background": "$fill_off"},
-    "SpinBox::sign": {"border_color": "$text"},
+    "SpinBox:disabled": {"background": "$input_off", "border_color": "$line"},
+    "SpinBox::button": {"background": null, "radius": 3},
+    "SpinBox:hover::button": {"background": "$hover"},
+    "SpinBox:held::button": {"background": "$fill"},
+    "SpinBox:disabled::button": {"background": null},
+    "SpinBox::sign": {"border_color": "$text_soft"},
     "SpinBox:disabled::sign": {"border_color": "$text_off"},
-    "Dropdown": {"background": "$fill", "radius": 4, "padding": [10, 6], "border_color": "$edge", "border_width": 1},
+    "Dropdown": {"background": "$fill", "radius": 5, "padding": [10, 5], "border_color": "$edge", "border_width": 1},
     "Dropdown:hover": {"background": "$fill_hover"},
     "Dropdown:held": {"background": "$fill_held"},
     "Dropdown:disabled": {"background": "$fill_off", "border_color": "$line"},
     "Dropdown::marker": {"background": "$text_soft"},
-    "MenuBar": {"background": "$header", "text_size": 14, "padding": [4, 0]},
-    "MenuTitle": {"background": null, "radius": 4, "padding": [10, 5]},
-    "MenuTitle:hover": {"background": "$fill"},
+    "MenuBar": {"background": "$header", "text_size": 13, "padding": [6, 3]},
+    "MenuTitle": {"background": null, "radius": 4, "padding": [10, 4]},
+    "MenuTitle:hover": {"background": "$hover"},
     "MenuTitle:checked": {"background": "$fill_hover"},
-    "MenuPanel": {"background": "$popup", "radius": 6, "padding": 4, "border_color": "$edge", "border_width": 1},
-    "MenuItem": {"radius": 4, "padding": [8, 4], "text_size": 14, "gap": 8},
+    "MenuPanel": {"background": "$popup", "radius": 8, "padding": 5, "border_color": "$edge", "border_width": 1},
+    "MenuItem": {"radius": 4, "padding": [10, 5], "text_size": 13, "gap": 8},
     "MenuItem:current": {"background": "$selected", "text_color": "$on_accent"},
     "MenuItem::shortcut": {"text_color": "$text_dim"},
     "MenuItem:current::shortcut": {"text_color": "$on_accent"},
-    "MenuSeparator": {"background": "$line", "thickness": 9},
-    "Tooltip": {"background": "$popup", "text_size": 14, "radius": 4, "padding": [8, 5], "border_color": "$edge",
+    "MenuSeparator": {"background": "$line", "thickness": 9, "text_size": 12, "text_color": "$text_soft"},
+    "Tooltip": {"background": "$popup", "text_size": 13, "radius": 5, "padding": [9, 6], "border_color": "$edge",
                 "border_width": 1, "delay": 0.6},
-    "Split": {"thickness": 5},
-    "Split::divider": {"background": "$line"},
-    "Split:hover::divider": {"background": "$accent_soft"},
-    "Split:held::divider": {"background": "$accent"},
-    "Tabs": {"background": "$panel_solid", "tab_height": 28, "border_color": "$line", "border_width": 1},
-    "Tabs::strip": {"background": "$header"},
-    "Tabs::tab": {"radius": 5, "text_size": 13, "text_color": "$text_soft"},
-    "Tabs:hover::tab": {"background": "$hover"},
-    "Tabs:selected::tab": {"background": "$tab", "text_color": "$text", "border_color": "$line", "border_width": 1},
-    "TabPage": {"padding": 8},
-    "DockStack": {"background": "$panel_solid", "tab_height": 28, "border_color": "$line", "border_width": 1},
-    "DockStack:floating": {"radius": 5, "border_color": "$edge", "border_width": 1},
-    "DockStack::strip": {"background": "$header"},
-    "DockStack::tab": {"radius": 5, "text_size": 13, "text_color": "$text_soft"},
-    "DockStack:hover::tab": {"background": "$hover"},
-    "DockStack:selected::tab": {"background": "$tab", "text_color": "$text", "border_color": "$line", "border_width": 1},
-    "DockTarget": {"background": "$accent_soft", "border_color": "$accent", "border_width": 2, "radius": 4},
-    "ColorSwatch": {"radius": 3, "border_color": "$edge", "border_width": 1, "thickness": 24},
+    "Split": {"thickness": 7},
+    "Split::divider": {"background": null, "border_color": "$line"},
+    "Split:hover::divider": {"border_color": "$accent"},
+    "Split:held::divider": {"border_color": "$accent"},
+    "Tabs": {"background": "$panel_solid", "tab_height": 34},
+    "Tabs::strip": {"background": "$header", "border_color": "$line"},
+    "Tabs::tab": {"text_size": 13, "text_color": "$text_soft"},
+    "Tabs:selected::tab": {"background": "$panel_solid", "text_color": "$text", "border_color": "$accent"},
+    "TabPage": {"padding": 12},
+    "DockStack": {"background": "$panel_solid", "tab_height": 30},
+    "DockStack:floating": {"radius": 6, "border_color": "$edge", "border_width": 1},
+    "DockStack::strip": {"background": "$header", "border_color": "$line"},
+    "DockStack::tab": {"text_size": 13, "text_color": "$text_soft"},
+    "DockStack:selected::tab": {"background": "$panel_solid", "text_color": "$text", "border_color": "$accent"},
+    "DockTarget": {"background": "$accent_soft", "border_color": "$accent", "border_width": 2, "radius": 6},
+    "Collapsing": {"radius": 5, "padding": [6, 5]},
+    "Collapsing:hover": {"background": "$hover"},
+    "InnerWindow": {"background": "$panel_solid", "radius": 8, "border_color": "$edge", "border_width": 1, "tab_height": 30},
+    "InnerWindow::bar": {"background": "$header", "radius": 7, "text_size": 13, "border_color": "$line"},
+    "ZoomView": {"background": "$header"},
+    "Table": {"background": "$input", "radius": 6, "border_color": "$line", "border_width": 1, "padding": 1},
+    "TableHeader": {"background": "$header", "radius": 5, "text_size": 13, "text_color": "$text_soft", "border_color": "$line"},
+    "TableRows": {"background": null, "border_width": 0, "padding": 0, "radius": 0},
+    "Plot": {"background": "$input", "radius": 6, "border_color": "$line", "border_width": 1},
+    "Plot::grid": {"background": "$line"},
+    "Plot::tick": {"text_size": 11, "text_color": "$text_soft"},
+    "Plot::legend": {"background": "$panel", "radius": 5, "text_size": 12, "border_color": "$line", "border_width": 1},
+    "Calendar": {"background": "$popup", "radius": 8, "padding": 8, "border_color": "$edge", "border_width": 1},
+    "Calendar::weekday": {"text_size": 12, "text_color": "$text_dim"},
+    "Calendar::day": {"radius": 13, "text_size": 13},
+    "Calendar:selected::day": {"background": "$selected", "text_color": "$on_accent"},
+    "ColorSwatch": {"radius": 5, "border_color": "$edge", "border_width": 1, "thickness": 28},
     "Canvas": {"background": "$header"},
-    "Dialog": {"background": "$panel_solid", "radius": 8, "padding": 16, "gap": 12, "border_color": "$edge", "border_width": 1},
+    "Dialog": {"background": "$panel_solid", "radius": 10, "padding": 20, "gap": 16, "border_color": "$edge", "border_width": 1},
     "Shade": {"background": "$shade"},
-    "Heading": {"text_size": 20}
+    "Heading": {"text_size": 18}
+}})";
+
+// Over the above: like the widgets of desktop systems, small and square.
+constexpr std::string_view desktop_dark_vars = R"({"vars": {
+    "text": "#ececec", "text_dim": "#909090", "text_off": "#808080", "text_soft": "#c4c4c4",
+    "accent": "#3b8fd6", "accent_hover": "#55a2e2", "accent_held": "#2f79b8", "accent_off": "#5a5f64",
+    "accent_soft": "#3b8fd670", "selected": "#2d74b0", "on_accent": "#ffffff", "ring": "#6bb4ec", "link": "#6bb4ec",
+    "panel": "#383838", "panel_solid": "#353535", "header": "#2b2b2b", "popup": "#3a3a3a", "line": "#1f1f1f", "edge": "#1a1a1a",
+    "fill": "#4a4a4a", "fill_hover": "#555555", "fill_held": "#2e2e2e", "fill_off": "#3c3c3c",
+    "track": "#242424", "knob": "#5e5e5e", "knob_hover": "#6e6e6e",
+    "input": "#262626", "input_focus": "#262626", "input_off": "#323232",
+    "good": "#3b8fd6", "bad": "#e06c6c", "hover": "#ffffff14", "bar": "#ffffff48", "bar_hover": "#ffffff80", "bar_track": "#00000030",
+    "shade": "#00000080"
+}})";
+constexpr std::string_view desktop_light_vars = R"({"vars": {
+    "text": "#1c1c1c", "text_dim": "#8c8c8c", "text_off": "#a0a0a0", "text_soft": "#4c4c4c",
+    "accent": "#2f83c5", "accent_hover": "#4395d5", "accent_held": "#266ca4", "accent_off": "#b4bcc4",
+    "accent_soft": "#2f83c550", "selected": "#2f83c5", "on_accent": "#ffffff", "ring": "#5aa5de", "link": "#1f6aa5",
+    "panel": "#f3f3f3", "panel_solid": "#efefef", "header": "#e0e0e0", "popup": "#fafafa", "line": "#bdbdbd", "edge": "#a6a6a6",
+    "fill": "#fbfbfb", "fill_hover": "#ffffff", "fill_held": "#d8d8d8", "fill_off": "#ebebeb",
+    "track": "#d0d0d0", "knob": "#fbfbfb", "knob_hover": "#ffffff",
+    "input": "#ffffff", "input_focus": "#ffffff", "input_off": "#ececec",
+    "good": "#2f83c5", "bad": "#c93a3a", "hover": "#00000010", "bar": "#00000048", "bar_hover": "#00000080", "bar_track": "#0000000c",
+    "shade": "#00000050"
+}})";
+constexpr std::string_view desktop_rules = R"({"rules": {
+    "*": {"text_size": 13}, "*::focus_ring": {"border_width": 1},
+    "Flex": {"gap": 6}, "Grid": {"gap": 6},
+    "Panel": {"radius": 3},
+    "Button": {"radius": 3, "padding": [12, 4]},
+    "Checkbox": {"radius": 2}, "Checkbox::box": {"radius": 2},
+    "Checkbox:checked::box": {"background": "$input", "border_color": "$edge"},
+    "Checkbox:mixed::box": {"background": "$input", "border_color": "$edge"},
+    "Checkbox::mark": {"border_color": "$text"},
+    "RadioButton:checked::ring": {"background": "$input", "border_color": "$edge"},
+    "RadioButton::dot": {"background": "$text"},
+    "Slider": {"thickness": 18}, "Slider::track": {"border_color": "$line", "border_width": 1},
+    "ProgressBar": {"thickness": 14, "radius": 2},
+    "Scroll": {"bar_width": 8},
+    "ListView": {"radius": 2, "padding": 1}, "ListRow": {"radius": 0},
+    "Selectable": {"radius": 0},
+    "TextInput": {"radius": 2, "padding": [6, 4]}, "DragNumber": {"radius": 3},
+    "SpinBox": {"radius": 2, "padding": [6, 4]}, "SpinBox::button": {"radius": 1},
+    "Dropdown": {"radius": 3, "padding": [8, 4]},
+    "MenuTitle": {"radius": 0}, "MenuPanel": {"radius": 2, "padding": 2}, "MenuItem": {"radius": 0},
+    "Tooltip": {"radius": 2},
+    "Split": {"thickness": 6},
+    "Tabs": {"tab_height": 28, "tab_line": 0, "tab_gap": 0}, "Tabs::strip": {"background": "$panel_solid"},
+    "Tabs::tab": {"background": "$header", "border_color": "$line", "border_width": 1},
+    "Tabs:selected::tab": {"border_color": "$line"},
+    "DockStack": {"tab_height": 26, "tab_line": 0, "tab_gap": 0}, "DockStack:floating": {"radius": 3},
+    "DockStack::tab": {"border_color": "$line", "border_width": 1},
+    "DockStack:selected::tab": {"border_color": "$line"},
+    "DockTarget": {"radius": 2},
+    "Collapsing": {"radius": 2},
+    "InnerWindow": {"radius": 4, "tab_height": 26}, "InnerWindow::bar": {"radius": 3},
+    "Table": {"radius": 2}, "TableHeader": {"radius": 1}, "Plot": {"radius": 2},
+    "Calendar": {"radius": 2}, "Calendar::day": {"radius": 2},
+    "ColorSwatch": {"radius": 2, "thickness": 24},
+    "Dialog": {"radius": 4, "padding": 14, "gap": 12}
+}})";
+// Over the first: after Material Design, round and roomy.
+constexpr std::string_view material_dark_vars = R"({"vars": {
+    "text": "#e6e1e9", "text_dim": "#938f99", "text_off": "#77737d", "text_soft": "#cac4d0",
+    "accent": "#cfbcff", "accent_hover": "#dccdff", "accent_held": "#bfa8f7", "accent_off": "#4b4751",
+    "accent_soft": "#cfbcff48", "selected": "#4a4458", "on_accent": "#37265e", "ring": "#cfbcff", "link": "#cfbcff",
+    "panel": "#211f26", "panel_solid": "#141218", "header": "#141218", "popup": "#2b2930", "line": "#49454f", "edge": "#938f99",
+    "fill": "#4a4458", "fill_hover": "#575066", "fill_held": "#3f394c", "fill_off": "#29272e",
+    "track": "#4a4458", "knob": "#cfbcff", "knob_hover": "#dccdff",
+    "input": "#1a181f", "input_focus": "#1a181f", "input_off": "#1a181f",
+    "good": "#cfbcff", "bad": "#f2b8b5", "hover": "#e6e1e914", "bar": "#e6e1e948", "bar_hover": "#e6e1e980", "bar_track": "#00000000",
+    "shade": "#00000090", "on_selected": "#e8def8"
+}})";
+constexpr std::string_view material_light_vars = R"({"vars": {
+    "text": "#1d1b20", "text_dim": "#79747e", "text_off": "#a29ea6", "text_soft": "#49454f",
+    "accent": "#65558f", "accent_hover": "#76659f", "accent_held": "#55467c", "accent_off": "#cac5cd",
+    "accent_soft": "#65558f40", "selected": "#e4d9f7", "on_accent": "#ffffff", "ring": "#65558f", "link": "#65558f",
+    "panel": "#f3edf7", "panel_solid": "#fdf8fd", "header": "#fdf8fd", "popup": "#f3edf7", "line": "#cac4d0", "edge": "#79747e",
+    "fill": "#e8def8", "fill_hover": "#ddd2ee", "fill_held": "#d1c5e4", "fill_off": "#ece7ec",
+    "track": "#e0d6f0", "knob": "#65558f", "knob_hover": "#76659f",
+    "input": "#fdf8fd", "input_focus": "#fdf8fd", "input_off": "#fdf8fd",
+    "good": "#65558f", "bad": "#b3261e", "hover": "#1d1b2012", "bar": "#1d1b2048", "bar_hover": "#1d1b2080", "bar_track": "#00000000",
+    "shade": "#00000060", "on_selected": "#1d192b"
+}})";
+constexpr std::string_view material_rules = R"({"rules": {
+    "Flex": {"gap": 10}, "Grid": {"gap": 10},
+    "Panel": {"radius": 12, "border_width": 0},
+    "Button": {"radius": 20, "padding": [20, 8], "border_width": 0},
+    "Button:checked": {"background": "$accent", "text_color": "$on_accent"},
+    "Button.arrow": {"padding": [8, 8]}, "Button.picture": {"padding": [8, 8]},
+    "Link": {"padding": 0, "radius": 4}, "Selectable": {"radius": 8, "padding": [12, 6]},
+    "Selectable:checked": {"background": "$selected", "text_color": "$on_selected"},
+    "Checkbox": {"gap": 10}, "Checkbox::box": {"background": null, "radius": 3, "border_width": 2},
+    "Checkbox:disabled::box": {"background": null},
+    "RadioButton": {"gap": 10}, "RadioButton::ring": {"background": null, "border_width": 2},
+    "RadioButton:checked::ring": {"background": null}, "RadioButton:disabled::ring": {"background": null},
+    "RadioButton::dot": {"background": "$accent"},
+    "Toggle::track": {"background": "$fill_off", "border_width": 2}, "Toggle::knob": {"background": "$edge"},
+    "Slider": {"thickness": 22}, "Slider::knob": {"border_width": 0},
+    "ProgressBar": {"thickness": 6, "radius": 3},
+    "ListView": {"radius": 12, "padding": 6}, "ListRow": {"radius": 8, "padding": [10, 0]},
+    "ListRow:selected": {"text_color": "$on_selected"},
+    "TextInput": {"radius": 4, "padding": [12, 8]}, "TextInput:focus": {"border_width": 2},
+    "DragNumber": {"radius": 8, "padding": [10, 8], "border_width": 0}, "DragNumber:focus": {"border_width": 2},
+    "SpinBox": {"radius": 4, "padding": [12, 8]}, "SpinBox:focus": {"border_width": 2}, "SpinBox::button": {"radius": 12},
+    "Dropdown": {"background": "$input", "radius": 4, "padding": [12, 8]}, "Dropdown:hover": {"background": "$input"},
+    "MenuBar": {"padding": [8, 4]}, "MenuTitle": {"radius": 14, "padding": [12, 6]},
+    "MenuPanel": {"radius": 6, "padding": [0, 6], "border_width": 0},
+    "MenuItem": {"radius": 0, "padding": [14, 8]}, "MenuItem:current": {"text_color": "$on_selected"},
+    "MenuItem:current::shortcut": {"text_color": "$on_selected"},
+    "Tooltip": {"radius": 4, "border_width": 0},
+    "Tabs": {"tab_height": 42, "tab_line": 3, "tab_line_low": 1, "tab_gap": 0}, "Tabs::tab": {"text_size": 14},
+    "Tabs:selected::tab": {"text_color": "$accent"}, "TabPage": {"padding": 16},
+    "DockStack": {"tab_height": 36, "tab_line": 3, "tab_line_low": 1, "tab_gap": 0}, "DockStack:floating": {"radius": 12},
+    "DockStack:selected::tab": {"text_color": "$accent"},
+    "Collapsing": {"radius": 8, "padding": [8, 8]},
+    "InnerWindow": {"background": "$popup", "radius": 12, "tab_height": 36, "border_color": "$line"},
+    "InnerWindow::bar": {"background": "$popup", "radius": 11},
+    "Table": {"radius": 12}, "TableHeader": {"background": "$panel", "radius": 11},
+    "Plot": {"radius": 12}, "Plot::legend": {"radius": 8},
+    "Calendar": {"radius": 16, "padding": 12, "border_width": 0},
+    "Calendar:selected::day": {"background": "$accent"},
+    "ColorSwatch": {"radius": 8, "thickness": 32, "border_color": "$line"},
+    "Dialog": {"background": "$popup", "radius": 24, "padding": 24, "border_width": 0}
 }})";
 
 }  // namespace
 
 void declare_widget_styles(Styles &s) {
     for (std::string_view name : {"thickness", "track_height", "tab_height", "indent"}) s.declare_value(name, StyleKind::length);
-    for (std::string_view name : {"ease", "delay", "repeat_delay", "repeat_interval"})
+    for (std::string_view name : {"ease", "delay", "repeat_delay", "repeat_interval", "tab_line", "tab_line_low", "tab_gap"})
         s.declare_value(name, StyleKind::length, false);
     for (std::string_view name : {"box", "mark", "ring", "dot", "track", "knob", "fill", "bar", "placeholder", "selection",
-                                  "caret", "button", "sign", "marker", "shortcut", "divider", "strip", "tab"})
+                                  "caret", "button", "sign", "marker", "shortcut", "divider", "strip", "tab", "grid", "tick", "legend",
+                                  "weekday", "day"})
         s.declare_part(name);
-    for (std::string_view name : {"checked", "selected", "current", "invalid", "floating"}) s.declare_state(name);
+    for (std::string_view name : {"checked", "mixed", "selected", "current", "invalid", "floating"}) s.declare_state(name);
     for (std::string_view name :
          {"Flex", "Grid", "Panel", "Label", "Button", "Checkbox", "RadioButton", "Toggle", "Slider", "ProgressBar", "Scroll",
           "ListRow", "TextInput", "SpinBox", "Dropdown", "MenuBar", "MenuTitle", "MenuPanel", "MenuItem", "MenuSeparator",
-          "Tooltip", "Split", "Tabs", "TabPage", "DockStack", "DockTarget", "ColorSwatch", "Canvas", "Picture", "Dialog", "Shade"})
+          "Tooltip", "Split", "Tabs", "TabPage", "DockStack", "DockTarget", "ColorSwatch", "Canvas", "Picture", "Dialog", "Shade", "Spinner", "Collapsing", "InnerWindow", "ZoomView", "Table",
+          "TableHeader", "Plot", "Calendar"})
         s.declare_type(name);
     s.declare_type("Heading", s.find("Label"));
+    s.declare_type("Bullet", s.find("Label"));
+    s.declare_type("Link", s.find("Button"));
+    s.declare_type("Selectable", s.find("Button"));
+    s.declare_type("DragNumber", s.find("TextInput"));
     s.declare_type("ListView", s.find("Scroll"));
     s.declare_type("TreeView", s.find("ListView"));
+    s.declare_type("TableRows", s.find("ListView"));
 }
 
 ThemeRef parse_theme(const StylesRef &styles, std::string_view json, std::string &error, const Theme *base,
@@ -419,11 +575,24 @@ ThemeRef parse_theme(const StylesRef &styles, std::string_view json, std::string
     return builder.build();
 }
 
-ThemeRef default_theme(const StylesRef &styles, ThemeKind kind) {
+ThemeRef default_theme(const StylesRef &styles, ThemeKind kind, ThemeLook look) {
     declare_widget_styles(*styles);
+    const bool light = kind == ThemeKind::light;
     std::string error;
-    ThemeRef rules = parse_theme(styles, widget_rules, error);
-    return rules ? parse_theme(styles, kind == ThemeKind::light ? light_vars : dark_vars, error, rules.get()) : nullptr;
+    ThemeRef theme = parse_theme(styles, widget_rules, error);
+    auto over = [&](std::string_view json) {
+        if (theme) theme = parse_theme(styles, json, error, theme.get());
+    };
+    if (look == ThemeLook::desktop) {
+        over(desktop_rules);
+        over(light ? desktop_light_vars : desktop_dark_vars);
+    } else if (look == ThemeLook::material) {
+        over(material_rules);
+        over(light ? material_light_vars : material_dark_vars);
+    } else {
+        over(light ? light_vars : dark_vars);
+    }
+    return theme;
 }
 
 }  // namespace finlet

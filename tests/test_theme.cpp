@@ -28,9 +28,10 @@ std::string error_of(std::string_view json) {
 }  // namespace
 
 TEST(theme_default_ones_are_whole) {
-    for (ThemeKind kind : {ThemeKind::dark, ThemeKind::light}) {
+    for (int n = 0; n < 6; ++n) {
+        const ThemeKind kind = n % 2 ? ThemeKind::light : ThemeKind::dark;
         auto styles = make_styles();
-        ThemeRef theme = default_theme(styles, kind);
+        ThemeRef theme = default_theme(styles, kind, static_cast<ThemeLook>(n / 2));
         CHECK(theme != nullptr);
         if (!theme) return;
         CHECK(theme->rules().size() > 80);
@@ -70,7 +71,7 @@ TEST(theme_from_text) {
     CHECK_EQ(as<basic::Color>(b.style(style::background).value_or(rgba8(0, 0, 0))).g, 128);
     CHECK_EQ(b.padding().left, 16);
     CHECK_EQ(b.style(style::border_width).value_or(0.0f), 3);
-    CHECK_EQ(b.style(style::radius).value_or(0.0f), 4);    // the base's
+    CHECK_EQ(b.style(style::radius).value_or(0.0f), 5);    // the base's
     CHECK(b.style(style::background, {}, state::hover).get<std::monostate>());
     Control &p = tree.create();
     p.set_type(styles->find("Panel"));

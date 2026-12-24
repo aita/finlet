@@ -943,8 +943,10 @@ fin_text_look fin_style_text(Id control, int part, long long states) {
     TextBox t = Painter(none, ui()->fonts()).text_style(*c, name_of(part), states_of(*c, states));
     return {static_cast<int>(t.font), t.size, number(t.color)};
 }
-int fin_theme_default(int light) {
-    return ui() ? keep(default_theme(ui()->tree().styles(), light ? ThemeKind::light : ThemeKind::dark)) : 0;
+int fin_theme_default(int light, int look) {
+    if (!ui()) return 0;
+    const ThemeLook as = look == 1 ? ThemeLook::desktop : look == 2 ? ThemeLook::material : ThemeLook::standard;
+    return keep(default_theme(ui()->tree().styles(), light ? ThemeKind::light : ThemeKind::dark, as));
 }
 int fin_theme_parse(const char *json, int base) {
     if (!ui()) return 0;

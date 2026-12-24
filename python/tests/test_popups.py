@@ -209,13 +209,13 @@ def test_tooltip() -> None:
 
 
 def test_panes() -> None:
-    app = ui.TestApp(405.0, 300.0)
+    app = ui.TestApp(407.0, 300.0)
     a = ui.Panel()
     b = ui.Panel()
     s = ui.Split("row", a, b).options(anchor="full")
     app.root.add(s)
     app.frame()
-    assert a.width == 200.0 and b.width == 200.0 and b.x == 205.0
+    assert a.width == 200.0 and b.width == 200.0 and b.x == 207.0
     app.pointer("move", 202.0, 100.0)
     app.pointer("down", 202.0, 100.0)
     app.pointer("move", 102.0, 100.0)

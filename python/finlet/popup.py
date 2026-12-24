@@ -51,6 +51,7 @@ class Layer(Control):
         self.active: MenuPanel | None = None  # the one that gets the keys
         self.before: Control | None = None  # what had the focus
         self.home = -1  # the window it was opened in
+        self.inside_only = False  # no popup gets a window of its own
         setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
         setup(self.id, lib.FIN_MODAL, 1.0)
         setup(self.id, lib.FIN_Z, float(Z_POPUP))
@@ -74,6 +75,8 @@ class Layer(Control):
         self.places.append((0.0, 0.0))
         self.add_child(panel)
         w, h = panel.wanted() if isinstance(panel, MenuPanel) else panel.min_size
+        if self.inside_only:
+            return
         size = lib.fin_window_size(self.window)
         room_x: float = size.x
         room_y: float = size.y
@@ -646,7 +649,7 @@ class Dropdown(Control):
         w = 0.0
         for o in self.choices:
             w = max(w, look.width(o))
-        return w + look.size * 1.5, look.measure("X")[1]
+        return w + look.size * 1.5, look.line_height
 
     def open(self) -> None:
         items: list[MenuItem] = []

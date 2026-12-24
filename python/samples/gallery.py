@@ -3,6 +3,8 @@
 snakehead run gallery.py          (in this folder; see ../../README.md)
 """
 
+import math
+
 import finlet as ui
 
 
@@ -12,6 +14,8 @@ class Tuning:
         self.lives = 3.0
         self.fast = True
         self.level = "easy"
+        self.place = [0.0, 1.0, 2.0]
+        self.color = 0xE07A5FFF
 
 
 def values_page() -> ui.Control:
@@ -88,20 +92,139 @@ def lists_page() -> ui.Control:
     return ui.Split("row", rows, tree)
 
 
+def more_page() -> ui.Control:
+    status = ui.Label("Nothing yet.")
+
+    def say(text: str) -> None:
+        status.text = text
+
+    fruits = ["Apple", "Apricot", "Banana", "Cherry", "Grape", "Melon", "Orange", "Peach", "Pear"]
+    mixed = ui.Checkbox("Some of them")
+    mixed.mixed = True
+    left = ui.VBox(gap=10.0).add(
+        ui.Separator(text="Numbers"),
+        ui.HBox(gap=8.0).add(
+            ui.DragNumber(1.5, 0.0, 10.0, 0.05, 2, suffix=" m").options(grow=1.0),
+            ui.AngleField(0.5).options(grow=1.0),
+        ),
+        ui.VectorField([1.0, 2.0, 3.0]),
+        ui.RangeSlider(0.2, 0.7, on_change=lambda a, b: say(f"{a:.2f} to {b:.2f}")),
+        ui.Slider(100.0, 1.0, 10000.0, 0.0, lambda v: say(f"{v:.0f}"), logarithmic=True),
+        ui.HBox(gap=16.0).add(
+            ui.Slider(0.6, vertical=True).options(min_height=70.0),
+            ui.Slider(0.3, vertical=True).options(min_height=70.0),
+            ui.VBox(gap=8.0)
+            .options(grow=1.0)
+            .add(ui.ProgressBar(0.6, "60 %"), ui.ProgressBar(busy=True), mixed),
+        ),
+        ui.Separator(text="Choices"),
+        ui.HBox(gap=8.0).add(
+            ui.ComboBox(fruits, 2, lambda i: say(f"Fruit {i}")).options(grow=1.0),
+            ui.DateField((2027, 1, 15), lambda d: say(f"{d[0]}/{d[1]}/{d[2]}")).options(grow=1.0),
+        ),
+        ui.HBox(gap=8.0, align="center").add(
+            ui.MenuButton("Menu", [ui.MenuItem("One"), ui.MenuItem("Two")]),
+            ui.ArrowButton("left"),
+            ui.ArrowButton("right"),
+            ui.Spinner(),
+            ui.Link("A link", lambda: say("Link")),
+        ),
+        status,
+    )
+    right = ui.VBox(gap=6.0).add(
+        ui.Collapsing(
+            "What is in here",
+            ui.Bullet("A line"),
+            ui.Bullet("Another"),
+            ui.Checkbox("A box"),
+            is_open=True,
+        ),
+        ui.Collapsing("And here", ui.Label("Nothing.")),
+        ui.Selectable("Chosen", True),
+        ui.Selectable("Not chosen"),
+    )
+    return ui.HBox(gap=24.0).add(
+        left.options(grow=1.0, basis=0.0), right.options(grow=1.0, basis=0.0)
+    )
+
+
+def data_page() -> ui.Control:
+    names = ["Player", "Camera", "Light", "Tree", "Rock", "House", "River", "Cloud"]
+    sizes = [32.0, 0.0, 4.0, 128.0, 48.0, 512.0, 900.0, 300.0]
+
+    def rename(row: int, text: str) -> None:
+        names[row] = text
+
+    table = ui.Table(
+        [
+            ui.Column("Name", lambda i: names[i], 120.0, on_edit=rename),
+            ui.Column(
+                "Size", lambda i: f"{sizes[i]:.0f}", 70.0, align="right", key=lambda i: sizes[i]
+            ),
+            ui.Column("Note", lambda i: f"Row number {i}", 120.0, grow=1.0),
+        ],
+        len(names),
+    )
+    table.selected = 3
+    plot = ui.Plot()
+    plot.line([math.sin(i * 0.1) for i in range(100)], name="sine")
+    plot.line([math.cos(i * 0.1) * 0.6 for i in range(100)], name="cosine")
+    plot.points(
+        [math.sin(i * 0.5) * 0.8 for i in range(20)], [i * 5.0 for i in range(20)], name="samples"
+    )
+    bars = ui.Plot()
+    bars.bars([3.0, 5.0, 2.0, 8.0, 6.0, 4.0], name="count")
+    floor = ui.Panel().options(grow=1.0, basis=0.0)
+    floor.add(
+        ui.InnerWindow(
+            "A window inside", ui.Label("Drag the title."), x=16.0, y=16.0, on_close=lambda: None
+        ),
+        ui.InnerWindow(
+            "Another",
+            ui.VBox(gap=8.0).add(ui.Checkbox("On", True), ui.Slider(0.5)),
+            x=90.0,
+            y=80.0,
+            width=200.0,
+        ),
+    )
+    return ui.VBox(gap=8.0).add(
+        ui.HBox(gap=8.0)
+        .options(grow=1.0, basis=0.0)
+        .add(table.options(grow=1.0, basis=0.0), floor),
+        ui.HBox(gap=8.0)
+        .options(grow=1.0, basis=0.0)
+        .add(plot.options(grow=2.0, basis=0.0), bars.options(grow=1.0, basis=0.0)),
+    )
+
+
 def colors_page() -> ui.Control:
-    return ui.HBox(gap=16.0, align="start").add(ui.ColorPicker(0xE07A5FFF).options(width=260.0))
+    return ui.HBox(gap=16.0, align="start").add(ui.ColorPicker(0xE07A5FFF).options(min_width=260.0))
 
 
 def main() -> None:
     app = ui.App("Finlet gallery", 860.0, 560.0)
     tuning = Tuning()
     light = ui.MenuItem("Light theme")
+    looks = [ui.MenuItem("Standard", checked=True), ui.MenuItem("Desktop"), ui.MenuItem("Material")]
+
+    def set_look() -> None:
+        for look in looks:
+            if look.checked:
+                ui.set_theme(ui.default_theme(light.checked, look.text.lower()))
 
     def switch_theme() -> None:
         light.checked = not light.checked
-        ui.set_theme(ui.default_theme(light.checked))
+        set_look()
+
+    def choose_look(i: int) -> None:
+        for k in range(len(looks)):
+            looks[k].checked = k == i
+        set_look()
 
     light.on_press = switch_theme
+    looks[0].on_press = lambda: choose_look(0)
+    looks[1].on_press = lambda: choose_look(1)
+    looks[2].on_press = lambda: choose_look(2)
 
     def answer(i: int) -> None:
         if i == 1:
@@ -131,12 +254,15 @@ def main() -> None:
         ],
     )
     menu.add_menu(
-        "View", [light, ui.MenuItem("More", items=[ui.MenuItem("Of the same", enabled=False)])]
+        "View",
+        [light, *looks, ui.MenuItem("More", items=[ui.MenuItem("Of the same", enabled=False)])],
     )
 
     tabs = ui.Tabs()
     tabs.add_page(ui.TabPage("Values", values_page()))
     tabs.add_page(ui.TabPage("Lists", lists_page()))
+    tabs.add_page(ui.TabPage("More", more_page()))
+    tabs.add_page(ui.TabPage("Data", data_page()))
     tabs.add_page(ui.TabPage("Colours", colors_page()))
     now = ui.TabPage("Immediate")
     tabs.add_page(now)
@@ -149,6 +275,11 @@ def main() -> None:
             with im.row():
                 tuning.level = im.radio("Easy", "easy", tuning.level)
                 tuning.level = im.radio("Hard", "hard", tuning.level)
+            with im.collapsing("More of it") as more:
+                if more.is_open:
+                    tuning.place = im.vector("Place", tuning.place)
+                    tuning.color = im.color("Colour", tuning.color)
+                    im.plot("a line", [0.0, 3.0, 1.0, 4.0, 2.0])
             if im.button("Reset"):
                 tuning.speed = 0.5
                 tuning.lives = 3.0

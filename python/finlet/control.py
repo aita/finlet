@@ -5,6 +5,7 @@ a control is there from its making until `destroy`, which also destroys the ones
 that is taken out with `remove` stays, and may be put in again.
 """
 
+import math
 from collections.abc import Callable
 from typing import Annotated, Any, Final, Self
 
@@ -226,6 +227,11 @@ class TextLook:
         w: float = s.x
         h: float = s.y
         return w, h
+
+    @property
+    def line_height(self) -> float:
+        """What a line of a widget takes, the same for them all."""
+        return float(math.ceil(self.size * 1.25))
 
     @property
     def baseline(self) -> float:

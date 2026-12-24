@@ -261,7 +261,7 @@ TEST(paint_text) {
 TEST(paint_scroll_bars) {
     ScrollDelegate bars;    // (outlives the tree)
     Paint p;
-    p.tree.set_default_theme(default_theme(p.tree.styles()));
+    p.tree.set_default_theme(default_theme(p.tree.styles(), ThemeKind::dark, ThemeLook::desktop));    // (it shows the track)
     Control &scroll = p.tree.create(LayoutKind::scroll, &bars);
     scroll.set_type(p.tree.styles()->find("Scroll"));
     scroll.set_size(vec2(100, 100));
@@ -270,7 +270,7 @@ TEST(paint_scroll_bars) {
     // The contents, clipped; then the track and the thumb over them.
     CHECK_EQ(p.list.commands().size(), 2);
     if (p.list.commands().size() != 2) return;
-    CHECK(is(as<Rect>(extent(p.list, 1)), 94, 0, 6, 100, 0.01f));
+    CHECK(is(as<Rect>(extent(p.list, 1)), 92, 0, 8, 100, 0.01f));
     CHECK_EQ(colours(p.list).size(), 3);
 }
 

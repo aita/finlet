@@ -24,7 +24,7 @@ from finlet.control import (
     give_state,
     setup,
 )
-from finlet.panes import TabPage, draw_tabs, tab_at, tab_spots
+from finlet.panes import TabPage, draw_divider, draw_tabs, tab_at, tab_spots
 
 SIDES: Final = ("left", "right", "top", "bottom")
 EDGE: Final = 36.0  # how near an edge of the space a panel docks there
@@ -115,7 +115,7 @@ class DockGrip(Control):
         return e.kind == "drag_start" or e.kind == "click"
 
     def draw(self, p: Painter) -> None:
-        ink = self.stack.text_look("tab").color
+        ink = self.stack.style_color("border_color")
         for i in range(2):
             by = 4.0 + 4.0 * float(i)
             p.line(GRIP - 3.0, GRIP - 3.0 - by, GRIP - 3.0 - by, GRIP - 3.0, 1.0, ink)
@@ -352,7 +352,7 @@ class DockLine(Control):
         return e.kind == "drag_start" or e.kind == "click"
 
     def draw(self, p: Painter) -> None:
-        p.box(self, "divider", 0.0, 0.0, self.width, self.height)
+        draw_divider(p, self, self.upright)
 
 
 class DockTarget(Control):

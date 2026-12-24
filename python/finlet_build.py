@@ -173,7 +173,7 @@ float fin_style_number(long long control, int name, int part, long long states, 
 unsigned int fin_style_color(long long control, int name, int part, long long states, unsigned int fallback);
 fin_four fin_style_sides(long long control, int name, int part, long long states);
 fin_text_look fin_style_text(long long control, int part, long long states);
-int fin_theme_default(int light);
+int fin_theme_default(int light, int look);     /* look: 0 standard, 1 desktop, 2 material */
 int fin_theme_parse(const char *json, int base);     /* 0: see fin_error */
 void fin_theme_picture(const char *name, int bitmap);
 int fin_set_theme(long long control, int theme);     /* control 0: the program's */

@@ -17,6 +17,8 @@ from finlet.control import (
     state_mask,
 )
 
+from finlet.widgets import draw_cross
+
 
 class Divider(Control):
     """The line between two panes of a Split."""
@@ -40,7 +42,19 @@ class Divider(Control):
         return e.kind == "drag_start" or e.kind == "up" or e.kind == "click"
 
     def draw(self, p: Painter) -> None:
-        p.box(self, "divider", 0.0, 0.0, self.width, self.height)
+        draw_divider(p, self, self.split.direction == "row")
+
+
+def draw_divider(p: Painter, c: Control, upright: bool) -> None:
+    """A thin line along the middle, thicker under the pointer."""
+    w, h = c.width, c.height
+    p.box(c, "divider", 0.0, 0.0, w, h)
+    line = 3.0 if c.hovered or c.held else 1.0
+    color = c.style_color("border_color", 0, "divider")
+    if upright:
+        p.rect((w - line) * 0.5, 0.0, line, h, color)
+    else:
+        p.rect(0.0, (h - line) * 0.5, w, line, color)
 
 
 class Split(Control):
@@ -163,12 +177,12 @@ class TabPage(Control):
 def tab_spots(look: TextLook, pages: list[TabPage], room: float) -> list[tuple[float, float]]:
     """The x and the width of each page's tab in a strip that wide."""
     out: list[tuple[float, float]] = []
-    x = 4.0
+    x = 0.0
     for page in pages:
-        w = look.width(page.title) + 20.0 + (18.0 if page.on_close is not None else 0.0)
+        w = look.width(page.title) + 28.0 + (14.0 if page.on_close is not None else 0.0)
         out.append((x, w))
-        x += w + 2.0
-    total = x + 2.0
+        x += w
+    total = x
     if total > room and total > 0.0:  # they share what there is
         by = room / total
         out = [(tx * by, tw * by) for tx, tw in out]
@@ -193,28 +207,41 @@ def draw_tabs(
 ) -> None:
     """The strip along the top of a control, with a tab for each page."""
     p.box(of, "strip", 0.0, 0.0, of.width, top)
+    line = of.style_color("border_color", 0, "strip")
+    p.rect(0.0, top - 1.0, of.width, 1.0, line)
+    mark = of.style_number("tab_line", 2.0)  # of the chosen one, above or below
+    low = of.style_number("tab_line_low") > 0.0
+    gap = of.style_number("tab_gap", 1.0)  # a line between them
     for i in range(len(spots)):
         x, tw = spots[i]
         states = state_mask("selected") if i == selected else 0
         page = pages[i]
-        p.box(of, "tab", x, 3.0, tw, top - 3.0, states)
+        # (Their borders lie on each other, not side by side.)
+        p.box(of, "tab", x, 0.0, tw if gap > 0.0 else tw + 1.0, top, states)
         look = of.text_look("tab", states)
-        cross = 18.0 if page.on_close is not None else 0.0
+        cross = 14.0 if page.on_close is not None else 0.0
+        if i == selected:
+            if of.style_number("border_width", 0.0, "tab", states) > 0.0:  # open to its page
+                back = of.style_color("background", 0, "tab", states)
+                p.rect(x + 1.0, top - 1.0, tw - 2.0, 1.0, back)
+            if mark > 0.0:
+                ink = of.style_color("border_color", look.color, "tab", states)
+                p.rect(x, top - mark if low else 0.0, tw, mark, ink)
+        if gap > 0.0:
+            p.rect(x + tw - gap, 0.0, gap, top, line)
         p.text_box(
             page.title,
-            x + 10.0,
-            3.0,
-            max(tw - 20.0 - cross, 0.0),
-            top - 3.0,
+            x + 14.0,
+            0.0,
+            max(tw - 28.0 - cross, 0.0),
+            top,
             look,
             "center",
             overflow="ellipsis",
         )
         if cross > 0.0:
             cx = x + tw - 13.0
-            cy = 3.0 + (top - 3.0) * 0.5
-            p.line(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5, 1.3, look.color)
-            p.line(cx + 3.5, cy - 3.5, cx - 3.5, cy + 3.5, 1.3, look.color)
+            draw_cross(p, cx, top * 0.5, 3.5, look.color)
 
 
 class Tabs(Control):
