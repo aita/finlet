@@ -37,7 +37,10 @@ constexpr GLenum gl_triangles = 0x0004, gl_one = 1, gl_one_minus_src_alpha = 0x0
                  gl_compile_status = 0x8B81, gl_link_status = 0x8B82, gl_read_framebuffer = 0x8CA8,
                  gl_draw_framebuffer = 0x8CA9, gl_framebuffer = 0x8D40, gl_renderbuffer = 0x8D41,
                  gl_color_attachment0 = 0x8CE0, gl_framebuffer_complete = 0x8CD5, gl_color_buffer_bit = 0x4000,
-                 gl_max_samples = 0x8D57, gl_renderer = 0x1F01;
+                 gl_max_samples = 0x8D57, gl_func_add = 0x8006, gl_pixel_unpack_buffer = 0x88EC,
+                 gl_pixel_pack_buffer = 0x88EB, gl_unpack_skip_rows = 0x0CF3, gl_unpack_skip_pixels = 0x0CF4,
+                 gl_color_logic_op = 0x0BF2, gl_rasterizer_discard = 0x8C89, gl_front_and_back = 0x0408, gl_fill = 0x1B02,
+                 gl_renderer = 0x1F01;
 
 #define FINLET_GL(X)                                                                                             \
     X(void, ActiveTexture, (GLenum))                                                                             \
@@ -45,7 +48,11 @@ constexpr GLenum gl_triangles = 0x0004, gl_one = 1, gl_one_minus_src_alpha = 0x0
     X(void, BindBuffer, (GLenum, GLuint))                                                                        \
     X(void, BindFramebuffer, (GLenum, GLuint))                                                                   \
     X(void, BindRenderbuffer, (GLenum, GLuint))                                                                  \
+    X(void, BindSampler, (GLuint, GLuint))                                                                       \
     X(void, BindTexture, (GLenum, GLuint))                                                                       \
+    X(void, BlendEquation, (GLenum))                                                                             \
+    X(void, ColorMask, (GLboolean, GLboolean, GLboolean, GLboolean))                                             \
+    X(void, PolygonMode, (GLenum, GLenum))                                                                       \
     X(void, BindVertexArray, (GLuint))                                                                           \
     X(void, BlendFunc, (GLenum, GLenum))                                                                         \
     X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum))       \
@@ -311,6 +318,10 @@ void OpenGl::apply(const TextureRequest &r) {
         }
     if (r.kind == TextureRequest::Kind::destroy) return;
     GLenum layout = r.format == TextureFormat::rgba8 ? gl_rgba : gl_red;
+    gl.BindBuffer(gl_pixel_unpack_buffer, 0);    // (what the program may have left)
+    gl.PixelStorei(gl_unpack_skip_rows, 0);
+    gl.PixelStorei(gl_unpack_skip_pixels, 0);
+    gl.ActiveTexture(gl_texture0);
     gl.PixelStorei(gl_unpack_alignment, 1);
     gl.PixelStorei(gl_unpack_row_length, static_cast<GLint>(r.row_bytes / pixel_bytes(r.format)));
     if (r.kind == TextureRequest::Kind::create) {
@@ -358,6 +369,8 @@ void OpenGl::draw(const DrawData &d) {
     gl.BindFramebuffer(gl_framebuffer, t.framebuffer);
     gl.Viewport(0, 0, width, height);
     gl.Disable(gl_scissor_test);
+    gl.Disable(gl_rasterizer_discard);
+    gl.ColorMask(1, 1, 1, 1);
     const float *c = options.clear_color;
     gl.ClearColor(c[0] * c[3], c[1] * c[3], c[2] * c[3], c[3]);
     gl.Clear(gl_color_buffer_bit);
@@ -365,8 +378,11 @@ void OpenGl::draw(const DrawData &d) {
     // (A program may have used the context between frames.)
     gl.Enable(gl_scissor_test);
     gl.Enable(gl_blend);
+    gl.BlendEquation(gl_func_add);
     gl.BlendFunc(gl_one, gl_one_minus_src_alpha);
-    for (GLenum off : {gl_depth_test, gl_cull_face, gl_stencil_test, gl_framebuffer_srgb}) gl.Disable(off);
+    gl.PolygonMode(gl_front_and_back, gl_fill);
+    gl.BindSampler(0, 0);
+    for (GLenum off : {gl_depth_test, gl_cull_face, gl_stencil_test, gl_framebuffer_srgb, gl_color_logic_op}) gl.Disable(off);
     gl.UseProgram(program_);
     basic::Vec2 scale = projection(d, size.width, size.height);
     gl.Uniform2f(scale_at_, scale.x, scale.y);
@@ -443,6 +459,7 @@ bool OpenGl::capture(WindowId window, Vector<std::uint8_t> &pixels, std::uint32_
     gl.BindFramebuffer(gl_read_framebuffer, framebuffer);
     std::size_t row = std::size_t{width} * 4;
     Vector<std::uint8_t> up(row * height);
+    gl.BindBuffer(gl_pixel_pack_buffer, 0);
     gl.PixelStorei(gl_pack_alignment, 1);
     gl.ReadPixels(0, 0, w, h, gl_rgba, gl_unsigned_byte, up.data());
     gl.BindFramebuffer(gl_framebuffer, 0);

@@ -115,6 +115,7 @@ private:
         std::uint32_t width = 0, height = 0;
         bool vsync = true;
         bool stale = false;          // to be made again
+        bool no_surface = false;     // its surface too
         bool drawn = false;
         std::uint32_t current = 0;   // the image being drawn
         bool in_frame = false;
@@ -132,8 +133,9 @@ private:
         Map<std::uint64_t, VkDescriptorSet> set_of;    // by image view, for this frame
     };
 
-    bool check(VkResult r) {
+    bool check(VkResult r, Target *t = nullptr) {
         if (r == VK_ERROR_DEVICE_LOST) lost_ = true;
+        if (r == VK_ERROR_SURFACE_LOST_KHR && t) t->stale = t->no_surface = true;
         return r >= VK_SUCCESS;
     }
     bool make_instance();
@@ -619,10 +621,17 @@ void Vulkan::destroy_chain(Target &t) {
     t.drawn = false;
 }
 
-bool Vulkan::make_chain(WindowId, Target &t) {
+bool Vulkan::make_chain(WindowId window, Target &t) {
     vk.DeviceWaitIdle(device_);
+    if (t.no_surface) {
+        destroy_chain(t);
+        vk.DestroySurfaceKHR(instance_, t.surface, nullptr);
+        t.surface = make_surface(window);
+        if (!t.surface) return false;
+        t.no_surface = false;
+    }
     VkSurfaceCapabilitiesKHR can;
-    if (!check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(card_, t.surface, &can))) return false;
+    if (!check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(card_, t.surface, &can), &t)) return false;
     VkExtent2D size = can.currentExtent;
     if (size.width == 0 || size.height == 0 || size.width == UINT32_MAX ||
         !(can.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
@@ -667,7 +676,7 @@ bool Vulkan::make_chain(WindowId, Target &t) {
     VkSwapchainKHR chain = VK_NULL_HANDLE;
     VkSwapchainKHR old = t.chain;
     info.oldSwapchain = old;
-    bool made = check(vk.CreateSwapchainKHR(device_, &info, nullptr, &chain));
+    bool made = check(vk.CreateSwapchainKHR(device_, &info, nullptr, &chain), &t);
     destroy_chain(t);    // (the old one, which is of no use either way now)
     if (!made) return false;
     t.chain = chain;
@@ -717,10 +726,8 @@ bool Vulkan::acquire(WindowId window, Target &t) {
             t.stale = true;    // good for this frame
             return true;
         }
-        if (r != VK_ERROR_OUT_OF_DATE_KHR || !make_chain(window, t)) {
-            check(r);
-            return false;
-        }
+        check(r, &t);
+        if ((r != VK_ERROR_OUT_OF_DATE_KHR && !t.no_surface) || !make_chain(window, t)) return false;
     }
     return false;
 }
@@ -1002,7 +1009,7 @@ void Vulkan::render(const Frame &frame) {
         present.pImageIndices = &t->current;
         VkResult r = vk.QueuePresentKHR(queue_, &present);
         if (r != VK_SUCCESS) t->stale = true;
-        check(r);
+        check(r, t);
     }
 }
 

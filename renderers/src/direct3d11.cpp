@@ -348,7 +348,11 @@ void Direct3d11::draw(const DrawData &d) {
         context_->IASetIndexBuffer(indices_.get(), DXGI_FORMAT_R32_UINT, 0);
         context_->VSSetShader(vertex_.get(), nullptr, 0);
         context_->VSSetConstantBuffers(0, 1, constants_.address());
+        // (what a program may have left on)
         context_->GSSetShader(nullptr, nullptr, 0);
+        context_->HSSetShader(nullptr, nullptr, 0);
+        context_->DSSetShader(nullptr, nullptr, 0);
+        context_->SetPredication(nullptr, FALSE);
         float pixels = d.scale > 0.0f ? d.scale : 1.0f;
         UINT first_index = 0;
         INT first_vertex = 0;

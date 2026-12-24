@@ -9,7 +9,6 @@
 #include <vector>
 
 #include "check.hpp"
-#include "desktop.hpp"
 #include "finlet/renderers.hpp"
 
 using namespace finlet;
@@ -45,20 +44,25 @@ bool near_color(std::uint32_t a, std::uint32_t b, int by = 2) {
     } while (false)
 
 struct Fixture {
+    static constexpr float away = -8000.0f;
     std::unique_ptr<WindowSystem> system;
     std::unique_ptr<WindowRenderer> renderer;
 
-    /* Of 100 x 80 framebuffer pixels, whatever the screen's scale. */
+    /* Of 100 x 80 framebuffer pixels, whatever the screen's scale. On the user's desktop, the only
+       one where OpenGL and Vulkan work, but outside its screens, and of the kind that never takes
+       the keyboard. With FINLET_NEED_RENDERERS set a renderer that does not start is a failure. */
     explicit Fixture(RendererKind kind) {
-        own_desktop();
         system = make_window_system();
-        CHECK(system && system->open({.rect = {20, 20, 100, 80}, .decorated = false}));
+        CHECK(system && system->open({.rect = {away, away, 100, 80}, .popup = true}));
         if (system) resize(100, 80);
         RendererOptions options;
         options.vsync = false;
         options.clear_color[2] = 1.0f;    // blue
         if (system) renderer = make_renderer(*system, kind, options);
-        if (!renderer) std::printf("  no %s here: not tested\n", name_of(kind));
+        if (!renderer) {
+            std::printf("  no %s here: not tested\n", name_of(kind));
+            CHECK(GetEnvironmentVariableW(L"FINLET_NEED_RENDERERS", nullptr, 0) == 0);
+        }
         else CHECK(renderer->kind() == kind);
         for (Event e; system && system->poll(e);) {}
     }
@@ -67,7 +71,7 @@ struct Fixture {
 
     void resize(float width, float height) {
         float s = system->window_scale(0);
-        system->set_window_rect(0, {20, 20, width / s, height / s});
+        system->set_window_rect(0, {away, away, width / s, height / s});
     }
     DrawData data(const DrawList &list, WindowId window = 0, float scale = 1.0f) {
         DrawData d;
@@ -297,4 +301,50 @@ TEST(there_is_a_renderer) {
     f.renderer = make_renderer(*f.system);
     CHECK(f.renderer != nullptr);
     CHECK(f.renderer && f.renderer->kind() != RendererKind::automatic);
+}
+
+/* A program that draws in the same context, and leaves it as it likes. */
+TEST(opengl_does_not_mind_what_the_program_left) {
+    Fixture f(RendererKind::opengl);
+    if (!f) return;
+    DrawList l;
+    scene(l);
+    const Picture clean = f.draw(l, scene_textures());
+    HMODULE lib = GetModuleHandleW(L"opengl32.dll");
+    auto from_context = reinterpret_cast<PROC(WINAPI *)(const char *)>(GetProcAddress(lib, "wglGetProcAddress"));
+    auto find = [lib, from_context](const char *name) {
+        PROC p = from_context(name);
+        return p ? p : GetProcAddress(lib, name);
+    };
+    using One = void(APIENTRY *)(unsigned);
+    using Two = void(APIENTRY *)(unsigned, unsigned);
+    using Mask = void(APIENTRY *)(unsigned char, unsigned char, unsigned char, unsigned char);
+    using Make = void(APIENTRY *)(int, unsigned *);
+    using Set = void(APIENTRY *)(unsigned, unsigned, int);
+    using Store = void(APIENTRY *)(unsigned, int);
+    auto make_samplers = reinterpret_cast<Make>(find("glGenSamplers"));
+    auto make_buffers = reinterpret_cast<Make>(find("glGenBuffers"));
+    auto bind_sampler = reinterpret_cast<Two>(find("glBindSampler"));
+    auto bind_buffer = reinterpret_cast<Two>(find("glBindBuffer"));
+    auto equation = reinterpret_cast<One>(find("glBlendEquation"));
+    auto mask = reinterpret_cast<Mask>(find("glColorMask"));
+    auto set = reinterpret_cast<Set>(find("glSamplerParameteri"));
+    auto store = reinterpret_cast<Store>(find("glPixelStorei"));
+    auto enable = reinterpret_cast<One>(find("glEnable"));
+    auto active = reinterpret_cast<One>(find("glActiveTexture"));
+    CHECK(make_samplers && make_buffers && bind_sampler && bind_buffer && equation && mask && set && store && enable && active);
+    unsigned sampler = 0, buffer = 0;
+    make_samplers(1, &sampler);
+    make_buffers(1, &buffer);
+    set(sampler, 0x2801, 0x2703);    // mipmaps, which the textures lack: they would be black
+    bind_sampler(0, sampler);
+    bind_buffer(0x88EC, buffer);     // the pixels would be read from it
+    bind_buffer(0x88EB, buffer);
+    store(0x0CF4, 1);
+    equation(0x800B);                // reverse subtract
+    mask(0, 1, 0, 0);
+    enable(0x8C89);                  // no rasterizer
+    active(0x84C3);
+    const Picture p = f.draw(l, scene_textures());
+    CHECK(p.pixels == clean.pixels);
 }
