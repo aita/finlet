@@ -45,8 +45,8 @@ enum {
     FIN_CALL_DRAW = 16, FIN_CALL_DRAW_OVER = 32, FIN_CALL_HAS_POINT = 64, FIN_CALL_CAPTURE = 128
 };
 /* What happens to the program: a window's close button (1: the program decides), a window that
-   is gone, and each frame before it is drawn. */
-enum { FIN_APP_CLOSE, FIN_APP_CLOSED, FIN_APP_FRAME };
+   is gone, each frame before it is drawn, and a window that the user turned away from. */
+enum { FIN_APP_CLOSE, FIN_APP_CLOSED, FIN_APP_FRAME, FIN_APP_LEFT };
 
 /* `user` is the number given with the control or the shortcut. `width` below 0: not limited. */
 void fin_callbacks(
@@ -81,10 +81,14 @@ enum {
 int fin_test_send(const fin_event *e);
 int fin_test_frame(double now);
 int fin_test_triangles(int window);
+/* From now on popups may be windows, on a screen that is there from window 0. */
+void fin_test_screen(float x, float y, float width, float height);
 
 /* ---- windows ---- */
 
-enum { FIN_WINDOW_FIXED = 1, FIN_WINDOW_PLAIN = 2 };   /* not resizable; without a title bar */
+/* Not resizable; without a title bar; a menu or a tooltip of its parent, that takes no focus (only
+   where fin_can_popup says so). */
+enum { FIN_WINDOW_FIXED = 1, FIN_WINDOW_PLAIN = 2, FIN_WINDOW_POPUP = 4 };
 int fin_window_open(const char *title, float x, float y, float width, float height, int parent, int flags);
 int fin_window_close(int window);
 int fin_window_exists(int window);
@@ -92,6 +96,9 @@ void fin_window_title(int window, const char *title);
 void fin_window_place(int window, float x, float y, float width, float height);
 void fin_window_focus(int window);
 fin_vec2 fin_window_size(int window);
+int fin_can_popup(void);
+/* The part of the screen that a window's popups may use, in the window's space. */
+fin_four fin_window_work_area(int window);
 float fin_window_scale(int window);
 void fin_window_clear_color(unsigned int color);
 int fin_window_save_picture(int window, const char *path);

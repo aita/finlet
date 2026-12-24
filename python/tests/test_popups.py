@@ -53,6 +53,51 @@ def test_menu() -> None:
     app.end()
 
 
+def test_popup_windows() -> None:
+    app = ui.TestApp(200.0, 100.0)
+    app.screen(-100.0, -50.0, 600.0, 400.0)
+    heard: list[str] = []
+    more = [ui.MenuItem(f"More {i}", lambda: heard.append("more")) for i in range(5)]
+    items = [ui.MenuItem("One", lambda: heard.append("one"))]
+    layer = ui.popup_menu(items, app.root, 10.0, 10.0)
+    app.frame()
+    assert layer.popups == [-1] and layer.panels[0].window == 0  # it fits
+    layer.close()
+    items.append(ui.MenuItem("More", items=more))
+    items.extend([ui.MenuItem(f"Item {i}") for i in range(4)])
+    layer = ui.popup_menu(items, app.root, 150.0, 60.0)
+    app.frame()
+    n = layer.popups[0]
+    panel = layer.panels[0]
+    assert n > 0 and panel.window == n and layer.places[0] == (150.0, 60.0)
+    assert app.triangles(n) > 0 and panel.x == 0.0 and panel.height > 100.0
+    # The keys come to the menu's own window, and go on to the popup.
+    app.key("down")
+    app.key("down")
+    app.key("right")
+    app.frame()
+    assert layer.depth() == 2 and layer.popups[1] > 0
+    assert abs(layer.places[1][0] - 150.0 - panel.width) < 12.0
+    app.key("enter")
+    app.frame()
+    assert heard == ["more"] and not layer.alive and not panel.alive
+    # A press in the popup, and one beside it.
+    layer = ui.popup_menu(items, app.root, 150.0, 60.0)
+    app.frame()
+    app.click(10.0, 12.0, window=layer.popups[0])
+    assert heard == ["more", "one"] and not layer.alive
+    layer = ui.popup_menu(items, app.root, 150.0, 60.0)
+    app.click(5.0, 5.0)
+    assert not layer.alive
+    # Near the end of the screen it opens upwards and to the left.
+    app.screen(0.0, -300.0, 200.0, 400.0)
+    layer = ui.popup_menu(items, app.root, 190.0, 90.0)
+    x, y = layer.places[0]
+    assert x < 190.0 and y < 0.0
+    layer.close()
+    app.end()
+
+
 def test_dropdown() -> None:
     app = ui.TestApp()
     heard: list[int] = []
@@ -216,6 +261,7 @@ def test_windows() -> None:
 
 def main() -> None:
     test_menu()
+    test_popup_windows()
     test_dropdown()
     test_dialog()
     test_tooltip()

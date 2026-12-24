@@ -177,6 +177,7 @@ private:
         HWND hwnd = nullptr;
         WindowId parent = 0;
         bool popup = false;
+        POINT origin{0, 0};    // its top-left corner on the screen, as of the last move
         float scale = 1.0f;
         Cursor cursor = Cursor::arrow;
         bool inside = false;          // the mouse is
@@ -203,6 +204,7 @@ private:
     }
     void mouse(Win &w, EventType type, PointerButton button, LPARAM lp);
     void leave(Win &w);
+    void move_popups(Win &w);
     void release_buttons(Win &w);
     bool pointer(Win &w, UINT msg, WPARAM wp);
     void key(Win &w, bool down, WPARAM wp, LPARAM lp);
@@ -444,6 +446,24 @@ basic::Rect Win32::work_area(WindowId window) {
     return {a.x, a.y, b.x - a.x, b.y - a.y};
 }
 
+/* A window moved: its popups go with it. */
+void Win32::move_popups(Win &w) {
+    if (IsIconic(w.hwnd)) return;
+    POINT at{0, 0};
+    ClientToScreen(w.hwnd, &at);
+    const POINT by{at.x - w.origin.x, at.y - w.origin.y};
+    w.origin = at;
+    if (by.x == 0 && by.y == 0) return;
+    Vector<HWND> popups;    // (moving one may come back here)
+    for (const auto &p : windows_)
+        if (p->popup && p->parent == w.id && p.get() != &w) popups.push_back(p->hwnd);
+    for (HWND p : popups) {
+        RECT r{};
+        GetWindowRect(p, &r);
+        SetWindowPos(p, nullptr, r.left + by.x, r.top + by.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 // ---- the loop ----
 
 bool Win32::poll(Event &out) {
@@ -523,6 +543,7 @@ LRESULT Win32::handle(Win &w, UINT msg, WPARAM wp, LPARAM lp) {
         Event e = event(w, EventType::window_move);
         e.pos = logical(w, {GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
         events_.push_back(e);
+        move_popups(w);
         return 0;
     }
     case WM_DPICHANGED: {

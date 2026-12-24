@@ -165,6 +165,19 @@ TEST(c_api_windows_close_when_the_program_says_so) {
     CHECK(!fin_window_close(w) && !fin_root_add(c, 99));
 }
 
+TEST(c_api_popups_need_a_screen_and_a_parent) {
+    Program program;
+    CHECK(!fin_can_popup() && !fin_window_open("", 0, 0, 80, 60, 0, FIN_WINDOW_POPUP));
+    const fin_four inside = fin_window_work_area(0);
+    CHECK(inside.a == 0.0f && inside.c == fin_window_size(0).x);
+    fin_test_screen(-10, -20, 300, 200);
+    const fin_four r = fin_window_work_area(0);
+    CHECK(r.a == -10.0f && r.b == -20.0f && r.c == 300.0f && r.d == 200.0f);
+    CHECK(fin_can_popup() && !fin_window_open("", 0, 0, 80, 60, 99, FIN_WINDOW_POPUP));
+    const int w = fin_window_open("", 0, 0, 80, 60, 0, FIN_WINDOW_POPUP);
+    CHECK(w > 0 && fin_window_close(w));
+}
+
 TEST(c_api_styles) {
     Program program;
     const long long c = fin_control_new(FIN_LAYOUT_PLACE, usual, 1);

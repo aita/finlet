@@ -86,6 +86,7 @@ void App::handle_events() {
         } else if (!ui_->handle(e) && delegate_) {
             delegate_->event(e);
         }
+        if (e.type == EventType::window_blur && delegate_) delegate_->window_left(e.window);
         animating_ = true;    // (something may move because of it)
     }
 }

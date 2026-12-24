@@ -2,7 +2,7 @@
 
 `python/finlet` is one package of typed Python. Snakehead compiles it with your program, and CPython
 runs it as it is; both call the C API (`capi/finlet.h`). To build and run, see the
-[README](../README.md); `python/samples` has two programs that show most of what is here.
+[README](../README.md); `python/samples` has programs that show most of what is here.
 
 ```python
 import finlet as ui
@@ -46,7 +46,7 @@ control:
 | `tooltip`, `cursor`, `classes` | |
 
 Containers: `Panel` (by anchors), `HBox`, `VBox`, `Flex`, `Grid`, `Center`, `Spacer`, `Scroll`,
-`Split` (panes with lines to drag), `Tabs` with `TabPage`s, `Dialog`.
+`Split` (panes with lines to drag), `Tabs` with `TabPage`s, `DockSpace` with `DockPanel`s (below), `Dialog`.
 
 Widgets: `Label`, `Button`, `Checkbox`, `Toggle`, `RadioButton` with a `RadioGroup`, `Slider`,
 `ProgressBar`, `Separator`, `Dropdown`, `TextInput` (one line or several, passwords, input methods,
@@ -61,6 +61,22 @@ between them.
 **How long a control lives.** Until `destroy()`, which also ends the ones inside it, or until its
 window closes. `remove()` only takes it out, to put it in again. A control that is never put anywhere
 must be destroyed if the program makes many.
+
+## Panels that the user arranges
+
+```python
+docks = ui.DockSpace(canvas).options(anchor="full")     # what is in the middle
+layers = docks.dock(ui.DockPanel("Layers", layer_list), "right")
+docks.dock(ui.DockPanel("Colors", ui.ColorPicker()), "right")            # below it
+docks.tab(ui.DockPanel("Brushes", brushes, closable=True), layers)       # behind it, as a tab
+docks.float_panel(ui.DockPanel("Navigator", navigator), 300.0, 80.0)
+```
+
+The user drags a tab to an edge, beside or into another stack, or anywhere to float; drags the lines
+between them; folds a stack with its arrow; closes a panel with its cross (`docks.show(panel)` brings
+it back). `docks.on_change` hears of each change; `save_layout()` gives the arrangement as text and
+`load_layout(text)` applies one. Panels are known there by `key`, their title unless it is given.
+`samples/docks.py` shows it all.
 
 ## A widget of your own
 

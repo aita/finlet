@@ -96,6 +96,7 @@ class FrameCall:
 
 _frames: list[FrameCall] = []
 hooks: list[Callable[[], None]] = []  # Finlet's own, before the program's
+left_hooks: list[Callable[[int], None]] = []  # the user turned from a window, or it is gone
 
 
 def now() -> float:
@@ -266,6 +267,10 @@ class TestApp:
         self.time += seconds
         lib.fin_test_frame(self.time)
 
+    def screen(self, x: float, y: float, width: float, height: float) -> None:
+        """From now on menus may be windows, on a screen that is there from the main window."""
+        lib.fin_test_screen(x, y, width, height)
+
     def triangles(self, window: int = 0) -> int:
         n: int = lib.fin_test_triangles(window)
         return n
@@ -376,8 +381,11 @@ def finlet_app(what: int, window: int) -> int:
         for f in list(_frames):
             f.action()
         return 0
+    if what == lib.FIN_APP_LEFT or what == lib.FIN_APP_CLOSED:
+        for left in left_hooks:
+            left(window)
     w = windows.get(window)
-    if w is None:
+    if w is None or what == lib.FIN_APP_LEFT:
         return 0
     if what == lib.FIN_APP_CLOSE:
         ask = w.on_close

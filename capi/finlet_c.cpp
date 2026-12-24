@@ -7,6 +7,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -174,6 +175,7 @@ struct AppBridge final : AppDelegate {
     static int call(int what, WindowId w) { return calls.app ? calls.app(what, static_cast<int>(w)) : 0; }
     bool close_requested(WindowId w) override { return call(FIN_APP_CLOSE, w) != 0; }
     void window_closed(WindowId w) override { call(FIN_APP_CLOSED, w); }
+    void window_left(WindowId w) override { call(FIN_APP_LEFT, w); }
     void frame(double) override { call(FIN_APP_FRAME, 0); }
 };
 #endif
@@ -196,6 +198,7 @@ struct Context {
     std::unique_ptr<Ui> own;
     Ui *ui = nullptr;
     double time = 0.0;
+    std::optional<basic::Rect> screen;    // of a test
     // What an engine's Ui must not keep when the scripts end: it calls what is above.
     std::set<Id> controls;
     std::set<ShortcutId> keys;
@@ -491,14 +494,37 @@ int fin_test_triangles(int window) {
     return static_cast<int>(n);
 }
 
+void fin_test_screen(float x, float y, float width, float height) {
+    if (context && context->own) context->screen = basic::Rect{x, y, width, height};
+}
+
 // ---- windows ----
 
+int fin_can_popup(void) {
+    if (!ui()) return 0;
+#if defined(FINLET_C_APP)
+    if (context->app) return context->app->system()->capabilities().popup_windows;
+#endif
+    return context->own && context->screen;
+}
+fin_four fin_window_work_area(int window) {
+    if (!fin_window_exists(window)) return {};
+#if defined(FINLET_C_APP)
+    if (context->app) return four(as<Rect>(context->app->system()->work_area(window_of(window))));
+#endif
+    if (context->screen) return four(as<Rect>(*context->screen));
+    fin_vec2 size = fin_window_size(window);
+    return {0.0f, 0.0f, size.x, size.y};
+}
 int fin_window_open([[maybe_unused]] const char *title, float x, float y, float width, float height,
                     [[maybe_unused]] int parent, [[maybe_unused]] int flags) {
     if (!ui()) return 0;
+    const bool popup = (flags & FIN_WINDOW_POPUP) != 0;
+    if (popup && (!fin_can_popup() || !fin_window_exists(parent))) return 0;
 #if defined(FINLET_C_APP)
     if (context->app) {
         WindowDesc d;
+        d.popup = popup;
         d.title = view(title);
         d.rect = {x, y, width, height};
         d.parent = window_of(std::max(parent, 0));

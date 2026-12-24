@@ -216,6 +216,12 @@ TEST(popups_and_windows_of_a_window) {
     CHECK_NEAR(b.x - a.x, 5 * f.scale(), 1);
     CHECK_NEAR(b.y - a.y, 6 * f.scale(), 1);
     CHECK(GetWindow(hwnd(menu), GW_OWNER) == hwnd(tool));
+    SetWindowPos(hwnd(tool), nullptr, a.x + 40, a.y + 25, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    a = b = {0, 0};                                   // its menu goes with it
+    ClientToScreen(hwnd(tool), &a);
+    ClientToScreen(hwnd(menu), &b);
+    CHECK_NEAR(b.x - a.x, 5 * f.scale(), 1);
+    CHECK_NEAR(b.y - a.y, 6 * f.scale(), 1);
     CHECK_EQ(SendMessageW(hwnd(menu), WM_MOUSEACTIVATE, 0, 0), MA_NOACTIVATE);
     f.system->destroy_window(tool);                   // its menu goes with it
     CHECK(f.system->native(tool).window == nullptr && f.system->native(menu).window == nullptr);

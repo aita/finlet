@@ -28,6 +28,8 @@ public:
     virtual bool close_requested(WindowId) { return false; }
     /* A window is gone (it, or the one it belongs to, was closed). */
     virtual void window_closed(WindowId) {}
+    /* The user turned from a window to another one, or to another program. */
+    virtual void window_left(WindowId) {}
     /* Every event that the Ui did not take. */
     virtual void event(const Event &) {}
     /* Before a frame is laid out and drawn. */

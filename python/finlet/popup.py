@@ -1,7 +1,8 @@
 """What shows over the rest: menus, dropdowns, dialogs, tooltips and toasts.
 
 Each lives inside its window, in a root control over the others. A menu's and a dialog's root is
-modal: nothing behind it gets input until it closes.
+modal: nothing behind it gets input until it closes. A menu or a tooltip that would not fit into the
+window gets one of its own, where the system has such windows; the root stays, and gives it the keys.
 """
 
 from collections.abc import Callable
@@ -9,7 +10,7 @@ from typing import Final
 
 from _finlet import lib
 
-from finlet.app import Timer, Window, after, hooks
+from finlet.app import Timer, Window, after, hooks, left_hooks
 from finlet.control import (
     CALL_ARRANGE,
     CALL_USUAL,
@@ -45,14 +46,20 @@ class Layer(Control):
         self.anchors: list[tuple[float, float, float, float]] = []
         self.beside: list[bool] = []
         self.panels: list[Control] = []
+        self.popups: list[int] = []  # the window of each panel that has its own, or -1
+        self.places: list[tuple[float, float]] = []  # of those windows, in this one
+        self.active: MenuPanel | None = None  # the one that gets the keys
         self.before: Control | None = None  # what had the focus
         setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
         setup(self.id, lib.FIN_MODAL, 1.0)
         setup(self.id, lib.FIN_Z, float(Z_POPUP))
+        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
 
     def open(self, window: int) -> None:
+        """Shows it. Then `put` the popups."""
         self.before = controls.get(lib.fin_focused(window))
         self.show_in(window)
+        _layers.append(self)
 
     def put(
         self, panel: Control, x: float, y: float, width: float, height: float, beside: bool = False
@@ -61,7 +68,51 @@ class Layer(Control):
         self.panels.append(panel)
         self.anchors.append((x, y, width, height))
         self.beside.append(beside)
+        self.popups.append(-1)
+        self.places.append((0.0, 0.0))
         self.add_child(panel)
+        w, h = panel.wanted() if isinstance(panel, MenuPanel) else panel.min_size
+        size = lib.fin_window_size(self.window)
+        room_x: float = size.x
+        room_y: float = size.y
+        w = w if beside else max(w, width)
+        px = x + width if beside else x
+        py = y if beside else y + height
+        if lib.fin_can_popup() == 0 or (px + w <= room_x and py + h <= room_y):
+            return
+        area = lib.fin_window_work_area(self.window)
+        ax: float = area.a
+        ay: float = area.b
+        aw: float = area.c
+        ah: float = area.d
+        w = min(w, aw)
+        h = min(h, ah)
+        if beside and px + w > ax + aw and x - w >= ax:
+            px = x - w
+        if not beside and py + h > ay + ah and y - h >= ay:
+            py = y - h
+        px = max(ax, min(px, ax + aw - w))
+        py = max(ay, min(py, ay + ah - h))
+        n: int = lib.fin_window_open(b"", px, py, w, h, self.window, lib.FIN_WINDOW_POPUP)
+        if n == 0:
+            return
+        panel.remove()
+        panel.set_anchor("full")
+        panel.set_number("radius", 0.0)  # (the window has corners)
+        panel.show_in(n)
+        self.popups[-1] = n
+        self.places[-1] = (px, py)
+
+    def place_of(self, level: int, inside: Control) -> tuple[float, float, float, float]:
+        """Where something in a popup is, in the layer's window."""
+        x, y, w, h = inside.window_rect
+        px, py = self.places[level]
+        return x + px, y + py, w, h
+
+    def turn_to(self, panel: "MenuPanel") -> None:
+        """Gives a menu the keys."""
+        self.active = panel
+        self.grab_focus()
 
     def depth(self) -> int:
         """How many popups are open."""
@@ -74,12 +125,18 @@ class Layer(Control):
         """Closes the popups after the first `count`."""
         while len(self.panels) > count:
             self.panels.pop().destroy()
+            n = self.popups.pop()
+            if n >= 0:
+                lib.fin_window_close(n)
+            self.places.pop()
             self.anchors.pop()
             self.beside.pop()
 
     def arrange(self, x: float, y: float, width: float, height: float) -> None:
         for i in range(len(self.panels)):
             panel = self.panels[i]
+            if self.popups[i] >= 0:
+                continue
             ax, ay, aw, ah = self.anchors[i]
             w, h = panel.wanted() if isinstance(panel, MenuPanel) else panel.min_size
             w = min(w, width)
@@ -100,10 +157,22 @@ class Layer(Control):
         if e.kind == "dismiss":
             self.close()
             return True
+        active = self.active
+        if (e.kind == "key" or e.kind == "confirm") and e.target is self and active is not None:
+            return active.ui_event(e)
         return False
 
     def draw(self, p: Painter) -> None:
         pass
+
+    def on_destroyed(self) -> None:
+        for i in range(len(self.popups)):
+            if self.popups[i] >= 0:
+                self.panels[i].destroy()
+                lib.fin_window_close(self.popups[i])
+        self.popups = []
+        if self in _layers:
+            _layers.remove(self)
 
     def close(self) -> None:
         if not self.alive:
@@ -115,6 +184,19 @@ class Layer(Control):
         on_closed = self.on_closed
         if on_closed is not None:
             on_closed()
+
+
+_layers: list[Layer] = []  # the open ones
+
+
+def _left(window: int) -> None:
+    """The user turned to another window or program: a menu in a window of its own goes."""
+    for layer in list(_layers):
+        if layer.window == window and any(n >= 0 for n in layer.popups):
+            layer.close()
+
+
+left_hooks.append(_left)
 
 
 # ---- menus ----
@@ -237,7 +319,6 @@ class MenuPanel(Control):
         self.column = column
         self.view = Scroll(column)
         self.view.focusable = False
-        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
         for item in items:
             if item.is_separator:
                 column.add_child(Separator())
@@ -269,12 +350,12 @@ class MenuPanel(Control):
         if open_it:
             self.open_items(line)
         if self.layer.depth() == self.level + 1:
-            self.grab_focus()
+            self.layer.turn_to(self)
 
     def open_items(self, line: MenuLine) -> None:
         items = line.item.items
         if items is not None and line.item.enabled:
-            x, y, w, h = line.window_rect
+            x, y, w, h = self.layer.place_of(self.level, line)
             sub = MenuPanel(self.layer, items, self.level + 1)
             self.layer.put(sub, x, y - 5.0, w, h, True)
 
@@ -321,13 +402,14 @@ class MenuPanel(Control):
                 self.open_items(current)
                 panel = self.layer.panel_at(self.layer.depth() - 1)
                 if isinstance(panel, MenuPanel):
-                    panel.grab_focus()
+                    self.layer.turn_to(panel)
                     panel.step(1)
                 return True
             if e.key == "left" and self.level > 0:
                 parent = self.layer.panel_at(self.level - 1)
+                if isinstance(parent, MenuPanel):
+                    self.layer.turn_to(parent)
                 self.layer.cut(self.level)
-                parent.grab_focus()
                 return True
         return False
 
@@ -356,9 +438,9 @@ def open_menu(
 ) -> Layer:
     layer = Layer(on_closed)
     panel = MenuPanel(layer, items, 0)
-    layer.put(panel, x, y, width, height)
     layer.open(window)
-    panel.grab_focus()
+    layer.put(panel, x, y, width, height)
+    layer.turn_to(panel)
     return layer
 
 
@@ -427,10 +509,12 @@ class MenuLayer(Layer):
             s.place_at(sx, sy, sw, sh)
 
     def ui_event(self, e: UIEvent) -> bool:
+        if super().ui_event(e):
+            return True
         if e.kind == "key" and (e.key == "left" or e.key == "right"):
             self.bar.open_next(1 if e.key == "right" else -1)
             return True
-        return super().ui_event(e)
+        return False
 
 
 class MenuBar(HBox):
@@ -482,9 +566,9 @@ class MenuBar(HBox):
             layer.add_child(spot)
         x, y, w, h = title.window_rect
         panel = MenuPanel(layer, title.items, 0)
-        layer.put(panel, x, y, 0.0, h)
         layer.open(window)
-        panel.grab_focus()
+        layer.put(panel, x, y, 0.0, h)
+        layer.turn_to(panel)
         self.layer = layer
         self.opened = title
         title.set_state("checked", True)
@@ -736,8 +820,8 @@ def _show_tip() -> None:
     box.takes_mouse = False
     box.add_child(Label(owner.tooltip).options(anchor="full"))
     x, y, w, h = owner.window_rect
-    layer.put(box, x, y, 0.0, h + 6.0)
     layer.show_in(owner.window)
+    layer.put(box, x, y, 0.0, h + 6.0)
     t.shown = layer
 
 
@@ -746,6 +830,7 @@ class TipLayer(Layer):
         super().__init__()
         setup(self.id, lib.FIN_MODAL, 0.0)
         setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
+        setup(self.id, lib.FIN_FOCUSABLE, 0.0)
         setup(self.id, lib.FIN_Z, float(Z_TIP))
 
 
