@@ -533,6 +533,17 @@ basic::Rect Platform::work_area(WindowId window) {
     return {origin.x, origin.y, extent.x, extent.y};
 }
 
+bool Platform::map_point(WindowId from, WindowId to, basic::Vec2 &at) {
+    const Win *a = find(from), *b = find(to);
+    int ax = 0, ay = 0, bx = 0, by = 0;
+    if (!a || !b || (a != b && (!capabilities().position_windows || !SDL_GetWindowPosition(a->sdl, &ax, &ay) ||
+                                !SDL_GetWindowPosition(b->sdl, &bx, &by))))
+        return false;
+    at = to_logical(static_cast<float>(ax - bx + to_sdl(at.x, a->unit)),
+                    static_cast<float>(ay - by + to_sdl(at.y, a->unit)), b->unit);
+    return true;
+}
+
 WindowId Platform::create_window(const WindowDesc &desc) {
     Win *parent = find(desc.parent);
     // The parent's (or the main window's) unit; a window that opens on a display of
@@ -553,10 +564,11 @@ WindowId Platform::create_window(const WindowDesc &desc) {
         SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
         if (desc.resizable) flags |= SDL_WINDOW_RESIZABLE;
         if (!desc.decorated) flags |= SDL_WINDOW_BORDERLESS;
+        if (desc.tool) flags |= SDL_WINDOW_UTILITY;
         std::string title = desc.title;
         w.sdl = SDL_CreateWindow(title.c_str(), width, height, flags);
         if (w.sdl) {
-            if (parent && desc.parent != 0) {
+            if (parent && (desc.tool || desc.parent != 0)) {
                 SDL_SetWindowParent(w.sdl, parent->sdl);
             }
             if (parent) {

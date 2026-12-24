@@ -77,6 +77,7 @@ public:
     void start_text_input(WindowId window, TextInputKind kind, basic::Rect caret) override;
     void stop_text_input(WindowId window) override;
     basic::Rect work_area(WindowId window) override;
+    bool map_point(WindowId from, WindowId to, basic::Vec2 &at) override;
     WindowId create_window(const WindowDesc &desc) override;
     void destroy_window(WindowId window) override;
     void set_window_rect(WindowId window, basic::Rect rect) override;

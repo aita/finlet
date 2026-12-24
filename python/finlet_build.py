@@ -89,8 +89,8 @@ void fin_test_screen(float x, float y, float width, float height);
 /* ---- windows ---- */
 
 /* Not resizable; without a title bar; a menu or a tooltip of its parent, that takes no focus (only
-   where fin_can_popup says so). */
-enum { FIN_WINDOW_FIXED = 1, FIN_WINDOW_PLAIN = 2, FIN_WINDOW_POPUP = 4 };
+   where fin_can_popup says so); a panel of its parent, which it stays above. */
+enum { FIN_WINDOW_FIXED = 1, FIN_WINDOW_PLAIN = 2, FIN_WINDOW_POPUP = 4, FIN_WINDOW_TOOL = 8 };
 int fin_window_open(const char *title, float x, float y, float width, float height, int parent, int flags);
 int fin_window_close(int window);
 int fin_window_exists(int window);
@@ -99,6 +99,10 @@ void fin_window_place(int window, float x, float y, float width, float height);
 void fin_window_focus(int window);
 fin_vec2 fin_window_size(int window);
 int fin_can_popup(void);
+/* Whether windows can be put anywhere, and fin_window_map knows where they are. */
+int fin_can_place(void);
+/* Turns a point of one window into the same place of the screen in another's. 0: nobody knows. */
+int fin_window_map(int from, int to, fin_vec2 *at);
 /* The part of the screen that a window's popups may use, in the window's space. */
 fin_four fin_window_work_area(int window);
 float fin_window_scale(int window);

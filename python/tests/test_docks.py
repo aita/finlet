@@ -1,6 +1,7 @@
 """Dock spaces, without a window."""
 
 import finlet as ui
+from finlet.app import windows as open_windows
 
 
 def drag(app: ui.TestApp, x0: float, y0: float, x1: float, y1: float) -> None:
@@ -212,7 +213,131 @@ def test_odd_layouts() -> None:
     app.end()
 
 
+def test_windows() -> None:
+    app = ui.TestApp(800.0, 600.0)
+    heard: list[int] = []
+    docks = ui.DockSpace(ui.Panel()).options(anchor="full")
+    docks.on_change = lambda: heard.append(1)
+    # The space is 40 below the corner of the window.
+    app.root.add(ui.VBox(gap=0.0).options(anchor="full").add(ui.Panel(height=40.0), docks))
+    docks.options(grow=1.0)
+    a = docks.dock(ui.DockPanel("A", ui.Label("a")), "left")
+    b = docks.dock(ui.DockPanel("B", ui.Label("b"), closable=True), "right")
+    c = docks.dock(ui.DockPanel("C", ui.Label("c")), "bottom")
+    app.frame()
+    # Without a screen to put windows on, it floats inside.
+    x, y = tab_middle(docks, a)
+    drag(app, x, y, 1000.0, 300.0)
+    s = docks.stack_of(a)
+    assert s is not None and s.floating and s.own is None and docks.outside == []
+    app.screen(-100.0, -100.0, 2000.0, 1200.0)
+    x, y = tab_middle(docks, a)
+    n = len(heard)
+    drag(app, x, y, 1000.0, 300.0)
+    s = docks.stack_of(a)
+    assert s is not None and docks.outside == [s] and docks.floats == [] and len(heard) == n + 1
+    own = s.own
+    assert own is not None and own.title == "A" and a.window == own.number and a.shown
+    assert not s.floating and s.rect == (0.0, 0.0, own.size[0], own.size[1])
+    # The strip beside its tabs moves the window; the stack has no arrow that folds it.
+    left, top = docks._window_box(s)[0], docks._window_box(s)[1]
+    pull(app, own.number, 100.0, 10.0, 120.0, 15.0)
+    assert docks._window_box(s)[0] == left + 20.0 and docks._window_box(s)[1] == top + 5.0
+    app.click(own.size[0] - 10.0, 10.0, window=own.number)
+    assert not s.collapsed
+    # Another panel over its tabs: into that window, as a tab.
+    x, y = tab_middle(docks, b)
+    app.pointer("move", x, y)
+    app.pointer("down", x, y)
+    app.pointer("move", left + 60.0, top + 15.0)
+    app.frame()
+    assert docks.target_stack is s and not docks.mark.visible
+    app.pointer("up", left + 60.0, top + 15.0)
+    app.frame()
+    assert s.panels == [a, b] and own.title == "B" and b.window == own.number
+    # One of the two into a window of its own, then back to the bottom, beside C.
+    pull(app, own.number, 8.0, 10.0, 8.0, 500.0)
+    sa = docks.stack_of(a)
+    assert sa is not None and sa is not s and docks.outside == [s, sa] and s.panels == [b]
+    assert own.title == "B"
+    wa = sa.own
+    assert wa is not None
+    box = docks._window_box(sa)
+    sc = docks.stack_of(c)
+    assert sc is not None
+    tx, ty = sc.to_window(sc.width - 20.0, sc.height - 20.0)
+    n = wa.number
+    app.pointer("move", 8.0, 10.0, window=n)
+    app.pointer("down", 8.0, 10.0, window=n)
+    app.pointer("move", tx - box[0], ty - box[1], window=n)
+    app.frame()
+    assert docks.mark.visible
+    app.pointer("up", tx - box[0], ty - box[1], window=n)
+    app.frame()
+    assert docks.sides[3][1].panels == [a] and docks.outside == [s] and not wa.is_open
+    assert not docks.mark.visible and a.window == 0
+    # Over the space, where nothing takes it: it floats there again.
+    box = docks._window_box(s)
+    pull(app, own.number, 8.0, 10.0, 300.0 - box[0], 200.0 - box[1])
+    sb = docks.stack_of(b)
+    assert sb is not None and sb.floating and docks.outside == [] and not own.is_open
+    # A layout keeps the windows; it may be read before the space is anywhere.
+    docks.detach(b, 900.0, 50.0, 300.0, 250.0)
+    docks.detach(c, 5000.0, 50.0, 300.0, 250.0)
+    app.frame()
+    text = docks.save_layout()
+    assert "window 0 0 900.0 50.0 300.0 250.0\npanel B\n" in text
+    assert "window 0 0 1840.0 50.0 300.0 250.0\npanel C\n" in text  # (as far as it is in reach)
+    assert docks.load_layout(text) and docks.save_layout() == text
+    app.frame()
+    docks.remove()
+    assert docks.load_layout(text) and len(docks.floats) == 2 and docks.outside == []
+    app.root.add(docks)
+    app.frame()
+    app.frame()
+    assert docks.save_layout() == text and len(open_windows) == 3
+    # The user closes them: B can be closed, C goes back to where it was docked.
+    for out in list(docks.outside):
+        window = out.own
+        assert window is not None
+        ask = window.on_close
+        assert ask is not None and not ask()
+        assert not window.is_open
+    app.frame()
+    assert docks.closed == [b] and docks.sides[3][-1].panels == [c] and docks.outside == []
+    # So it is when the program closes the window.
+    docks.detach(c, 900.0, 50.0)
+    app.frame()
+    for number in list(open_windows):
+        if number != 0:
+            open_windows[number].close()
+    app.frame()
+    assert docks.stack_of(c) is docks.sides[3][-1] and c.alive and docks.outside == []
+    # They go with their space, and not at all when the program does not want them.
+    docks.detach(c, 900.0, 50.0)
+    docks.windows = False
+    docks.detach(a, 900.0, 50.0)
+    assert len(docks.outside) == 1 and len(docks.floats) == 1
+    app.frame()
+    docks.destroy()
+    app.frame()
+    assert len(open_windows) == 1 and not c.alive
+    app.end()
+
+
+def pull(app: ui.TestApp, window: int, x0: float, y0: float, x1: float, y1: float) -> None:
+    app.pointer("move", x0, y0, window=window)
+    app.pointer("down", x0, y0, window=window)
+    app.pointer("move", (x0 + x1) * 0.5, (y0 + y1) * 0.5, window=window)
+    app.frame()
+    app.pointer("move", x1, y1, window=window)
+    app.frame()
+    app.pointer("up", x1, y1, window=window)
+    app.frame()
+
+
 def main() -> None:
+    test_windows()
     test_cancel()
     test_odd_layouts()
     test_places()

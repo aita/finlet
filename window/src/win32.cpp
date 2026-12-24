@@ -163,6 +163,7 @@ public:
     void start_text_input(WindowId window, TextInputKind kind, basic::Rect caret) override;
     void stop_text_input(WindowId window) override;
     basic::Rect work_area(WindowId window) override;
+    bool map_point(WindowId from, WindowId to, basic::Vec2 &at) override;
     WindowId create_window(const WindowDesc &desc) override;
     void destroy_window(WindowId window) override;
     void set_window_rect(WindowId window, basic::Rect rect) override;
@@ -304,9 +305,10 @@ WindowId Win32::make(const WindowDesc &desc, WindowId id) {
     } else if (!desc.decorated) {
         style |= WS_POPUP | (desc.resizable ? WS_THICKFRAME : 0);
     } else {
-        style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        if (desc.resizable) style |= WS_THICKFRAME | WS_MAXIMIZEBOX;
+        style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | (desc.tool ? 0 : WS_MINIMIZEBOX);
+        if (desc.resizable) style |= WS_THICKFRAME | (desc.tool ? 0 : WS_MAXIMIZEBOX);
     }
+    if (desc.tool && !desc.popup) extended |= WS_EX_TOOLWINDOW;
     // The scale of the screen it opens on: its parent's, or the main one's until it is made.
     UINT dpi = parent ? GetDpiForWindow(parent->hwnd) : GetDpiForSystem();
     float scale = static_cast<float>(dpi) / 96.0f;
@@ -337,7 +339,7 @@ WindowId Win32::make(const WindowDesc &desc, WindowId id) {
     w->scale = scale;
     Win *made = w.get();
     windows_.push_back(std::move(w));
-    HWND owner = parent && (desc.popup || desc.parent != 0) ? parent->hwnd : nullptr;
+    HWND owner = parent && (desc.popup || desc.tool || desc.parent != 0) ? parent->hwnd : nullptr;
     HWND hwnd = CreateWindowExW(extended, class_name, wide(desc.title).c_str(), style, x, y, r.right - r.left,
                                 r.bottom - r.top, owner, nullptr, instance_, made);
     if (!hwnd) {
@@ -444,6 +446,16 @@ basic::Rect Win32::work_area(WindowId window) {
     basic::Vec2 a = logical(*w, {info.rcWork.left - origin.x, info.rcWork.top - origin.y});
     basic::Vec2 b = logical(*w, {info.rcWork.right - origin.x, info.rcWork.bottom - origin.y});
     return {a.x, a.y, b.x - a.x, b.y - a.y};
+}
+
+bool Win32::map_point(WindowId from, WindowId to, basic::Vec2 &at) {
+    const Win *a = find(from), *b = find(to);
+    if (!a || !b) return false;
+    auto px = [a](float v) { return std::lround(std::clamp(v, -30000.0f, 30000.0f) * a->scale); };
+    POINT p{px(at.x), px(at.y)};
+    if (!ClientToScreen(a->hwnd, &p) || !ScreenToClient(b->hwnd, &p)) return false;
+    at = logical(*b, p);
+    return true;
 }
 
 /* A window moved: its popups go with it. */

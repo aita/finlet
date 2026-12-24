@@ -262,6 +262,20 @@ TEST(sdl3_scaled_coordinates) {
     p.set_window_rect(a, {0, 0, 25, 20});
     SDL_SyncWindow(p.window(a));
     CHECK_NEAR(p.window_size(a).x, 25, 0);
+    basic::Vec2 at{3, 4};
+    CHECK(p.map_point(a, a, at) && at.x == 3 && at.y == 4);
+    CHECK(!p.map_point(0, 99, at));
+    if (p.capabilities().position_windows) {
+        // (The offscreen driver leaves windows where they are: what counts is where SDL says.)
+        int ax = 0, ay = 0, x0 = 0, y0 = 0;
+        SDL_SetWindowPosition(p.window(a), 100, 120);
+        SDL_SyncWindow(p.window(a));
+        SDL_GetWindowPosition(p.window(a), &ax, &ay);
+        SDL_GetWindowPosition(p.window(0), &x0, &y0);
+        CHECK(p.map_point(a, 0, at));
+        CHECK_NEAR(at.x, (ax - x0) / 2.0f + 3, 0.5f);
+        CHECK_NEAR(at.y, (ay - y0) / 2.0f + 4, 0.5f);
+    }
 }
 
 TEST(sdl3_text_and_windows) {

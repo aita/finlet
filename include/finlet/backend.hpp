@@ -60,6 +60,7 @@ struct WindowDesc {
     bool popup = false;         // a menu or tooltip: no decoration, no taskbar entry, focus kept by the parent
     bool decorated = true;      // a title bar and border (ignored for popups)
     bool resizable = true;
+    bool tool = false;          // of its parent, the main window too: stays above it, no taskbar entry
 };
 
 /* What a text field asks of the input method and the on-screen keyboard. */
@@ -89,6 +90,13 @@ public:
        taskbars), in logical pixels relative to that window; the window's own
        rectangle when the platform cannot tell. */
     virtual basic::Rect work_area(WindowId window) = 0;
+
+    /* Turns a point of one window (logical pixels) into the same place of the screen in another
+       one's; false, and `at` as it was, when the platform cannot tell. */
+    virtual bool map_point(WindowId from, WindowId to, basic::Vec2 &at) {
+        (void)at;
+        return from == to;
+    }
 
     /* A new window; 0 when it could not be made. Called only when the
        capabilities allow that kind. The Renderer draws it from the next frame on. */

@@ -1,4 +1,4 @@
-"""Panels that the user moves: docked along the edges, stacked as tabs, or floating.
+"""Panels that the user moves: docked along the edges, stacked as tabs, floating, or in windows.
 
 docks = ui.DockSpace(canvas).options(anchor="full")
 colors = docks.dock(ui.DockPanel("Colors", ui.ColorPicker()), "right")
@@ -9,8 +9,9 @@ docks.tab(ui.DockPanel("Brushes", brushes), colors)  # behind it, as a tab
 from collections.abc import Callable
 from typing import Final
 
-from _finlet import lib
+from _finlet import ffi, lib
 
+from finlet.app import Window, after, closed_hooks, end_hooks
 from finlet.control import (
     CALL_ARRANGE,
     CALL_CAPTURE,
@@ -32,6 +33,7 @@ LIGHTEST: Final = 0.0001  # the least weight of a stack that a saved layout can 
 GRIP: Final = 14.0
 Z_FLOAT: Final = 10
 Z_TARGET: Final = 1000
+REACH: Final = 60.0  # what stays in reach of a stack that is put too far out
 
 Box = tuple[float, float, float, float]
 
@@ -41,6 +43,20 @@ def side_index(side: str) -> int:
         if SIDES[i] == side:
             return i
     raise ValueError(f"a side is left, right, top or bottom, not {side!r}")
+
+
+def between(here: int, there: int, x: float, y: float) -> tuple[bool, float, float]:
+    """A point of one window in another's space; False: nobody knows."""
+    if here == there:
+        return True, x, y
+    at = ffi.new("fin_vec2 *")
+    at.x = x
+    at.y = y
+    if lib.fin_window_map(here, there, at) == 0:
+        return False, x, y
+    ox: float = at.x
+    oy: float = at.y
+    return True, ox, oy
 
 
 def within(x: float, y: float, b: Box) -> bool:
@@ -123,6 +139,10 @@ class DockStack(Control):
         self.moving = False
         self.grab_x = 0.0
         self.grab_y = 0.0
+        self.pulled_x = 0.0  # where the pointer is that moves it, in the space
+        self.pulled_y = 0.0
+        self.own: Window | None = None  # the window that it fills
+        self.carried: DockPanel | None = None  # the one that the pointer takes out of that window
         self.grip: DockGrip | None = None
         setup(self.id, lib.FIN_FOCUSABLE, 1.0)
         setup(self.id, lib.FIN_CLIPS, 1.0)
@@ -160,6 +180,9 @@ class DockStack(Control):
         grip = self.grip
         if grip is not None:
             grip.visible = self.floating and not self.collapsed
+        own = self.own
+        if own is not None and self.selected < len(self.pages):
+            own.title = self.pages[self.selected].title
         self.mark_layout()
 
     def set_floating(self, on: bool) -> None:
@@ -172,7 +195,7 @@ class DockStack(Control):
         self.refresh()
 
     def set_collapsed(self, on: bool) -> None:
-        self.collapsed = on
+        self.collapsed = on and self.own is None
         self.refresh()
         self.space.mark_layout()
 
@@ -205,7 +228,7 @@ class DockStack(Control):
         self.space.mark_layout()
 
     def ui_event_capture(self, e: UIEvent) -> bool:
-        if e.kind == "down" and self.floating:
+        if e.kind == "down" and (self.floating or self.own is not None):
             self.space.bring_to_front(self)
         return False
 
@@ -226,11 +249,15 @@ class DockStack(Control):
         if e.kind == "cancel" and self.moving:
             self.moving = False
             self.space.stop_aiming()  # (it floats where it is)
-            self.space.changed()
+            if self.own is None:
+                self.space.changed()
             return True
         if (e.kind == "drag" or e.kind == "move") and self.moving:
             x, y = self.space.point_from(self, e.x, e.y)
-            self.space.move(self, x, y)
+            if self.own is None:
+                self.space.move(self, x, y)
+            else:
+                self.space.carry(self, x, y)
             return True
         if e.target is not self:
             return False
@@ -253,7 +280,12 @@ class DockStack(Control):
     def start_move(self, e: UIEvent) -> None:
         """The pointer pulls at a tab, or at the strip beside them."""
         x, y = self.space.point_from(self, e.x, e.y)
-        if self.floating and (self.held_tab < 0 or len(self.pages) == 1):
+        if self.own is not None:
+            whole = self.held_tab < 0 or len(self.pages) == 1
+            self.carried = None if whole else self.panels[self.held_tab]
+            self.moving = True
+            self.space.carry(self, x, y)
+        elif self.floating and (self.held_tab < 0 or len(self.pages) == 1):
             self.moving = True
             self.space.move(self, x, y)
         elif self.held_tab >= 0:
@@ -265,6 +297,8 @@ class DockStack(Control):
         spots = self.tab_places()
         i = tab_at(spots, e.x)
         if i < 0:
+            if self.own is not None:
+                return  # (its window has its own buttons)
             if (e.x >= self.width - 22.0 and e.button == "left") or e.clicks == 2:
                 self.set_collapsed(not self.collapsed)
                 self.space.changed()
@@ -284,7 +318,10 @@ class DockStack(Control):
         x = w - 13.0
         y = top * 0.5
         d = 2.0 if self.collapsed else -2.0  # it points down when a click opens it
-        p.lines([(x - 4.0, y - d), (x, y + d), (x + 4.0, y - d)], 1.3, ink)
+        if self.own is None:
+            p.lines([(x - 4.0, y - d), (x, y + d), (x + 4.0, y - d)], 1.3, ink)
+        elif self.space.target_stack is self:
+            p.box(self.space.mark, "", 0.0, 0.0, w, top)
         if self.focused:
             p.focus_ring(self, 0.0, 0.0, w, top)
 
@@ -333,7 +370,9 @@ class DockSpace(Control):
     they leave free: `center`.
 
     The user drags a tab to move its panel: beside another stack, into it as a tab, to an edge, or
-    anywhere to float. `on_change` is told after each change the user made; `save_layout` and
+    anywhere to float. Let go of outside the window, it gets a window of its own (not with
+    `windows` off, nor where the system or an engine has no such windows); its tab brings it back,
+    and so does that window's close button, which closes a panel that can be closed. `on_change` is told after each change the user made; `save_layout` and
     `load_layout` keep the arrangement as text.
     """
 
@@ -343,7 +382,9 @@ class DockSpace(Control):
         self.sides: list[list[DockStack]] = [[], [], [], []]
         self.sizes: list[float] = [220.0, 220.0, 160.0, 160.0]
         self.floats: list[DockStack] = []  # the front one last
+        self.outside: list[DockStack] = []  # in windows of their own, the front one last
         self.closed: list[DockPanel] = []
+        self.windows = True
         self.lines: list[DockLine] = []
         self.on_change: Callable[[], None] | None = None
         self.target_kind = ""  # "", "tab" or "side"
@@ -362,11 +403,12 @@ class DockSpace(Control):
 
     @property
     def stacks(self) -> list[DockStack]:
-        """All of them: side by side, then the floating ones, the front one last."""
+        """All of them: side by side, the floating ones, those in windows; the front one last."""
         out: list[DockStack] = []
         for side in self.sides:
             out.extend(side)
         out.extend(self.floats)
+        out.extend(self.outside)
         return out
 
     @property
@@ -426,6 +468,18 @@ class DockSpace(Control):
         self._rebuild()
         return panel
 
+    def detach(
+        self, panel: DockPanel, x: float, y: float, width: float = 240.0, height: float = 200.0
+    ) -> DockPanel:
+        """Gives a panel a window of its own, at a place from the corner of the space's window. It
+        floats where there can be none, and until the space is in a window."""
+        left, top = self.from_window(x, y)
+        self.float_panel(panel, left, top, width, height)
+        stack = self.stack_of(panel)
+        if stack is not None:
+            self._put_out(stack, x, y, width, height)
+        return panel
+
     def close(self, panel: DockPanel) -> None:
         """Hides a panel, until `show`."""
         if self.stack_of(panel) is not None:
@@ -442,8 +496,10 @@ class DockSpace(Control):
         stack.choose(stack.panels.index(panel))
         if stack.collapsed:
             stack.set_collapsed(False)
-        if stack.floating:
-            self.bring_to_front(stack)
+        self.bring_to_front(stack)
+        own = stack.own
+        if own is not None:
+            own.raise_up()
 
     def side_size(self, side: str) -> float:
         """The width of the left or right side, the height of the top or bottom one."""
@@ -470,6 +526,10 @@ class DockSpace(Control):
             folded = 1 if s.collapsed else 0
             out.append(f"float {folded} {s.selected} {x:.1f} {y:.1f} {w:.1f} {h:.1f}")
             out.extend([f"panel {p.key}" for p in s.panels])
+        for s in self.outside:
+            x, y, w, h = self._window_box(s)
+            out.append(f"window 0 {s.selected} {x:.1f} {y:.1f} {w:.1f} {h:.1f}")
+            out.extend([f"panel {p.key}" for p in s.panels])
         out.extend([f"closed {SIDES[p.home]} {p.key}" for p in self.closed])
         return "\n".join(out) + "\n"
 
@@ -477,7 +537,8 @@ class DockSpace(Control):
         """Arranges the panels as they were saved. False, and nothing changed: that is no layout.
 
         Panels that the text does not name are closed; names without a panel are passed over.
-        Panels with the same key take their places in turn.
+        Panels with the same key take their places in turn. Before the space is in a window, those
+        with windows of their own get them with the next frame.
         """
         made = read_layout(text)
         if made is None:
@@ -492,6 +553,7 @@ class DockSpace(Control):
         for i in range(len(self.sizes)):
             if made.sizes[i] >= LEAST:
                 self.sizes[i] = made.sizes[i]
+        waiting: list[DockStack] = []
         for spot in made.spots:
             stack: DockStack | None = None
             for key in spot.keys:
@@ -515,6 +577,8 @@ class DockSpace(Control):
             else:
                 self.floats.append(stack)
                 stack.set_floating(True)
+                if spot.window:
+                    waiting.append(stack)
             stack.choose(min(spot.selected, len(stack.pages) - 1))
             stack.set_collapsed(spot.collapsed)
         for key, side in made.closed:
@@ -522,6 +586,10 @@ class DockSpace(Control):
             if same is not None and same:
                 same.pop(0).home = side
         self._rebuild()
+        if self.window >= 0:
+            self._put_all_out(waiting)
+        elif waiting:
+            after(0.0, lambda: self._put_all_out(waiting))
         return True
 
     # ---- how it is kept ----
@@ -541,9 +609,15 @@ class DockSpace(Control):
                     column.remove(stack)
             if stack in self.floats:
                 self.floats.remove(stack)
-            if stack.moving:
+            if stack.moving or self.target_stack is stack:
                 self.stop_aiming()
-            stack.destroy()
+            own = stack.own
+            if own is not None:
+                self._forget_window(stack)
+                stack.destroy()
+                own.close()
+            else:
+                stack.destroy()
 
     def _stack_for(self, panel: DockPanel) -> DockStack:
         self._lift(panel)
@@ -551,6 +625,94 @@ class DockSpace(Control):
         self.add_child(stack)
         stack.put(panel)
         return stack
+
+    # ---- windows ----
+
+    def _put_out(self, stack: DockStack, x: float, y: float, w: float, h: float) -> bool:
+        """Gives a floating stack a window, at that place of the space's. Whether it could."""
+        here = self.window
+        if not self.windows or here < 0 or lib.fin_can_place() == 0:
+            return False
+        title = stack.pages[stack.selected].title
+        n: int = lib.fin_window_open(title.encode(), x, y, w, h, here, lib.FIN_WINDOW_TOOL)
+        if n == 0:
+            return False
+        lib.fin_window_place(n, x, y, w, h)  # (what is inside it, not its title bar)
+        self._keep_in_reach(n, here, x, y, w, h)
+        own = Window(n, title)
+        self.floats.remove(stack)
+        self.outside.append(stack)
+        stack.remove()
+        stack.z_index = 0
+        stack.own = own
+        stack.collapsed = False
+        stack.set_floating(False)
+        own.root.add_child(stack)
+        stack.set_anchor("full")
+        _outside.append(stack)
+        own.on_close = lambda: self._window_closes(stack)
+        self._rebuild()
+        return True
+
+    def _put_all_out(self, stacks: list[DockStack]) -> None:
+        for s in stacks:
+            if s.alive and s in self.floats:
+                x, y, w, h = s.box
+                self._put_out(s, x, y, w, h)
+
+    def _keep_in_reach(self, n: int, here: int, x: float, y: float, w: float, h: float) -> None:
+        """A window that would open beside the screen (it was saved with another one) moves in."""
+        area = lib.fin_window_work_area(n)
+        ax: float = area.a
+        ay: float = area.b
+        aw: float = area.c
+        ah: float = area.d
+        by_x = max(ax + REACH - w, 0.0) + min(ax + aw - REACH, 0.0)
+        by_y = max(ay + REACH * 0.5, 0.0) + min(ay + ah - REACH, 0.0)
+        if by_x == 0.0 and by_y == 0.0:
+            return
+        known, px, py = between(n, here, by_x, by_y)
+        if known:
+            lib.fin_window_place(n, px, py, w, h)
+        else:
+            lib.fin_window_place(n, x + by_x, y + by_y, w, h)
+
+    def _window_box(self, stack: DockStack) -> Box:
+        """Where its window is, from the corner of the space's."""
+        own = stack.own
+        if own is None:
+            return stack.box
+        w, h = own.size
+        known, x, y = between(own.number, max(self.window, 0), 0.0, 0.0)
+        return (x, y, w, h) if known else (stack.box[0], stack.box[1], w, h)
+
+    def _window_closes(self, stack: DockStack) -> bool:
+        """The user closes a stack's window. Its panels that cannot be closed go back."""
+        self.take_back(stack)
+        self.changed()
+        return False
+
+    def take_back(self, stack: DockStack) -> None:
+        """Out of its window: its panels are closed, or docked when they cannot be."""
+        for p in stack.panels:
+            if p.on_close is not None:
+                self.close(p)
+            else:
+                self._dock(p, p.home, -1)
+
+    def _forget_window(self, stack: DockStack) -> None:
+        stack.own = None
+        if stack in self.outside:
+            self.outside.remove(stack)
+        if stack in _outside:
+            _outside.remove(stack)
+
+    def on_destroyed(self) -> None:
+        for s in list(self.outside):
+            own = s.own
+            self._forget_window(s)
+            if own is not None:
+                own.close()
 
     def _rebuild(self) -> None:
         """The lines between the stacks, and what is over what."""
@@ -570,6 +732,9 @@ class DockSpace(Control):
         self.add_child(line)
 
     def bring_to_front(self, stack: DockStack) -> None:
+        if stack in self.outside:
+            self.outside.remove(stack)
+            self.outside.append(stack)
         if stack in self.floats and self.floats[-1] is not stack:
             self.floats.remove(stack)
             self.floats.append(stack)
@@ -586,6 +751,7 @@ class DockSpace(Control):
 
     def point_from(self, inside: Control, x: float, y: float) -> tuple[float, float]:
         wx, wy = inside.to_window(x, y)
+        _, wx, wy = between(max(inside.window, 0), max(self.window, 0), wx, wy)
         return self.from_window(wx, wy)
 
     def tear(self, stack: DockStack, panel: DockPanel, x: float, y: float, pointer: int) -> None:
@@ -606,9 +772,34 @@ class DockSpace(Control):
         """A floating stack follows the pointer, which is there in the space."""
         box = stack.box
         stack.box = (x - stack.grab_x, y - stack.grab_y, box[2], box[3])
+        self.carry(stack, x, y)
+
+    def carry(self, stack: DockStack, x: float, y: float) -> None:
+        """The pointer holds a stack, and shows where it would go."""
+        stack.pulled_x = x
+        stack.pulled_y = y
         self.aim(stack, x, y)
-        self.mark.visible = self.target_kind != ""
+        into = self.target_stack
+        self.mark.visible = self.target_kind != "" and (into is None or into.own is None)
         self.mark_layout()
+
+    def _over_window(self, x: float, y: float) -> bool:
+        """Whether a point of the space is over its window."""
+        size = lib.fin_window_size(max(self.window, 0))
+        w: float = size.x
+        h: float = size.y
+        wx, wy = self.to_window(x, y)
+        return within(wx, wy, (0.0, 0.0, w, h))
+
+    def _in_own_window(self, stack: DockStack, x: float, y: float) -> tuple[bool, float]:
+        """Whether a point of the space is in a stack's window, and how far down."""
+        own = stack.own
+        if own is None:
+            return False, 0.0
+        wx, wy = self.to_window(x, y)
+        known, ox, oy = between(max(self.window, 0), own.number, wx, wy)
+        w, h = own.size
+        return known and within(ox, oy, (0.0, 0.0, w, h)), oy
 
     def _aim_tab(self, stack: DockStack) -> None:
         self.target_kind = "tab"
@@ -625,6 +816,15 @@ class DockSpace(Control):
         """Finds where a stack let go of there would dock."""
         self.target_kind = ""
         self.target_stack = None
+        if self._in_own_window(moving, x, y)[0]:
+            return  # (its window moves)
+        for k in range(len(self.outside) - 1, -1, -1):
+            s = self.outside[k]
+            over, down_by = self._in_own_window(s, x, y)
+            if s is not moving and over:
+                if down_by < s.top:
+                    self._aim_tab(s)
+                return
         for k in range(len(self.floats) - 1, -1, -1):
             s = self.floats[k]
             if s is not moving and within(x, y, s.rect):
@@ -673,6 +873,10 @@ class DockSpace(Control):
         kind = self.target_kind
         into = self.target_stack
         self.stop_aiming()
+        if stack.own is not None:
+            self._drop_from_window(stack, kind, into)
+            self.changed()
+            return
         if kind == "tab" and into is not None:
             for p in stack.panels:
                 self.tab(p, into.panels[0])
@@ -685,8 +889,50 @@ class DockSpace(Control):
             column = self.sides[self.target_side]
             column.insert(min(self.target_index, len(column)), stack)
             stack.z_index = 0
+        elif not self._over_window(stack.pulled_x, stack.pulled_y):
+            x, y, w, h = stack.box
+            wx, wy = self.to_window(x, y)
+            self._put_out(stack, wx, wy, w, h)
         self._rebuild()
         self.changed()
+
+    def _drop_from_window(self, stack: DockStack, kind: str, into: DockStack | None) -> None:
+        """The pointer let go of a stack with a window of its own, or of a panel out of it."""
+        carried = stack.carried
+        stack.carried = None
+        moved = stack.panels if carried is None else [carried]
+        front = stack.panels[stack.selected] if carried is None else carried
+        x = stack.pulled_x - stack.grab_x
+        y = stack.pulled_y - stack.grab_y
+        w, h = stack.width, stack.height
+        wx, wy = self.to_window(x, y)
+        if kind == "tab" and into is not None:
+            for p in moved:
+                self.tab(p, into.panels[0])
+        elif kind == "side":
+            self._dock(moved[0], self.target_side, self.target_index)
+            for p in moved[1:]:
+                self.tab(p, moved[0])
+        elif self._in_own_window(stack, stack.pulled_x, stack.pulled_y)[0]:
+            if carried is None:
+                self._move_window(stack, wx, wy)
+            return
+        elif self._over_window(stack.pulled_x, stack.pulled_y):
+            self.float_panel(moved[0], x, y, w, h)
+            for p in moved[1:]:
+                self.tab(p, moved[0])
+        elif carried is None:
+            self._move_window(stack, wx, wy)
+            return
+        else:
+            self.detach(carried, wx, wy, w, h)
+        self.show(front)
+
+    def _move_window(self, stack: DockStack, x: float, y: float) -> None:
+        own = stack.own
+        if own is not None:
+            w, h = own.size
+            lib.fin_window_place(own.number, x, y, w, h)
 
     def drag_line(self, line: DockLine, by: float) -> None:
         side = line.side
@@ -789,6 +1035,30 @@ class DockSpace(Control):
                 at += line
 
 
+_outside: list[DockStack] = []  # those with windows of their own, of every space
+
+
+def _closed(window: int) -> None:
+    """A stack's window is gone without the user (`Window.close`): its panels go back."""
+    for s in list(_outside):
+        own = s.own
+        if own is not None and own.number == window:
+            if s.space.alive:
+                s.space.take_back(s)
+            else:
+                _outside.remove(s)
+
+
+closed_hooks.append(_closed)
+
+
+def _ended() -> None:
+    _outside.clear()
+
+
+end_hooks.append(_ended)
+
+
 class DockSpot:
     """A stack of a saved layout."""
 
@@ -798,6 +1068,7 @@ class DockSpot:
         self.selected = selected
         self.weight = weight
         self.box = box
+        self.window = False  # it has a window of its own; the box is from the space's window
         self.keys: list[str] = []
 
 
@@ -846,12 +1117,14 @@ def read_layout(text: str) -> DockLayout | None:
                     side_index(w[0]), w[1] == "1", max(int(w[2]), 0), max(weight, LIGHTEST), nowhere
                 )
                 out.spots.append(spot)
-            elif word == "float":
+            elif word == "float" or word == "window":
                 w = rest.split(" ")
                 box = (finite(w[2]), finite(w[3]), finite(w[4]), finite(w[5]))
                 if not (box[2] > 0.0 and box[3] > 0.0):
                     return None
-                out.spots.append(DockSpot(-1, w[0] == "1", max(int(w[1]), 0), 1.0, box))
+                spot = DockSpot(-1, w[0] == "1", max(int(w[1]), 0), 1.0, box)
+                spot.window = word == "window"
+                out.spots.append(spot)
             elif word:
                 return None
     except (ValueError, IndexError):

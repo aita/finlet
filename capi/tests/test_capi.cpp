@@ -178,6 +178,22 @@ TEST(c_api_popups_need_a_screen_and_a_parent) {
     CHECK(w > 0 && fin_window_close(w));
 }
 
+TEST(c_api_places_of_windows) {
+    Program program;
+    CHECK(!fin_can_place());
+    fin_test_screen(0, 0, 500, 400);
+    CHECK(fin_can_place());
+    const int a = fin_window_open("a", 30, 40, 80, 60, 0, FIN_WINDOW_TOOL);
+    const int b = fin_window_open("b", 5, 6, 80, 60, a, FIN_WINDOW_TOOL);
+    fin_vec2 at{1, 2};
+    CHECK(fin_window_map(b, 0, &at) && at.x == 36.0f && at.y == 48.0f);
+    CHECK(fin_window_map(0, b, &at) && at.x == 1.0f && at.y == 2.0f);
+    CHECK(fin_window_work_area(a).a == -30.0f && fin_window_work_area(a).b == -40.0f);
+    fin_window_place(a, 100, 50, 90, 70);
+    CHECK(fin_window_map(a, 0, &at) && at.x == 101.0f && at.y == 52.0f && fin_window_size(a).x == 90.0f);
+    CHECK(!fin_window_map(a, 99, &at) && !fin_window_map(a, 0, nullptr) && at.x == 101.0f);
+}
+
 TEST(c_api_styles) {
     Program program;
     const long long c = fin_control_new(FIN_LAYOUT_PLACE, usual, 1);

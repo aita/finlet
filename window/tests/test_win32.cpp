@@ -230,6 +230,24 @@ TEST(popups_and_windows_of_a_window) {
     CHECK(f.system->native(0).window != nullptr);
 }
 
+TEST(tool_windows_and_points_between_windows) {
+    Fixture f;
+    WindowId tool = f.system->create_window({.title = "t", .rect = {30, 40, 120, 80}, .parent = 0, .tool = true});
+    auto hwnd = [&](WindowId id) { return static_cast<HWND>(f.system->native(id).window); };
+    CHECK(tool != 0 && GetWindow(hwnd(tool), GW_OWNER) == f.hwnd);
+    CHECK((GetWindowLongPtrW(hwnd(tool), GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0);
+    f.system->set_window_rect(tool, {50, 60, 130, 90});
+    basic::Vec2 at{3, 4};
+    CHECK(f.system->map_point(tool, 0, at));
+    CHECK_NEAR(at.x, 53, 1);
+    CHECK_NEAR(at.y, 64, 1);
+    CHECK(f.system->map_point(0, tool, at));
+    CHECK_NEAR(at.x, 3, 1);
+    CHECK_NEAR(at.y, 4, 1);
+    CHECK(!f.system->map_point(0, 99, at) && !f.system->map_point(99, 0, at));
+    f.system->destroy_window(tool);
+}
+
 TEST(the_loop_sleeps_and_wakes) {
     Fixture f;
     double start = f.system->now();

@@ -224,6 +224,7 @@ struct Context {
     double time = 0.0;
     bool ended = false;    // fin_end was called in a callback: what runs now goes on without the scripts
     std::optional<basic::Rect> screen;    // of a test
+    std::map<WindowId, Vec2> places;      // of a test's windows, from window 0
     // What an engine's Ui must not keep when the scripts end: it calls what is above.
     std::set<Id> controls;
     std::set<ShortcutId> keys;
@@ -554,12 +555,44 @@ int fin_can_popup(void) {
 #endif
     return context->own && context->screen;
 }
+int fin_can_place(void) {
+    if (!ui()) return 0;
+#if defined(FINLET_C_APP)
+    if (context->app) {
+        const PlatformCapabilities can = context->app->system()->capabilities();
+        return can.windows && can.position_windows;
+    }
+#endif
+    return context->own && context->screen;
+}
+int fin_window_map(int from, int to, fin_vec2 *at) {
+    if (!at || !fin_window_exists(from) || !fin_window_exists(to)) return 0;
+#if defined(FINLET_C_APP)
+    if (context->app) {
+        basic::Vec2 p{at->x, at->y};
+        if (!context->app->system()->map_point(window_of(from), window_of(to), p)) return 0;
+        *at = {p.x, p.y};
+        return 1;
+    }
+#endif
+    if (from == to) return 1;
+    if (!context->own) return 0;
+    const Vec2 a = context->places[window_of(from)], b = context->places[window_of(to)];
+    *at = {at->x + a.x - b.x, at->y + a.y - b.y};
+    return 1;
+}
 fin_four fin_window_work_area(int window) {
     if (!fin_window_exists(window)) return {};
 #if defined(FINLET_C_APP)
     if (context->app) return four(as<Rect>(context->app->system()->work_area(window_of(window))));
 #endif
-    if (context->screen) return four(as<Rect>(*context->screen));
+    if (context->screen) {
+        Rect r = as<Rect>(*context->screen);
+        const Vec2 at = context->places[window_of(window)];
+        r.x -= at.x;
+        r.y -= at.y;
+        return four(r);
+    }
     fin_vec2 size = fin_window_size(window);
     return {0.0f, 0.0f, size.x, size.y};
 }
@@ -577,14 +610,16 @@ int fin_window_open([[maybe_unused]] const char *title, float x, float y, float 
         d.parent = window_of(std::max(parent, 0));
         d.resizable = (flags & FIN_WINDOW_FIXED) == 0;
         d.decorated = (flags & FIN_WINDOW_PLAIN) == 0;
+        d.tool = (flags & FIN_WINDOW_TOOL) != 0;
         return static_cast<int>(context->app->open_window(d));
     }
 #endif
-    (void)x, (void)y;
     if (!context->own) return 0;
     WindowId w = 1;    // for a test
     while (ui()->has_window(w)) ++w;
     ui()->set_window(w, vec2(width, height), 1.0f);
+    const Vec2 from = context->places[window_of(std::max(parent, 0))];
+    context->places[w] = vec2(from.x + x, from.y + y);
     return static_cast<int>(w);
 }
 int fin_window_close(int window) {
@@ -597,6 +632,7 @@ int fin_window_close(int window) {
 #endif
     if (!context->own) return 0;
     ui()->forget_window(window_of(window));
+    context->places.erase(window_of(window));
     call_app(FIN_APP_CLOSED, window);
     finish_end();
     return 1;
@@ -606,8 +642,13 @@ void fin_window_title(int window, const char *title) {
     if (fin_window_exists(window) && ui()->platform()) ui()->platform()->set_window_title(window_of(window), view(title));
 }
 void fin_window_place(int window, float x, float y, float width, float height) {
-    if (fin_window_exists(window) && ui()->platform())
+    if (!fin_window_exists(window)) return;
+    if (ui()->platform()) {
         ui()->platform()->set_window_rect(window_of(window), {x, y, width, height});
+    } else if (context->own && window > 0) {
+        context->places[window_of(window)] = vec2(x, y);
+        ui()->set_window(window_of(window), vec2(width, height), 1.0f);
+    }
 }
 void fin_window_focus(int window) {
     if (fin_window_exists(window) && ui()->platform()) ui()->platform()->focus_window(window_of(window));
