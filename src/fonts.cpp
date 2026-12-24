@@ -100,6 +100,7 @@ bool Fonts::remove(FontId font) {
 void Fonts::forget_characters() noexcept {
     for (auto &f : faces_)
         if (f) f->characters.clear();
+    characters_.clear();
 }
 
 void Fonts::set_fallbacks(std::span<const FontId> fonts) {
@@ -144,8 +145,10 @@ float Fonts::baseline(FontId font, float size) const noexcept {
 
 Fonts::Found Fonts::found(FontId font, char32_t c) const {
     const Face *main = face(font);
-    if (!main) return {0, 0, plain_advance, false};
-    if (auto it = main->characters.find(c); it != main->characters.end()) return it->second;
+    const Found nothing{0, 0, plain_advance, false};
+    if (!main && !source_) return nothing;
+    auto &characters = main ? main->characters : characters_;
+    if (auto it = characters.find(c); it != characters.end()) return it->second;
 
     auto glyph_of = [](FontId id, const Face &f, int glyph) {
         int advance = 0, bearing = 0;
@@ -154,7 +157,7 @@ Fonts::Found Fonts::found(FontId font, char32_t c) const {
     };
     Found out;
     bool have = false;
-    if (int g = stbtt_FindGlyphIndex(&main->info, static_cast<int>(c))) {
+    if (int g = main ? stbtt_FindGlyphIndex(&main->info, static_cast<int>(c)) : 0) {
         out = glyph_of(font, *main, g);
         have = true;
     }
@@ -175,8 +178,8 @@ Fonts::Found Fonts::found(FontId font, char32_t c) const {
             have = true;
         }
     }
-    if (!have) out = glyph_of(font, *main, 0);   // the font's "missing" box
-    main->characters.emplace(c, out);
+    if (!have) out = main ? glyph_of(font, *main, 0) : nothing;   // the font's "missing" box
+    characters.emplace(c, out);
     return out;
 }
 
@@ -184,7 +187,7 @@ float Fonts::advance(FontId font, float size, char32_t c) const {
     if (c == U'\t') return 4.0f * advance(font, size, U' ');
     if (is_control(c)) return 0.0f;
     float a = found(font, c).advance * size;
-    return face(font) ? std::round(a) : a;
+    return face(font) || source_ ? std::round(a) : a;
 }
 
 // ---- glyphs ----
@@ -289,7 +292,7 @@ float Fonts::draw(DrawList &list, FontId font, float size, std::string_view text
                   float scale) {
     auto at = as<basic::Vec2>(at_);
     float device = zoom * scale;    // framebuffer pixels in a pixel of the text's own
-    if (!face(font) || !(size > 0.0f) || !(device > 0.0f) || !std::isfinite(size * device) || !std::isfinite(at.x) ||
+    if ((!face(font) && !source_) || !(size > 0.0f) || !(device > 0.0f) || !std::isfinite(size * device) || !std::isfinite(at.x) ||
         !std::isfinite(at.y))
         return at.x + width(font, size, text) * zoom;
     float wanted = size * device;

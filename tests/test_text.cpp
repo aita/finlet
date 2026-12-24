@@ -183,6 +183,21 @@ TEST(a_missing_character_comes_from_a_fallback) {
     CHECK_NEAR(dl.vertices()[0].pos.y, 16, 1e-5);
 }
 
+TEST(a_glyph_source_without_fonts) {
+    Fonts fonts;
+    Source source;
+    std::string_view snow = "\u2603";
+    CHECK_NEAR(fonts.width(0, 20, snow), 11, 1e-5);
+    fonts.set_glyph_source(&source);
+    CHECK_NEAR(fonts.width(0, 20, snow), 10, 1e-5);
+    CHECK_NEAR(fonts.width(0, 20, "a"), 11, 1e-5);    // which it lacks
+    DrawList dl;
+    CHECK_NEAR(fonts.draw(dl, 0, 20, snow, vec2(0, 20), rgba8(255, 255, 255)), 10, 1e-5);
+    CHECK_EQ(dl.vertices().size(), 4);
+    fonts.set_glyph_source(nullptr);
+    CHECK_NEAR(fonts.width(0, 20, snow), 11, 1e-5);
+}
+
 TEST(text_is_drawn_from_the_atlas) {
     Fonts fonts;
     FontId f = fonts.add(test_font::latin());

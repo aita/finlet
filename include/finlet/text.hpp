@@ -13,7 +13,8 @@
  *
  * A line has a slot as high as the text size, and the slots are `leading` sizes apart.
  *
- * Without any font, a character is 0.55 of the size wide and nothing is drawn.
+ * Without any font, a program's GlyphSource draws everything. Without that too, a character
+ * is 0.55 of the size wide and nothing is drawn.
  */
 #ifndef FINLET_TEXT_HPP
 #define FINLET_TEXT_HPP
@@ -115,7 +116,7 @@ public:
     void set_family(StyleName family, FontId font);
     /* FontRef::program is a FontId. */
     FontId find(FontRef ref) const noexcept;
-    /* Asked after the fallbacks; null for none. It must outlive the Fonts. */
+    /* Asked after the fallbacks, and for everything while there is no font; null for none. It must outlive the Fonts. */
     void set_glyph_source(GlyphSource *source);
 
     FontMetrics metrics(FontId font) const noexcept;
@@ -195,6 +196,7 @@ private:
     Vector<std::pair<StyleName, FontId>> families_;
     FontId default_ = 0;
     GlyphSource *source_ = nullptr;
+    mutable Map<char32_t, Found> characters_;    // the source's, without a font
     Vector<std::unique_ptr<Page>> pages_;
     Map<GlyphKey, Glyph, GlyphHash> glyphs_;
     Vector<std::uint8_t> coverage_;
