@@ -15,10 +15,12 @@ from finlet.control import (
     VBox,
     adopt,
     setup,
+    state_mask,
 )
 from finlet.widgets import draw_arrow, draw_cross
 
-GRIP: Final = 14.0
+EDGE: Final = 5.0  # how wide the sides are that resize an InnerWindow
+SHADOW: Final = 14
 KEEP: Final = 40.0  # so much of an InnerWindow stays where the pointer can get it
 
 
@@ -100,16 +102,19 @@ class Collapsing(VBox):
             on_change(self._open)
 
 
-class InnerGrip(Control):
-    """The corner that resizes an InnerWindow."""
+class InnerEdge(Control):
+    """A side or a corner of an InnerWindow, which resizes it: `dx` and `dy` say which way."""
 
-    def __init__(self, box: "InnerWindow") -> None:
+    def __init__(self, box: "InnerWindow", dx: int, dy: int) -> None:
         super().__init__(type_name="DockGrip")
         self.box = box
+        self.dx = dx
+        self.dy = dy
         self.grab_x = 0.0
         self.grab_y = 0.0
-        setup(self.id, lib.FIN_CURSOR, 10.0)
-        setup(self.id, lib.FIN_Z, 1.0)
+        shape = 8.0 if dy == 0 else 9.0 if dx == 0 else 10.0 if dx == dy else 11.0
+        setup(self.id, lib.FIN_CURSOR, shape)
+        setup(self.id, lib.FIN_Z, 2.0 if dx != 0 and dy != 0 else 1.0)
 
     def ui_event(self, e: UIEvent) -> bool:
         if e.kind == "down" and e.button == "left":
@@ -118,25 +123,66 @@ class InnerGrip(Control):
             self.box.bring_to_front()
             return True
         if e.kind == "drag" and e.button == "left":
-            box = self.box
-            w = box.width + e.x - self.grab_x
-            h = box.height + e.y - self.grab_y
-            box.resize(max(w, 80.0), max(h, box.bar_height + 24.0))
+            self.box.pull(self.dx, self.dy, e.x - self.grab_x, e.y - self.grab_y)
             return True
         return e.kind in ("up", "drag_start", "click")
 
+
+class FrameButton(Control):
+    """A button of an InnerWindow's title bar, as high as that: it closes or folds the window."""
+
+    def __init__(self, box: "InnerWindow", closes: bool) -> None:
+        super().__init__(type_name="FrameButton")
+        self.box = box
+        self.closes = closes
+        if closes:
+            self.set_classes("close")
+        setup(self.id, lib.FIN_Z, 1.0)
+
+    def ui_event(self, e: UIEvent) -> bool:
+        if e.kind == "down":
+            self.box.bring_to_front()
+        elif e.kind == "click" and e.button == "left":
+            box = self.box
+            on_close = box.on_close
+            if not self.closes:
+                box.fold(not box.folded)
+            elif on_close is not None:
+                on_close()
+        return e.kind in ("down", "up", "click", "drag_start", "drag")
+
     def draw(self, p: Painter) -> None:
-        ink = self.box.style_color("border_color")
-        for i in range(2):
-            by = 4.0 + 4.0 * float(i)
-            p.line(GRIP - 3.0, GRIP - 3.0 - by, GRIP - 3.0 - by, GRIP - 3.0, 1.0, ink)
+        box = self.box
+        w, h = self.width, self.height
+        if w < 1.0:  # not wanted
+            return
+        back = self.style_color("background")
+        if back != 0:
+            # Round where the window is.
+            r = max(box.style_number("radius") - 1.0, 0.0)
+            if box.last_button() is self and r > 0.0:
+                p.rect(0.0, 0.0, w, h, back, r)
+                p.rect(0.0, 0.0, w - r, h, back)
+                if not box.folded:
+                    p.rect(0.0, r, w, h - r, back)
+            else:
+                p.rect(0.0, 0.0, w, h, back)
+        ink = self.style_color("text_color", box.title_color())
+        x = w * 0.5
+        y = h * 0.5
+        if self.closes:
+            draw_cross(p, x, y, 4.5, ink)
+        elif box.folded:
+            p.outline(x - 4.5, y - 4.5, 9.0, 9.0, 1.0, ink, 1.5)
+        else:
+            p.rect(x - 5.0, y, 10.0, 1.0, ink)
 
 
 class InnerWindow(Control):
-    """A window inside a window: a control with a title that the user moves, resizes, folds and
-    closes. Put it into a `Panel` or a root, at `x` and `y`; a size of 0 is what `body` needs.
+    """A window inside a window, in a frame like the system's: the user moves it by its title,
+    resizes it at its sides, folds it to the title and closes it. Put it into a `Panel` or a root, at `x` and `y`; a size of 0 is what `body` needs.
 
-    With `on_close` it has a cross, which calls that; the program closes it with `destroy`, or
+    With `on_close` it has a button for that, which calls it; the program closes it with `destroy`, or
     hides it. (A window of the system is `App.open_window`.)
     """
 
@@ -166,36 +212,87 @@ class InnerWindow(Control):
         self._grab_x = 0.0
         self._grab_y = 0.0
         self.body = VBox()
-        self.grip: InnerGrip | None = None
-        setup(self.id, lib.FIN_CLIPS, 1.0)
+        self.body.options(padding=8.0)
+        self.edges: list[InnerEdge] = []
+        self.buttons: list[FrameButton] = []
+        setup(self.body.id, lib.FIN_CLIPS, 1.0)
         setup(self.id, lib.FIN_Z, float(_next_front()))
         if content is not None:
             self.body.add_child(content.options(grow=1.0))
         adopt(self.id, self.children, self.body)
+        for closes in (False, True):
+            button = FrameButton(self, closes)
+            self.buttons.append(button)
+            adopt(self.id, self.children, button)
         if resizable:
-            grip = InnerGrip(self)
-            self.grip = grip
-            adopt(self.id, self.children, grip)
+            for dy in range(-1, 2):
+                for dx in range(-1, 2):
+                    if dx != 0 or dy != 0:
+                        edge = InnerEdge(self, dx, dy)
+                        self.edges.append(edge)
+                        adopt(self.id, self.children, edge)
 
     @property
     def bar_height(self) -> float:
         return self.style_number("tab_height", 28.0)
 
+    def last_button(self) -> FrameButton:
+        """The one in the corner."""
+        return self.buttons[1 if self.on_close is not None else 0]
+
+    def title_color(self) -> int:
+        """That of the front window, or of one behind."""
+        if self.z_index == _front[0]:
+            return self.text_look("bar").color
+        return self.style_color("text_color", 0, "bar", state_mask("disabled"))
+
+    def _buttons_width(self) -> float:
+        n = (1 if self.collapsible else 0) + (1 if self.on_close is not None else 0)
+        return float(n * round(self.bar_height * 1.3))
+
     def content_size(self, width: float) -> tuple[float, float]:
-        w = self.text_look("bar").width(self.title) + 60.0
+        w = self.text_look("bar").width(self.title) + 24.0 + self._buttons_width()
         if self.folded:
             return w, self.bar_height
         bw, bh = self.body.min_size
-        return max(w, bw + 16.0), self.bar_height + bh + 16.0
+        return max(w, bw), self.bar_height + bh
 
     def arrange(self, x: float, y: float, width: float, height: float) -> None:
         top = self.bar_height
-        self.body.place_at(
-            x + 8.0, y + top + 8.0, max(width - 16.0, 0.0), max(height - top - 16.0, 0.0)
-        )
-        grip = self.grip
-        if grip is not None:
-            grip.place_at(x + width - GRIP, y + height - GRIP, GRIP, GRIP)
+        self.body.place_at(x, y + top, width, max(height - top, 0.0))
+        # Beside the border, from the right.
+        each = float(round(top * 1.3))
+        right = x + width - 1.0
+        for closes in (True, False):
+            wanted = self.on_close is not None if closes else self.collapsible
+            w = each if wanted else 0.0
+            right -= w
+            high = top - 2.0 if self.folded else top - 1.0
+            self.buttons[1 if closes else 0].place_at(right, y + 1.0, w, high if wanted else 0.0)
+        for e in self.edges:
+            long = 2.0 * EDGE
+            if e.dx != 0 and e.dy != 0:
+                e.place_at(
+                    x if e.dx < 0 else x + width - long,
+                    y if e.dy < 0 else y + height - long,
+                    long,
+                    long,
+                )
+            elif e.dx != 0:
+                e.place_at(x if e.dx < 0 else x + width - EDGE, y, EDGE, height)
+            else:  # (the upper one leaves the title bar to moving)
+                thick = 3.0 if e.dy < 0 else EDGE
+                e.place_at(x, y if e.dy < 0 else y + height - thick, width, thick)
+
+    def pull(self, dx: int, dy: int, by_x: float, by_y: float) -> None:
+        """Moves a side (`dx`, `dy`: -1, 0 or 1), and leaves the one across from it."""
+        w = max(self.width + by_x * float(dx), max(self._buttons_width() + 40.0, 80.0))
+        h = max(self.height + by_y * float(dy), self.bar_height + 24.0)
+        if dx < 0:
+            self.options(x=self.x + self.width - w)
+        if dy < 0:
+            self.options(y=max(self.y + self.height - h, 0.0))
+        self.resize(w, h)
 
     def bring_to_front(self) -> None:
         """Over the others in the same control."""
@@ -211,14 +308,12 @@ class InnerWindow(Control):
             self._height = self._two(lib.FIN_SIZE)[1]
         self.folded = on
         self.body.visible = not on
-        grip = self.grip
-        if grip is not None:
-            grip.visible = not on
+        for edge in self.edges:
+            edge.visible = not on
         self.resize(w, 0.0 if on else self._height)
         self.mark_layout()
 
     def ui_event(self, e: UIEvent) -> bool:
-        on_close = self.on_close
         if e.kind == "down":
             self.bring_to_front()
             if e.target is not self or e.button != "left":
@@ -242,9 +337,7 @@ class InnerWindow(Control):
             self._moving = False
             return True
         if e.kind == "click" and e.button == "left" and e.y < self.bar_height:
-            if on_close is not None and e.x >= self.width - 24.0:
-                on_close()
-            elif self.collapsible and (e.x < 22.0 or e.clicks == 2):
+            if self.collapsible and e.clicks == 2:
                 self.fold(not self.folded)
             return True
         return e.kind == "drag_start" or e.kind == "click"
@@ -252,25 +345,24 @@ class InnerWindow(Control):
     def draw(self, p: Painter) -> None:
         w = self.width
         top = self.bar_height
-        p.box(self, "", 0.0, 0.0, w, self.height)
-        p.box(self, "bar", 1.0, 1.0, max(w - 2.0, 0.0), top - 1.0)
-        if not self.folded:  # square below, where the body goes on
+        h = self.height
+        r = self.style_number("radius")
+        shade = self.style_color("background", 0, "shadow")
+        if shade != 0:
+            for i in range(SHADOW, 0, -1):
+                by = float(i)
+                p.rect(-by, 4.0 - by, w + 2.0 * by, h + 2.0 * by, shade, r + by)
+        p.box(self, "", 0.0, 0.0, w, h)
+        p.box(self, "bar", 1.0, 1.0, max(w - 2.0, 0.0), (h if self.folded else top) - 2.0)
+        if not self.folded and r > 0.0:  # square below, where the body goes on
             c = self.style_color("background", 0, "bar")
-            p.rect(1.0, top - 10.0, max(w - 2.0, 0.0), 10.0, c)
-            p.rect(
-                1.0, top - 1.0, max(w - 2.0, 0.0), 1.0, self.style_color("border_color", 0, "bar")
-            )
+            p.rect(1.0, top - r - 1.0, max(w - 2.0, 0.0), r, c)
+        edge = self.style_color("border_color")
+        p.outline(0.0, 0.0, w, h, self.style_number("border_width"), edge, r)
         look = self.text_look("bar")
-        left = 10.0
-        y = top * 0.5
-        if self.collapsible:
-            draw_arrow(p, "right" if self.folded else "down", 13.0, y, 4.0, look.color)
-            left = 24.0
-        room = max(w - left - 28.0, 0.0)
-        p.text_box(self.title, left, 0.0, room, top, look, overflow="ellipsis")
-        if self.on_close is not None:
-            x = w - 14.0
-            draw_cross(p, x, y, 4.0, look.color)
+        look.color = self.title_color()
+        room = max(w - 20.0 - self._buttons_width(), 0.0)
+        p.text_box(self.title, 12.0, 0.0, room, top, look, overflow="ellipsis")
 
 
 _front: list[int] = [0]  # the highest z of an InnerWindow

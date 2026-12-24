@@ -227,8 +227,6 @@ def draw_tabs(
             if mark > 0.0:
                 ink = of.style_color("border_color", look.color, "tab", states)
                 p.rect(x, top - mark if low else 0.0, tw, mark, ink)
-        if gap > 0.0:
-            p.rect(x + tw - gap, 0.0, gap, top, line)
         p.text_box(
             page.title,
             x + 14.0,
@@ -242,6 +240,9 @@ def draw_tabs(
         if cross > 0.0:
             cx = x + tw - 13.0
             draw_cross(p, cx, top * 0.5, 3.5, look.color)
+    if gap > 0.0:  # (after all, whose sides would cover them)
+        for x, tw in spots:
+            p.rect(x + tw - gap, 0.0, gap, top, line)
 
 
 class Tabs(Control):

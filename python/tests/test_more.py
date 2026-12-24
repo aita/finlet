@@ -153,9 +153,9 @@ def test_inner_window() -> None:
     assert b.z_index > a.z_index and b.rect == (60.0, 20.0, 150.0, 100.0)
     app.click(20.0, 60.0)
     top = b.bar_height
-    app.pointer("down", 100.0, 20.0 + top * 0.5)
-    app.pointer("move", 130.0, 60.0 + top * 0.5)
-    app.pointer("up", 130.0, 60.0 + top * 0.5)
+    app.pointer("down", 150.0, 20.0 + top * 0.5)
+    app.pointer("move", 180.0, 60.0 + top * 0.5)
+    app.pointer("up", 180.0, 60.0 + top * 0.5)
     app.frame()
     assert (b.x, b.y) == (90.0, 60.0)
     x, y, w, h = b.window_rect
@@ -164,12 +164,17 @@ def test_inner_window() -> None:
     app.pointer("up", x + w + 15.0, y + h + 5.0)
     app.frame()
     assert (b.width, b.height) == (170.0, 110.0)
-    app.click(x + 13.0, y + top * 0.5)
+    app.click(b.x + b.width - 20.0, y + top * 0.5)
     app.frame()
     assert b.folded and b.height == top and b.width == 170.0
     b.fold(False)
     app.frame()
     assert b.height == 110.0
+    app.pointer("down", 92.0, 120.0)  # its left side; the right one stays
+    app.pointer("move", 82.0, 120.0)
+    app.pointer("up", 82.0, 120.0)
+    app.frame()
+    assert (b.x, b.width, b.height) == (80.0, 180.0, 110.0)
     app.click(a.x + a.width - 12.0, a.y + 10.0)
     assert heard == ["close"] and a.z_index > b.z_index
     app.end()
