@@ -475,28 +475,28 @@ constexpr std::string_view slate_rules = R"({"rules": {
     "ColorSwatch": {"radius": 2, "thickness": 24},
     "Dialog": {"radius": 4, "padding": 14, "gap": 12}
 }})";
-// Over the first: after Material Design, round and roomy.
+// Over the first: after Material Design's shapes, round and roomy, in a coral pink.
 constexpr std::string_view coral_dark_vars = R"({"vars": {
-    "text": "#e6e1e9", "text_dim": "#938f99", "text_off": "#77737d", "text_soft": "#cac4d0",
-    "accent": "#cfbcff", "accent_hover": "#dccdff", "accent_held": "#bfa8f7", "accent_off": "#4b4751",
-    "accent_soft": "#cfbcff48", "selected": "#4a4458", "on_accent": "#37265e", "ring": "#cfbcff", "link": "#cfbcff",
-    "panel": "#211f26", "panel_solid": "#141218", "header": "#141218", "popup": "#2b2930", "line": "#49454f", "edge": "#938f99",
-    "fill": "#4a4458", "fill_hover": "#575066", "fill_held": "#3f394c", "fill_off": "#29272e",
-    "track": "#4a4458", "knob": "#cfbcff", "knob_hover": "#dccdff",
-    "input": "#1a181f", "input_focus": "#1a181f", "input_off": "#1a181f",
-    "good": "#cfbcff", "bad": "#f2b8b5", "hover": "#e6e1e914", "bar": "#e6e1e948", "bar_hover": "#e6e1e980", "bar_track": "#00000000",
-    "shade": "#00000090", "on_selected": "#e8def8"
+    "text": "#eee3e0", "text_dim": "#a2928e", "text_off": "#7d706d", "text_soft": "#d6c6c1",
+    "accent": "#ff9d8a", "accent_hover": "#ffb3a3", "accent_held": "#f08672", "accent_off": "#54453f",
+    "accent_soft": "#ff9d8a48", "selected": "#643a32", "on_accent": "#4d150b", "ring": "#ff9d8a", "link": "#ff9d8a",
+    "panel": "#251e1d", "panel_solid": "#191312", "header": "#191312", "popup": "#302725", "line": "#52433f", "edge": "#a2928e",
+    "fill": "#573a34", "fill_hover": "#66463f", "fill_held": "#49302b", "fill_off": "#2f2725",
+    "track": "#573a34", "knob": "#ff9d8a", "knob_hover": "#ffb3a3",
+    "input": "#1f1817", "input_focus": "#1f1817", "input_off": "#1f1817",
+    "good": "#ff9d8a", "bad": "#ff6b93", "hover": "#eee3e014", "bar": "#eee3e048", "bar_hover": "#eee3e080", "bar_track": "#00000000",
+    "shade": "#00000090", "on_selected": "#ffe0d9"
 }})";
 constexpr std::string_view coral_light_vars = R"({"vars": {
-    "text": "#1d1b20", "text_dim": "#79747e", "text_off": "#a29ea6", "text_soft": "#49454f",
-    "accent": "#65558f", "accent_hover": "#76659f", "accent_held": "#55467c", "accent_off": "#cac5cd",
-    "accent_soft": "#65558f40", "selected": "#e4d9f7", "on_accent": "#ffffff", "ring": "#65558f", "link": "#65558f",
-    "panel": "#f3edf7", "panel_solid": "#fdf8fd", "header": "#fdf8fd", "popup": "#f3edf7", "line": "#cac4d0", "edge": "#79747e",
-    "fill": "#e8def8", "fill_hover": "#ddd2ee", "fill_held": "#d1c5e4", "fill_off": "#ece7ec",
-    "track": "#e0d6f0", "knob": "#65558f", "knob_hover": "#76659f",
-    "input": "#fdf8fd", "input_focus": "#fdf8fd", "input_off": "#fdf8fd",
-    "good": "#65558f", "bad": "#b3261e", "hover": "#1d1b2012", "bar": "#1d1b2048", "bar_hover": "#1d1b2080", "bar_track": "#00000000",
-    "shade": "#00000060", "on_selected": "#1d192b"
+    "text": "#261917", "text_dim": "#836f6a", "text_off": "#ab9c98", "text_soft": "#57443f",
+    "accent": "#ff8b7b", "accent_hover": "#ff9d8f", "accent_held": "#f07666", "accent_off": "#d3c5c1",
+    "accent_soft": "#ff8b7b60", "selected": "#ffd8d0", "on_accent": "#43100a", "ring": "#e0604f", "link": "#b23c2e",
+    "panel": "#fbeeeb", "panel_solid": "#fffaf8", "header": "#fffaf8", "popup": "#fbeeeb", "line": "#dcc8c2", "edge": "#836f6a",
+    "fill": "#ffdcd5", "fill_hover": "#fccdc4", "fill_held": "#f3bbb0", "fill_off": "#f1e7e4",
+    "track": "#f6d6cf", "knob": "#f07666", "knob_hover": "#ff8b7b",
+    "input": "#fffaf8", "input_focus": "#fffaf8", "input_off": "#fffaf8",
+    "good": "#ff8b7b", "bad": "#a3123f", "hover": "#26191712", "bar": "#26191748", "bar_hover": "#26191780", "bar_track": "#00000000",
+    "shade": "#00000060", "on_selected": "#3a120b"
 }})";
 constexpr std::string_view coral_rules = R"({"rules": {
     "Flex": {"gap": 10}, "Grid": {"gap": 10},
@@ -527,9 +527,9 @@ constexpr std::string_view coral_rules = R"({"rules": {
     "Tooltip": {"radius": 4, "border_width": 0},
     "Tabs": {"tab_height": 42, "tab_line": 3, "tab_line_low": 1}, "Tabs::tab": {"text_size": 14, "background": null},
     "Tabs::strip": {"border_color": "$line"}, "DockStack::strip": {"border_color": "$line"}, "DockStack::tab": {"background": null},
-    "Tabs:selected::tab": {"text_color": "$accent"}, "TabPage": {"padding": 16},
+    "Tabs:selected::tab": {"text_color": "$link"}, "TabPage": {"padding": 16},
     "DockStack": {"tab_height": 36, "tab_line": 3, "tab_line_low": 1}, "DockStack:floating": {"radius": 12},
-    "DockStack:selected::tab": {"text_color": "$accent"},
+    "DockStack:selected::tab": {"text_color": "$link"},
     "Collapsing": {"radius": 8, "padding": [8, 8]},
     "InnerWindow": {"background": "$popup", "radius": 12, "tab_height": 36, "border_color": "$line"},
     "InnerWindow::bar": {"background": "$popup"},
