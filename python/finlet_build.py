@@ -63,6 +63,8 @@ void fin_callbacks(
 
 int fin_open(const char *title, float width, float height, int renderer);
 int fin_open_test(float width, float height, float scale);
+/* In a callback: from there on the functions find no program and nothing but `destroyed` is called;
+ * the rest goes when the callbacks have returned, and another program can be made after that. */
 void fin_end(void);
 /* Waits at most `wait` seconds (below 0: no limit), handles what came and draws. 0: it ended. */
 int fin_step(double wait);

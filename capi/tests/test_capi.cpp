@@ -219,3 +219,32 @@ TEST(c_api_text) {
     CHECK(fin_text_offset(0, 14, "abc", 1e9f) == 3);
     CHECK(fin_font_load("no such file", 0) == 0);
 }
+
+TEST(c_api_an_end_in_a_callback_waits) {
+    constexpr int kinds[] = {FIN_DOWN, FIN_CLICK};
+    for (int kind : kinds) {
+        Program program;
+        static int end_on;
+        static bool found;
+        end_on = kind;
+        found = true;
+        fin_callbacks(
+            [](long long c, long long, const fin_event *e) {
+                if (e->kind != end_on) return 1;
+                fin_end();
+                // No program is there from now on, nor can one be made yet.
+                found = fin_control_exists(c) || fin_open_test(10, 10, 1) || fin_step(0) || fin_window_exists(0);
+                fin_end();
+                return 0;
+            },
+            on_measure, on_arrange, on_draw, on_has_point, on_destroyed, on_shortcut, on_app);
+        const long long c = fin_control_new(FIN_LAYOUT_PLACE, usual, 7);
+        fin_set(c, FIN_ANCHOR, 0, 0, 1, 1);
+        CHECK(fin_root_add(c, 0) && fin_test_frame(0.1));
+        const int frames = host.frames, drawn = host.drawn;
+        Program::click(5, 5);
+        CHECK(!found && host.gone[7] == 1);
+        CHECK(!fin_test_frame(0.2) && host.frames == frames && host.drawn == drawn);
+        CHECK(fin_open_test(10, 10, 1));    // another
+    }
+}

@@ -111,6 +111,7 @@ void App::draw() {
 
 bool App::step(double wait) {
     if (!is_open()) return false;
+    if (drawing_) return !ended_;    // (from a draw)
     double until = wait;
     if (std::optional<double> next = ui_->router().next_update()) {
         double left = std::max(0.0, *next - now());

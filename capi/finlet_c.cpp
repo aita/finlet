@@ -62,6 +62,20 @@ struct Callbacks {
     int (*app)(int, int) = nullptr;
 };
 Callbacks calls;
+int callbacks_running = 0;
+struct Inside {
+    Inside() noexcept { ++callbacks_running; }
+    ~Inside() { --callbacks_running; }
+    Inside(const Inside &) = delete;
+    Inside &operator=(const Inside &) = delete;
+};
+/* Whether the scripts are still to be called: not once fin_end was called in a callback. */
+bool listening() noexcept;
+int call_app(int what, int window) {
+    if (!calls.app || !listening()) return 0;
+    Inside in;
+    return calls.app(what, window);
+}
 // The numbers of the C names are the C++ ones.
 static_assert(FIN_COMPOSITION == static_cast<int>(ControlEventKind::composition));
 static_assert(FIN_DRAG_END == static_cast<int>(ControlEventKind::drag_end));
@@ -112,22 +126,27 @@ public:
     explicit Bridge(int flags) noexcept : flags_(flags) {}
 
     Vec2 content_size(Control &c, std::optional<float> width) override {
-        if (!has(FIN_CALL_MEASURE) || !calls.measure) return vec2(0.0f, 0.0f);
+        if (!has(FIN_CALL_MEASURE) || !calls.measure || !listening()) return vec2(0.0f, 0.0f);
+        Inside in;
         fin_vec2 v = calls.measure(number(c.id()), user(c), width.value_or(-1.0f));
         return vec2(v.x, v.y);
     }
     bool height_depends_on_width(Control &) override { return has(FIN_CALL_WRAPS); }
     void arrange(Control &c, Rect r) override {
         auto b = as<basic::Rect>(r);
-        if (has(FIN_CALL_ARRANGE) && calls.arrange) calls.arrange(number(c.id()), user(c), b.x, b.y, b.w, b.h);
+        if (!has(FIN_CALL_ARRANGE) || !calls.arrange || !listening()) return;
+        Inside in;
+        calls.arrange(number(c.id()), user(c), b.x, b.y, b.w, b.h);
     }
     bool has_point(Control &c, Vec2 p) override {
         auto b = as<basic::Vec2>(p);
-        if (!has(FIN_CALL_HAS_POINT) || !calls.has_point) return ControlDelegate::has_point(c, p);
+        if (!has(FIN_CALL_HAS_POINT) || !calls.has_point || !listening()) return ControlDelegate::has_point(c, p);
+        Inside in;
         return calls.has_point(number(c.id()), user(c), b.x, b.y) != 0;
     }
     bool event(Control &c, const ControlEvent &e) override {
-        if (has(FIN_CALL_EVENT) && calls.event && (e.phase != Phase::capture || has(FIN_CALL_CAPTURE))) {
+        if (has(FIN_CALL_EVENT) && calls.event && listening() && (e.phase != Phase::capture || has(FIN_CALL_CAPTURE))) {
+            Inside in;
             std::string text;
             ControlId id = c.id();
             Tree &tree = c.tree();
@@ -147,7 +166,9 @@ public:
     void destroyed(Control &c) override {
         ScrollDelegate::destroyed(c);
         forget(number(c.id()));
-        if (calls.destroyed) calls.destroyed(number(c.id()), user(c));
+        if (!calls.destroyed) return;
+        Inside in;
+        calls.destroyed(number(c.id()), user(c));
     }
 
 private:
@@ -155,7 +176,8 @@ private:
     bool has(int flag) const noexcept { return (flags_ & flag) != 0; }
     static Id user(const Control &c) noexcept { return static_cast<Id>(c.user()); }
     bool call_draw(Control &c, Painter &p, int over) {
-        if (!calls.draw) return false;
+        if (!calls.draw || !listening()) return false;
+        Inside in;
         Painter *before = std::exchange(painter, &p);
         auto r = as<basic::Rect>(c.rect());
         calls.draw(number(c.id()), user(c), r.w, r.h, over);
@@ -167,12 +189,14 @@ private:
 
 struct ShortcutBridge final : ShortcutDelegate {
     bool shortcut(ShortcutId id, const Shortcut &s, WindowId window) override {
-        return calls.shortcut && calls.shortcut(static_cast<Id>(id), static_cast<Id>(s.user), static_cast<int>(window));
+        if (!calls.shortcut || !listening()) return false;
+        Inside in;
+        return calls.shortcut(static_cast<Id>(id), static_cast<Id>(s.user), static_cast<int>(window)) != 0;
     }
 };
 #if defined(FINLET_C_APP)
 struct AppBridge final : AppDelegate {
-    static int call(int what, WindowId w) { return calls.app ? calls.app(what, static_cast<int>(w)) : 0; }
+    static int call(int what, WindowId w) { return call_app(what, static_cast<int>(w)); }
     bool close_requested(WindowId w) override { return call(FIN_APP_CLOSE, w) != 0; }
     void window_closed(WindowId w) override { call(FIN_APP_CLOSED, w); }
     void window_left(WindowId w) override { call(FIN_APP_LEFT, w); }
@@ -198,6 +222,7 @@ struct Context {
     std::unique_ptr<Ui> own;
     Ui *ui = nullptr;
     double time = 0.0;
+    bool ended = false;    // fin_end was called in a callback: what runs now goes on without the scripts
     std::optional<basic::Rect> screen;    // of a test
     // What an engine's Ui must not keep when the scripts end: it calls what is above.
     std::set<Id> controls;
@@ -219,10 +244,15 @@ std::unique_ptr<Context> &context = *new std::unique_ptr<Context>;
 void Bridge::forget(Id control) {
     if (context) context->controls.erase(control);
 }
+bool listening() noexcept { return !context || !context->ended; }
+/* The end that waited for the callbacks to return. */
+void finish_end() {
+    if (context && context->ended && callbacks_running == 0) fin_end();
+}
 std::string answer, error;
 Brush brush;
 
-Ui *ui() noexcept { return context ? context->ui : nullptr; }
+Ui *ui() noexcept { return context && !context->ended ? context->ui : nullptr; }
 Control *get(Id id) noexcept { return ui() ? ui()->tree().get(id_of(id)) : nullptr; }
 TextureId texture_of(int bitmap) noexcept { return TextureId::finlet_texture(static_cast<std::uint64_t>(bitmap)); }
 Bitmap *bitmap_of(int bitmap) noexcept { return ui() && bitmap > 0 ? ui()->textures().bitmap(texture_of(bitmap)).get() : nullptr; }
@@ -301,7 +331,7 @@ const char *ask([[maybe_unused]] int window, [[maybe_unused]] bool save, [[maybe
                 [[maybe_unused]] const char *name, [[maybe_unused]] const char *extension,
                 [[maybe_unused]] const char *filters) {
 #if defined(FINLET_C_APP)
-    if (!context || !context->app || !context->app->system()) return nullptr;
+    if (!ui() || !context->app || !context->app->system()) return nullptr;
     std::string_view rest = view(filters);
     auto next = [&rest] {
         std::size_t bar = rest.find('|');
@@ -351,18 +381,20 @@ bool finlet::use_for_c(Ui *u) {
         context.reset();
         return true;
     }
+    finish_end();
     if (context) return false;
     context = std::make_unique<Context>();
     start(*u);
     return true;
 }
 void finlet::frame_for_c(double now) {
+    finish_end();
     if (!context) return;
     context->time = now;
-    if (calls.app) calls.app(FIN_APP_FRAME, 0);
+    call_app(FIN_APP_FRAME, 0);
 }
 void finlet::window_closed_for_c(WindowId window) {
-    if (context && calls.app) calls.app(FIN_APP_CLOSED, static_cast<int>(window));
+    if (context) call_app(FIN_APP_CLOSED, static_cast<int>(window));
 }
 
 extern "C" {
@@ -378,6 +410,7 @@ void fin_callbacks(int (*event)(Id, Id, const fin_event *), fin_vec2 (*measure)(
 
 int fin_open([[maybe_unused]] const char *title, [[maybe_unused]] float width, [[maybe_unused]] float height,
              [[maybe_unused]] int renderer) {
+    finish_end();
     if (context) {
         error = "there is a program already";
         return 0;
@@ -402,6 +435,7 @@ int fin_open([[maybe_unused]] const char *title, [[maybe_unused]] float width, [
 #endif
 }
 int fin_open_test(float width, float height, float scale) {
+    finish_end();
     if (context) return 0;
     context = std::make_unique<Context>();
     context->own = std::make_unique<Ui>();
@@ -412,6 +446,12 @@ int fin_open_test(float width, float height, float scale) {
 void fin_end(void) {
     // (The controls' `destroyed` finds no program any more.)
     if (!context) return;
+    if (callbacks_running > 0) {
+        // What called the callback still uses all of it.
+        context->ended = true;
+        fin_quit();
+        return;
+    }
     if (context->own) context->ui = nullptr;
 #if defined(FINLET_C_APP)
     if (context->app) context->ui = nullptr;
@@ -420,7 +460,10 @@ void fin_end(void) {
 }
 int fin_step([[maybe_unused]] double wait) {
 #if defined(FINLET_C_APP)
-    return context && context->app && context->app->step(wait);
+    finish_end();
+    const bool on = context && context->app && context->app->step(wait);
+    finish_end();
+    return on && context;
 #else
     return 0;
 #endif
@@ -476,13 +519,16 @@ int fin_test_send(const fin_event *e) {
     o.text = view(e->text);
     o.cursor = e->cursor;
     o.selection_length = e->selection;
-    return ui()->handle(o);
+    const bool taken = ui()->handle(o);
+    finish_end();
+    return taken;
 }
 int fin_test_frame(double now) {
     if (!ui() || !context->own) return 0;
     context->time = now;
-    if (calls.app) calls.app(FIN_APP_FRAME, 0);
-    ui()->frame(now);
+    call_app(FIN_APP_FRAME, 0);
+    if (ui()) ui()->frame(now);
+    finish_end();
     return 1;
 }
 int fin_test_triangles(int window) {
@@ -491,6 +537,7 @@ int fin_test_triangles(int window) {
     for (const DrawData &d : ui()->frame(context->time).windows)
         if (d.window == window_of(window))
             for (const DrawList *l : d.lists) n += l->indices().size() / 3;
+    finish_end();
     return static_cast<int>(n);
 }
 
@@ -550,7 +597,8 @@ int fin_window_close(int window) {
 #endif
     if (!context->own) return 0;
     ui()->forget_window(window_of(window));
-    if (calls.app) calls.app(FIN_APP_CLOSED, window);
+    call_app(FIN_APP_CLOSED, window);
+    finish_end();
     return 1;
 }
 int fin_window_exists(int window) { return ui() && window >= 0 && ui()->has_window(window_of(window)); }

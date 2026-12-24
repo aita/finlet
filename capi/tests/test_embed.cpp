@@ -63,3 +63,23 @@ TEST(the_c_functions_work_on_an_engines_ui) {
     }
     fin_callbacks(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 }
+
+TEST(scripts_may_end_while_an_engines_ui_draws) {
+    Ui ui;
+    CHECK(use_for_c(&ui));
+    ui.set_window(0, vec2(100.0f, 50.0f), 1.0f);
+    fin_callbacks(nullptr, nullptr, nullptr, [](long long, long long, float, float, int) { fin_end(); }, nullptr, nullptr,
+                  nullptr, on_app);
+    const long long box = fin_control_new(FIN_LAYOUT_PLACE, FIN_CALL_DRAW, 0);
+    const ControlId id{static_cast<std::uint32_t>(box), static_cast<std::uint32_t>(box >> 32)};
+    CHECK(fin_root_add(box, 0));
+    frames = 0;
+    frame_for_c(1.0);
+    ui.frame(1.0);
+    CHECK(frames == 1 && !fin_control_exists(box) && ui.tree().get(id));    // (until the next frame)
+    frame_for_c(2.0);
+    CHECK(frames == 1 && !ui.tree().get(id));
+    ui.frame(2.0);
+    CHECK(use_for_c(&ui) && use_for_c(nullptr));
+    fin_callbacks(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+}
