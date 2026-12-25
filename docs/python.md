@@ -43,6 +43,22 @@ In a game or another program that an engine runs, `EngineApp()` stands for `App`
 loop and opens the windows, and `app.window(number)` is the one it calls `number`. The rest is the
 same.
 
+### While you write it
+
+```
+python -m finlet.reload program.py
+```
+
+runs the program on CPython, and again each time that you save it, or a module of its folder that it
+imports. The window stays open. `--also theme.json` (before the program) watches another file.
+
+- The tab, scrolling, folds, dividers, docks and inner windows stay as the user left them. What the
+  user did not touch is as the new code has it. The program's own values start anew.
+- Code that Python cannot read is told in a line at the bottom, and the program goes on. An error
+  while the program starts is shown in the window until the next save.
+- Another size of the main window, or renderer, needs a new start, and so does a change of Finlet.
+- `main` is left by an exception at each save, so what a `finally` does is done.
+
 ## Controls
 
 A program is a tree of controls. `parent.add(a, b)` puts them in and returns the parent, so trees can

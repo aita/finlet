@@ -344,5 +344,9 @@ if(FINLET_PYTHON AND TARGET finlet_c)
             set_tests_properties(finlet_python_${FINLET_PART} PROPERTIES ENVIRONMENT
                 "PYTHONPATH=${FINLET_PATH};PYTHONUTF8=1;PYTHONDONTWRITEBYTECODE=1")
         endforeach()
+        # (Not for Snakehead, so not a test_.)
+        add_test(NAME finlet_python_reload COMMAND ${Python_EXECUTABLE} ${FINLET_PYTHON_DIR}/tests/cpython_reload.py)
+        set_tests_properties(finlet_python_reload PROPERTIES ENVIRONMENT
+            "PYTHONPATH=${FINLET_PATH};PYTHONUTF8=1;PYTHONDONTWRITEBYTECODE=1")
     endif()
 endif()
