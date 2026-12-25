@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <deque>
@@ -66,7 +67,7 @@ EM_JS(void, finlet_js_start, (const char *title), {
             // (A folder for each, so that one with the name of another does not replace it.)
             var folder = "/browsed" + (f.browsed = (f.browsed || 0) + 1);
             FS.mkdir(folder);
-            var path = folder + "/" + file.name.replace(/[\\/\n]/g, "_");
+            var path = folder + "/" + (file.name || "picture").replace(new RegExp("[\\\\/\\n]", "g"), "_");
             FS.writeFile(path, new Uint8Array(bytes));
             return path;
         });
@@ -142,6 +143,7 @@ EM_JS(void, finlet_js_start, (const char *title), {
     listen(document, "paste", function(e) {
         if (!ours() || !e.clipboardData) return;
         f.pasted = e.clipboardData.getData("text/plain");
+        f.pastedImage = Array.from(e.clipboardData.files).find(function(file) { return file.type.indexOf("image") === 0; }) || null;
         f.pastedAt = performance.now();
         _finlet_web_wake();
         e.preventDefault();
@@ -231,6 +233,7 @@ EM_JS(void, finlet_js_type, (int on, const char *mode, float x, float y, float h
 EM_JS(void, finlet_js_copy, (const char *text), {
     var s = UTF8ToString(text), f = globalThis.finletWeb;
     f.copied = s;
+    f.copiedImage = null;
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(function() {});
 });
 EM_JS(void, finlet_js_paste, (void), {
@@ -246,6 +249,39 @@ EM_JS(void, finlet_js_paste, (void), {
             navigator.clipboard.readText().then(answer, function() { answer(f.copied || ""); });
         } else {
             answer(f.copied || "");
+        }
+    }, 0);
+});
+EM_JS(int, finlet_js_copy_image, (const char *png, int size), {
+    var f = globalThis.finletWeb;
+    f.copied = "";
+    f.copiedImage = new Blob([HEAPU8.slice(png, png + size)], { type: "image/png" });
+    if (navigator.clipboard && navigator.clipboard.write && globalThis.ClipboardItem)
+        navigator.clipboard.write([new ClipboardItem({ "image/png": f.copiedImage })]).catch(function() {});
+    return 1;
+});
+EM_JS(void, finlet_js_paste_image, (void), {
+    var f = globalThis.finletWeb;
+    // (By a file, which is gone again after the call.)
+    var answer = function(image) {
+        if (!image) return f.text(_finlet_web_clipboard_image, "");
+        f.keep(image).then(function(path) {
+            f.text(_finlet_web_clipboard_image, path);
+            FS.unlink(path);
+            FS.rmdir(path.slice(0, path.lastIndexOf("/")));
+        });
+    };
+    setTimeout(function() {
+        if (f.pasted !== null && performance.now() - f.pastedAt < 1000) {
+            f.pasted = null;
+            answer(f.pastedImage);
+        } else if (navigator.clipboard && navigator.clipboard.read) {
+            navigator.clipboard.read().then(function(items) {
+                var item = items.find(function(i) { return i.types.includes("image/png"); });
+                return item ? item.getType("image/png") : null;
+            }).then(answer, function() { answer(f.copiedImage); });
+        } else {
+            answer(f.copiedImage);
         }
     }, 0);
 });
@@ -423,6 +459,13 @@ public:
     PlatformCapabilities capabilities() const override { return {}; }
     void request_clipboard_text(WindowId) override { finlet_js_paste(); }
     void set_clipboard_text(std::string_view text) override { finlet_js_copy(std::string(text).c_str()); }
+    bool request_clipboard_image(WindowId) override {
+        finlet_js_paste_image();
+        return true;
+    }
+    bool set_clipboard_image(const ClipboardImage &image) override {
+        return finlet_js_copy_image(image.png.data(), static_cast<int>(image.png.size())) != 0;
+    }
     void set_cursor(WindowId, Cursor cursor) override {
         static constexpr const char *names[] = {"default", "text", "pointer", "crosshair", "move", "not-allowed", "wait",
                                                 "progress", "ew-resize", "ns-resize", "nwse-resize", "nesw-resize", "none"};
@@ -580,6 +623,15 @@ EMSCRIPTEN_KEEPALIVE void finlet_web_composition(const char *text, int cursor, i
 }
 EMSCRIPTEN_KEEPALIVE void finlet_web_clipboard(const char *text) {
     if (Web::now_) Web::now_->push(EventType::clipboard_text, seconds()).text = text;
+}
+EMSCRIPTEN_KEEPALIVE void finlet_web_clipboard_image(const char *path) {
+    if (!Web::now_) return;
+    std::string &file = Web::now_->push(EventType::clipboard_image, seconds()).text;
+    std::FILE *f = *path ? std::fopen(path, "rb") : nullptr;
+    if (!f) return;
+    char some[4096];
+    for (std::size_t n; (n = std::fread(some, 1, sizeof some, f)) > 0;) file.append(some, n);
+    std::fclose(f);
 }
 EMSCRIPTEN_KEEPALIVE void finlet_web_browsed(const char *path) {
     if (Web::now_) Web::now_->have_browsed(path);

@@ -355,6 +355,17 @@ TEST(sdl3_clipboard) {
     CHECK(out.empty());
 }
 
+TEST(sdl3_clipboard_pictures) {
+    Fixture f;
+    if (!f.ok) return CHECK(f.ok);
+    sdl3::Platform p(f.window);
+    CHECK(p.set_clipboard_image({"PNG file", "BMP file"}));
+    CHECK(p.request_clipboard_image(0));
+    Vector<Event> out;
+    p.take_pending(out);
+    CHECK(out.size() == 1 && out[0].type == EventType::clipboard_image && out[0].text == "PNG file");
+}
+
 TEST(sdl3_opens_links_only) {
     Fixture f;
     if (!f.ok) return CHECK(f.ok);

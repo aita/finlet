@@ -74,6 +74,7 @@ bool Ui::handle(const Event &event) {
         typed.type = EventType::text;
         return router_.handle(typed);
     }
+    case EventType::clipboard_image: image_ = event.text; return true;
     default: break;
     }
     return router_.handle(event);
@@ -186,7 +187,60 @@ bool Ui::paste(Control &control) {
 }
 void Ui::copy(std::string_view text) {
     if (platform_) platform_->set_clipboard_text(text);
-    else clipboard_ = text;
+    else {
+        clipboard_ = text;
+        clipboard_image_.clear();
+    }
+}
+
+namespace {
+
+/* A BMP file: rows from the bottom, blue first, each padded to 4 bytes; on white. */
+std::string bmp_of(const Bitmap &b) {
+    constexpr std::uint32_t head = 14 + 40;
+    const std::uint32_t row = (b.width() * 3 + 3) / 4 * 4;
+    std::string out(head + static_cast<std::size_t>(row) * b.height(), '\0');
+    const auto put = [&out](std::size_t at, std::uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) out[at + static_cast<std::size_t>(i)] = static_cast<char>(v >> 8 * i & 255u);
+    };
+    out[0] = 'B';
+    out[1] = 'M';
+    put(2, static_cast<std::uint32_t>(out.size()), 4);
+    put(10, head, 4);
+    put(14, 40, 4);
+    put(18, b.width(), 4);
+    put(22, b.height(), 4);
+    put(26, 1, 2);
+    put(28, 24, 2);
+    put(34, row * b.height(), 4);
+    const std::uint8_t *from = b.pixels().data();
+    for (std::uint32_t y = 0; y < b.height(); ++y) {
+        char *to = out.data() + head + static_cast<std::size_t>(row) * (b.height() - 1 - y);
+        for (std::uint32_t x = 0; x < b.width(); ++x, from += 4, to += 3)
+            for (int i = 0; i < 3; ++i) to[2 - i] = static_cast<char>(from[i] + (255 - from[3]));    // (premultiplied)
+    }
+    return out;
+}
+
+}  // namespace
+
+bool Ui::copy_image(const Bitmap &bitmap) {
+    const Vector<std::uint8_t> png = bitmap.encode_png();
+    if (png.empty()) return false;
+    const std::string_view file(reinterpret_cast<const char *>(png.data()), png.size());
+    if (platform_) {
+        const std::string bmp = bmp_of(bitmap);
+        return platform_->set_clipboard_image({file, bmp});
+    }
+    clipboard_image_ = file;
+    clipboard_.clear();
+    return true;
+}
+
+void Ui::ask_image(WindowId window) {
+    image_.reset();
+    if (!platform_) image_ = clipboard_image_;
+    else if (!platform_->request_clipboard_image(window) && !image_) image_ = std::string();
 }
 
 }  // namespace finlet

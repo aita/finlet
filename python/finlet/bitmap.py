@@ -6,7 +6,7 @@ from typing import Final
 
 from _finlet import ffi, lib
 
-from finlet.app import animate, end_hooks, hooks
+from finlet.app import Window, animate, end_hooks, hooks
 from finlet.control import CALL_DRAW_OVER, CALL_USUAL, Control, Painter, UIEvent, name_index, setup
 
 BLENDS: Final = ("normal", "erase", "multiply", "screen", "add", "replace")
@@ -138,6 +138,47 @@ def decode_bitmap(file: bytes, smooth: bool = True) -> Bitmap:
     b = Bitmap(0, 0, smooth=smooth)
     b._take(n)
     return b
+
+
+def copy_bitmap(bitmap: Bitmap) -> bool:
+    """Puts a picture on the clipboard. False: the system would not have it."""
+    done: int = lib.fin_copy_bitmap(bitmap.id)
+    return done != 0
+
+
+_pasting: list[Callable[[Bitmap | None], None]] = []
+
+
+def paste_bitmap(done: Callable[[Bitmap | None], None], window: Window | None = None) -> None:
+    """Asks for the clipboard's picture; `done` gets it a little later, or None when there is none."""
+    lib.fin_ask_bitmap(window.number if window is not None else 0)
+    _pasting.clear()
+    _pasting.append(done)
+
+
+def _pasted() -> None:
+    if len(_pasting) == 0:
+        return
+    n: int = lib.fin_asked_bitmap(1)
+    if n < 0:
+        return
+    done = _pasting.pop()
+    if n == 0:
+        done(None)
+        return
+    b = Bitmap(0, 0)
+    b._take(n)
+    done(b)
+
+
+hooks.append(_pasted)
+
+
+def _forget_pasting() -> None:
+    _pasting.clear()
+
+
+end_hooks.append(_forget_pasting)
 
 
 def bitmap_from_base64(text: str, smooth: bool = True) -> Bitmap:

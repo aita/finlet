@@ -1028,6 +1028,18 @@ void fin_text_input_end(Id control) {
 void fin_copy(const char *text) {
     if (ui()) ui()->copy(view(text));
 }
+int fin_copy_bitmap(int bitmap) {
+    Bitmap *b = bitmap_of(bitmap);
+    return b && ui()->copy_image(*b);
+}
+void fin_ask_bitmap(int window) {
+    if (ui()) ui()->ask_image(window_of(window));
+}
+int fin_asked_bitmap(int smooth) {
+    if (!ui()) return 0;
+    const std::optional<std::string> file = ui()->take_image();
+    return file ? fin_bitmap_decode(file->data(), static_cast<int>(file->size()), smooth) : -1;
+}
 int fin_paste(Id control) {
     Control *c = get(control);
     return c && ui()->paste(*c);

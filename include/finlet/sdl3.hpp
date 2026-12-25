@@ -73,6 +73,8 @@ public:
     PlatformCapabilities capabilities() const override;
     void request_clipboard_text(WindowId window) override;
     void set_clipboard_text(std::string_view text) override;
+    bool request_clipboard_image(WindowId window) override;
+    bool set_clipboard_image(const ClipboardImage &image) override;
     void set_cursor(WindowId window, Cursor cursor) override;
     void start_text_input(WindowId window, TextInputKind kind, basic::Rect caret) override;
     void stop_text_input(WindowId window) override;

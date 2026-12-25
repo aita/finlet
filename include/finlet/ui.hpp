@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "finlet/backend.hpp"
 #include "finlet/bitmap.hpp"
@@ -78,6 +79,12 @@ public:
        ControlEventKind::text: later, not in this call. */
     bool paste(Control &control);
     void copy(std::string_view text);
+    /* Puts a picture on the clipboard. */
+    bool copy_image(const Bitmap &bitmap);
+    /* Asks for the clipboard's picture, for a window. `take_image` has it a little later: nothing
+       until then; "" when there is none; else a picture file's bytes, for Bitmap::decode. Once. */
+    void ask_image(WindowId window = 0);
+    std::optional<std::string> take_image() noexcept { return std::exchange(image_, std::nullopt); }
 
 private:
     struct Window {
@@ -111,7 +118,8 @@ private:
     bool framing_ = false;
     TextInput input_;
     ControlId pasting_;
-    std::string clipboard_;            // without a platform
+    std::string clipboard_, clipboard_image_;    // without a platform
+    std::optional<std::string> image_; // the answer to `ask_image`
     std::optional<Event> answer_;      // ... to `paste`
     Frame frame_;
 };

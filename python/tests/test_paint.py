@@ -39,6 +39,26 @@ def test_bitmap() -> None:
     app.end()
 
 
+def test_clipboard() -> None:
+    app = ui.TestApp()
+    heard: list[str] = []
+
+    def came(b: ui.Bitmap | None) -> None:
+        heard.append("none" if b is None else f"{b.width}x{b.height} {b.pixel(1, 0):08x}")
+
+    ui.paste_bitmap(came)
+    assert len(heard) == 0
+    app.frame()
+    b = ui.Bitmap(3, 2)
+    b.fill(0xFF000080)
+    assert ui.copy_bitmap(b)
+    ui.paste_bitmap(came)
+    app.frame()
+    app.frame()
+    assert heard == ["none", "3x2 ff000080"], ", ".join(heard)
+    app.end()
+
+
 def test_files_as_bytes() -> None:
     """What the program read itself."""
     app = ui.TestApp()
@@ -248,6 +268,7 @@ def test_immediate() -> None:
 def main() -> None:
     test_canvas_tells_its_view()
     test_bitmap()
+    test_clipboard()
     test_files_as_bytes()
     test_curves()
     test_canvas()

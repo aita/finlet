@@ -73,6 +73,7 @@ enum class EventType : std::uint8_t {
     files_over,      // files are dragged over the window, from outside: pos
     files_leave,     // ... and no longer
     files_drop,      // they were let go of: pos; text: their paths, each on a line. No files_leave follows
+    clipboard_image, // text: the answer to Platform::request_clipboard_image, a picture file's bytes; none: ""
 };
 
 struct Event {

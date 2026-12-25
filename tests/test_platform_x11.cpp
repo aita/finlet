@@ -379,6 +379,74 @@ TEST(the_clipboard_goes_both_ways) {
     }
 }
 
+TEST(the_clipboard_takes_pictures) {
+    Fixture f;
+    if (!f) return;
+    const x11::Id board = f.atom("FINLET_TEST_CLIPBOARD"), png = f.atom("image/png"), into = f.atom("INTO");
+    std::string got;
+    const auto answered = [&](EventType type) {
+        return f.until([&] {
+            for (const Event &e : f.all)
+                if (e.type == type) {
+                    got = e.text;
+                    f.all.clear();
+                    return true;
+                }
+            return false;
+        });
+    };
+    f.system->set_clipboard_text("text");
+    CHECK(f.system->request_clipboard_image(0) && answered(EventType::clipboard_image) && got.empty());
+    CHECK(f.system->set_clipboard_image({"PNG file", "BMP file"}));
+    CHECK(f.system->request_clipboard_image(0) && answered(EventType::clipboard_image) && got == "PNG file");
+    f.system->request_clipboard_text(0);
+    CHECK(answered(EventType::clipboard_text) && got.empty());
+
+    // Another program asks for it, and for a text.
+    x11::XEvent e;
+    f.x.XConvertSelection(f.other, board, png, into, f.mine, 0);
+    f.x.XFlush(f.other);
+    CHECK(f.told(x11::selection_notify, e) && e.selection.property == into);
+    f.x.XConvertSelection(f.other, board, f.atom("UTF8_STRING"), into, f.mine, 0);
+    f.x.XFlush(f.other);
+    CHECK(f.told(x11::selection_notify, e) && e.selection.property == 0);
+
+    // And has one: none, at once, in parts.
+    f.x.XSetSelectionOwner(f.other, board, f.mine, 0);
+    f.x.XSync(f.other, 0);
+    for (int turn = 0; turn < 3; ++turn) {
+        CHECK(f.system->request_clipboard_image(0));
+        CHECK(f.told(x11::selection_request, e) && e.request.target == png);
+        const x11::SelectionRequestEvent r = e.request;
+        const auto put = [&](x11::Id type, int format, const void *data, int size) {
+            f.x.XChangeProperty(f.other, r.requestor, r.property, type, format, 0, static_cast<const unsigned char *>(data), size);
+        };
+        const long size = 4;
+        if (turn == 1) put(png, 8, "a\0b", 3);
+        if (turn == 2) {
+            f.x.XSelectInput(f.other, r.requestor, x11::property_mask);
+            put(f.atom("INCR"), 32, &size, 1);
+        }
+        x11::XEvent answer;
+        answer.selection.type = x11::selection_notify;
+        answer.selection.window = r.requestor;
+        answer.selection.selection = r.selection;
+        answer.selection.target = r.target;
+        answer.selection.property = turn == 0 ? 0 : r.property;
+        f.x.XSendEvent(f.other, r.requestor, 0, 0, &answer);
+        f.x.XFlush(f.other);
+        if (turn == 2)
+            for (const char *part : {"ab", "cd", ""}) {
+                do CHECK(f.told(x11::property_notify, e));    // it took the one before
+                while (e.type == x11::property_notify && e.property.state == 0);
+                put(png, 8, part, static_cast<int>(std::string_view(part).size()));
+                f.x.XFlush(f.other);
+            }
+        CHECK(answered(EventType::clipboard_image));
+        CHECK(got == (turn == 0 ? std::string() : turn == 1 ? std::string("a\0b", 3) : "abcd"));
+    }
+}
+
 TEST(files_are_dropped_on_a_window) {
     Fixture f;
     if (!f) return;

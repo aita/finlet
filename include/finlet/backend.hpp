@@ -66,6 +66,12 @@ struct WindowDesc {
 /* What a text field asks of the input method and the on-screen keyboard. */
 enum class TextInputKind : std::uint8_t { text, multiline, number, email, url, password };
 
+/* A picture for the clipboard, as the two files that programs ask for. */
+struct ClipboardImage {
+    std::string_view png;
+    std::string_view bmp;    // opaque, 24 bits a pixel, with a header of 40 bytes after the file's 14
+};
+
 class Platform {
 public:
     virtual ~Platform() = default;
@@ -76,6 +82,17 @@ public:
        event for `window`, at once or later (a browser asks the user first). */
     virtual void request_clipboard_text(WindowId window) = 0;
     virtual void set_clipboard_text(std::string_view text) = 0;
+
+    /* The same for pictures: a clipboard_image event is the answer. False when the platform has
+       none, and no answer will come. */
+    virtual bool request_clipboard_image(WindowId window) {
+        (void)window;
+        return false;
+    }
+    virtual bool set_clipboard_image(const ClipboardImage &image) {
+        (void)image;
+        return false;
+    }
 
     virtual void set_cursor(WindowId window, Cursor cursor) = 0;
 

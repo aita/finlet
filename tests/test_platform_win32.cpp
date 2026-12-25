@@ -10,10 +10,12 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "check.hpp"
 #include "desktop.hpp"
+#include "finlet/bitmap.hpp"
 #include "finlet/router.hpp"
 #include "finlet/window.hpp"
 
@@ -333,4 +335,60 @@ TEST(a_frame_is_drawn_while_a_window_is_dragged) {
 TEST(the_system_has_fonts) {
     CHECK(!system_ui_fonts().empty());
     CHECK(system_monospace_font().has_value());
+}
+
+/* The last one, as OLE does not take the change. On a window station of its own: the clipboard is the station's, and the user's is left alone. */
+TEST(the_clipboard_takes_text_and_pictures) {
+    HWINSTA before = GetProcessWindowStation();
+    HWINSTA station = CreateWindowStationW(nullptr, 0, WINSTA_ALL_ACCESS, nullptr);
+    if (!station || !SetProcessWindowStation(station)) {
+        std::printf("  no window station of its own: not tested\n");
+        if (station) CloseWindowStation(station);
+        return;
+    }
+    HDESK desktop = CreateDesktopW(L"FinletClipboard", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    std::thread([&] {
+        if (!desktop || !SetThreadDesktop(desktop)) return CHECK(false);
+        auto system = make_window_system();
+        CHECK(system && system->open({.title = "test", .rect = {0, 0, 100, 100}}));
+        const auto ask = [&](EventType type) {
+            if (type == EventType::clipboard_text) system->request_clipboard_text(0);
+            else CHECK(system->request_clipboard_image(0));
+            std::string got = "?";
+            for (Event e; system->poll(e);)
+                if (e.type == type) got = e.text;
+            return got;
+        };
+        CHECK(OpenClipboard(nullptr));    // (it may have what an earlier run left)
+        EmptyClipboard();
+        CloseClipboard();
+        CHECK(ask(EventType::clipboard_image).empty());
+        system->set_clipboard_text("a\n\xE7\xB5\xB5");
+        CHECK(ask(EventType::clipboard_text) == "a\n\xE7\xB5\xB5");
+        CHECK(ask(EventType::clipboard_image).empty());
+
+        // A BMP of one blue pixel; any bytes do for the PNG.
+        std::string bmp(58, '\0');
+        const auto put = [&](std::size_t at, char v) { bmp[at] = v; };
+        put(0, 'B'), put(1, 'M'), put(2, 58), put(10, 54), put(14, 40), put(18, 1), put(22, 1), put(26, 1), put(28, 24);
+        put(34, 4), put(54, '\xFF');
+        CHECK(system->set_clipboard_image({"png", bmp}));
+        CHECK(ask(EventType::clipboard_image).starts_with("png"));
+        CHECK(ask(EventType::clipboard_text).empty());
+
+        // Another program has only the bitmap.
+        CHECK(OpenClipboard(nullptr));
+        EmptyClipboard();
+        HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bmp.size() - 14);
+        std::copy(bmp.begin() + 14, bmp.end(), static_cast<char *>(GlobalLock(data)));
+        GlobalUnlock(data);
+        SetClipboardData(CF_DIB, data);
+        CloseClipboard();
+        const std::string got = ask(EventType::clipboard_image);
+        const Bitmap b = Bitmap::decode({reinterpret_cast<const std::uint8_t *>(got.data()), got.size()});
+        CHECK(b.width() == 1 && b.height() == 1 && b.pixels()[2] == 255 && b.pixels()[0] == 0);
+    }).join();
+    SetProcessWindowStation(before);
+    if (desktop) CloseDesktop(desktop);
+    CloseWindowStation(station);
 }

@@ -488,6 +488,42 @@ void Platform::set_clipboard_text(std::string_view text) {
     SDL_SetClipboardText(copy.c_str());
 }
 
+bool Platform::request_clipboard_image(WindowId window) {
+    Event e;
+    e.type = EventType::clipboard_image;
+    e.window = window;
+    e.time = seconds(SDL_GetTicksNS());
+    for (const char *type : {"image/png", "image/bmp"}) {
+        std::size_t size = 0;
+        void *data = SDL_GetClipboardData(type, &size);
+        if (data) e.text.assign(static_cast<const char *>(data), size);
+        SDL_free(data);
+        if (!e.text.empty()) break;
+    }
+    pending_.push_back(std::move(e));
+    return true;
+}
+
+bool Platform::set_clipboard_image(const ClipboardImage &image) {
+    struct Files {
+        std::string png, bmp;
+    };
+    auto *files = new Files{std::string(image.png), std::string(image.bmp)};
+    const char *types[] = {"image/png", "image/bmp"};
+    // (SDL frees them by the second function, also when it fails.)
+    return SDL_SetClipboardData(
+        [](void *user, const char *type, std::size_t *size) -> const void * {
+            const auto *f = static_cast<const Files *>(user);
+            const std::string *file = !type                                ? nullptr
+                                      : std::strcmp(type, "image/png") == 0 ? &f->png
+                                      : std::strcmp(type, "image/bmp") == 0 ? &f->bmp
+                                                                            : nullptr;
+            *size = file ? file->size() : 0;
+            return file ? file->data() : nullptr;
+        },
+        [](void *user) { delete static_cast<Files *>(user); }, files, types, 2);
+}
+
 void Platform::set_cursor(WindowId window, Cursor cursor) {
     Win *w = find(window);
     if (!w) return;

@@ -162,6 +162,8 @@ public:
     PlatformCapabilities capabilities() const override { return {true, true, true}; }
     void request_clipboard_text(WindowId window) override;
     void set_clipboard_text(std::string_view text) override;
+    bool request_clipboard_image(WindowId window) override;
+    bool set_clipboard_image(const ClipboardImage &image) override;
     void set_cursor(WindowId window, Cursor cursor) override;
     void start_text_input(WindowId window, TextInputKind kind, basic::Rect caret) override;
     void stop_text_input(WindowId window) override;
@@ -270,6 +272,8 @@ private:
     void give_clipboard(const x11::SelectionRequestEvent &e);
     void take_clipboard(const x11::SelectionEvent &e);
     void clipboard_came(std::string text);
+    void own_clipboard(std::string what, bool image);
+    void image_came(std::string file);
     void drag_message(Win &w, const x11::ClientMessageEvent &e);
     void dropped(const x11::SelectionEvent &e);
     void files(Win &w, EventType type, std::string paths = {});
@@ -302,7 +306,11 @@ private:
     Vector<std::pair<Cursor, Id>> cursors_;
 
     bool owns_ = false;
-    std::string clipboard_;
+    std::string clipboard_;             // a text, or a PNG file
+    bool has_image_ = false;
+    WindowId image_for_ = 0;            // who asked for a picture
+    bool image_asked_ = false, image_in_parts_ = false;
+    std::string image_parts_;
     Vector<WindowId> asking_;           // for the clipboard's text
     bool in_parts_ = false;
     double part_came_ = 0.0;
@@ -812,7 +820,7 @@ void X11::handle(XEvent &e) {
         else take_clipboard(e.selection);
     }
     if (e.type == x11::selection_clear && e.any.window == helper_) {
-        owns_ = false;
+        owns_ = has_image_ = false;
         clipboard_.clear();
     }
     Win *w = find_x(e.any.window);
@@ -920,7 +928,13 @@ void X11::property_changed(const x11::PropertyEvent &e) {
     }
     if (e.window == helper_) {
         // The clipboard's text comes in parts; an empty one ends it.
-        const Id into = atom("FINLET_CLIPBOARD");
+        const Id into = atom("FINLET_CLIPBOARD"), image = atom("FINLET_PICTURE");
+        if (image_in_parts_ && e.atom == image && e.state == 0) {
+            const std::string part = bytes(helper_, image, true);
+            image_parts_ += part;
+            if (part.empty()) image_came(std::exchange(image_parts_, {}));
+            return;
+        }
         if (!in_parts_ || e.atom != into || e.state != 0) return;
         std::string part = bytes(helper_, into, true);
         part_came_ = now();
@@ -1413,15 +1427,25 @@ void X11::set_cursor(WindowId window, Cursor cursor) {
 
 /* On X the program whose text it is gives it to each that asks, as long as it runs. */
 void X11::set_clipboard_text(std::string_view text) {
+    own_clipboard(std::string(text), false);
+}
+
+bool X11::set_clipboard_image(const ClipboardImage &image) {
+    own_clipboard(std::string(image.png), true);
+    return owns_;
+}
+
+void X11::own_clipboard(std::string what, bool image) {
     const Id clipboard = atom(x11::clipboard_name);
-    clipboard_ = text;
+    clipboard_ = std::move(what);
+    has_image_ = image;
     x.XSetSelectionOwner(display_, clipboard, helper_, last_time_);
     owns_ = x.XGetSelectionOwner(display_, clipboard) == helper_;
 }
 
 void X11::give_clipboard(const x11::SelectionRequestEvent &e) {
     const Id property = e.property ? e.property : e.target;
-    const Id targets = atom("TARGETS");
+    const Id targets = atom("TARGETS"), png = atom("image/png");
     const Id texts[] = {atom("UTF8_STRING"), atom("text/plain;charset=utf-8"), atom("text/plain")};
     long most = x.XExtendedMaxRequestSize(display_);
     if (most == 0) most = x.XMaxRequestSize(display_);
@@ -1431,11 +1455,14 @@ void X11::give_clipboard(const x11::SelectionRequestEvent &e) {
     answer.selection.selection = e.selection;
     answer.selection.target = e.target;
     answer.selection.time = e.time;
-    if (owns_ && e.target == targets) {
+    const bool known = has_image_ ? e.target == png : std::find(std::begin(texts), std::end(texts), e.target) != std::end(texts);
+    if (owns_ && has_image_ && e.target == targets) {
+        set_property(e.requestor, property, 4, {targets, png});
+        answer.selection.property = property;
+    } else if (owns_ && e.target == targets) {
         set_property(e.requestor, property, 4, {targets, texts[0], texts[1], texts[2]});
         answer.selection.property = property;
-    } else if (owns_ && std::find(std::begin(texts), std::end(texts), e.target) != std::end(texts) &&
-               clipboard_.size() / 4 + 100 < static_cast<std::size_t>(most)) {
+    } else if (owns_ && known && clipboard_.size() / 4 + 100 < static_cast<std::size_t>(most)) {
         x.XChangeProperty(display_, e.requestor, property, e.target, 8, 0,
                           reinterpret_cast<const unsigned char *>(clipboard_.data()), static_cast<int>(clipboard_.size()));
         answer.selection.property = property;
@@ -1450,7 +1477,7 @@ void X11::request_clipboard_text(WindowId window) {
     const bool waiting = !asking_.empty();
     asking_.push_back(window);
     const Id owner = x.XGetSelectionOwner(display_, clipboard);
-    if (owns_ && owner == helper_) return clipboard_came(clipboard_);
+    if (owns_ && owner == helper_) return clipboard_came(has_image_ ? std::string() : clipboard_);
     if (!owner) return clipboard_came({});
     if (waiting && in_parts_ && now() - part_came_ < 2.0) return;    // it is on its way
     in_parts_ = false;    // (or its program is gone)
@@ -1459,7 +1486,46 @@ void X11::request_clipboard_text(WindowId window) {
     x.XFlush(display_);
 }
 
+/* As text, but in one kind only: programs that have a picture have it as a PNG file. */
+bool X11::request_clipboard_image(WindowId window) {
+    if (!find(window)) return false;
+    const Id clipboard = atom(x11::clipboard_name), into = atom("FINLET_PICTURE");
+    image_for_ = window;
+    image_asked_ = true;
+    image_in_parts_ = false;
+    image_parts_.clear();
+    const Id owner = x.XGetSelectionOwner(display_, clipboard);
+    if (!owner || (owns_ && owner == helper_)) {
+        image_came(owner && has_image_ ? clipboard_ : std::string());
+        return true;
+    }
+    x.XDeleteProperty(display_, helper_, into);
+    x.XConvertSelection(display_, clipboard, atom("image/png"), into, helper_, last_time_);
+    x.XFlush(display_);
+    return true;
+}
+
+void X11::image_came(std::string file) {
+    image_in_parts_ = false;
+    const Win *w = find(image_for_);
+    if (!std::exchange(image_asked_, false) || !w) return;
+    Event e = event(*w, EventType::clipboard_image);
+    e.text = std::move(file);
+    events_.push_back(std::move(e));
+}
+
 void X11::take_clipboard(const x11::SelectionEvent &e) {
+    if (e.window == helper_ && e.target == atom("image/png")) {
+        const Id image = atom("FINLET_PICTURE");
+        if (!image_asked_ || e.property == 0) return image_came({});
+        Id kind = 0;
+        std::string file = bytes(helper_, image, false, &kind);
+        image_in_parts_ = kind == atom("INCR");
+        x.XDeleteProperty(display_, helper_, image);    // (the first part, please)
+        x.XFlush(display_);
+        if (!image_in_parts_) image_came(std::move(file));
+        return;
+    }
     if (e.window != helper_ || asking_.empty()) return;
     const Id into = atom("FINLET_CLIPBOARD"), latin = 31;    // STRING
     if (e.property == 0) {

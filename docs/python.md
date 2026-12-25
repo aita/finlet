@@ -134,9 +134,9 @@ again:
 
 ```python
 history = ui.History()
-history.do("Rename", lambda: node.rename(new), lambda: node.rename(old))    # does it now
-history.add("Stroke", put_old_pixels, put_new_pixels)                       # was done already
-bar.add_menu("Edit", [history.undo_action(), history.redo_action()])        # "Undo Stroke"
+history.do("Rename", lambda: node.rename(new), lambda: node.rename(old))  # does it now
+history.add("Stroke", put_old_pixels, put_new_pixels)  # was done already
+bar.add_menu("Edit", [history.undo_action(), history.redo_action()])  # "Undo Stroke"
 ```
 
 Steps in a row with the same `merge="size"` become one until `seal()`: add them in a slider's
@@ -155,6 +155,7 @@ def form() -> ui.Control:
         ui.TextInput(placeholder="Yours").options(name="name"),
         ui.Button("OK", classes="primary").options(name="ok"),
     )
+
 
 text = ui.to_json(form())
 ```
@@ -211,13 +212,25 @@ made = ui.from_json(text, find_image=pictures.get, read_uri=engine_read, folder=
 The same ID or URI is one bitmap. A bitmap that is painted on is no longer its file: its `uri` is
 emptied. `made.bitmaps` are those that `from_json` made, to `free` with the controls.
 
+## Files and pictures from other programs
+
+`control.on_files` gets the paths of the files that the user drops on the control, or on anything in
+it that does not take them itself; `app.root.on_files` those for the whole window. While they are over
+it, the control has the state `files`, for a theme to show. In a browser the paths are of copies. A
+widget may handle the events `files_over`, `files_leave` and `files_drop` (with `e.files`) in
+`ui_event` instead.
+
+`copy_text` and `copy_bitmap(bitmap)` put something on the clipboard. `paste_bitmap(done)` asks for a
+picture: `done` gets a `Bitmap` a little later, or `None`. A browser may ask the user first, and lets a
+program do either only right after a key or a click.
+
 ## Panels that the user arranges
 
 ```python
-docks = ui.DockSpace(canvas).options(anchor="full")     # what is in the middle
+docks = ui.DockSpace(canvas).options(anchor="full")  # what is in the middle
 layers = docks.dock(ui.DockPanel("Layers", layer_list), "right")
-docks.dock(ui.DockPanel("Colors", ui.ColorPicker()), "right")            # below it
-docks.tab(ui.DockPanel("Brushes", brushes, closable=True), layers)       # behind it, as a tab
+docks.dock(ui.DockPanel("Colors", ui.ColorPicker()), "right")  # below it
+docks.tab(ui.DockPanel("Brushes", brushes, closable=True), layers)  # behind it, as a tab
 docks.float_panel(ui.DockPanel("Navigator", navigator), 300.0, 80.0)
 ```
 

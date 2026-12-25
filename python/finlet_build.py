@@ -202,6 +202,10 @@ void fin_text_input(long long control, int kind, float x, float y, float width, 
 void fin_text_input_end(long long control);
 void fin_copy(const char *text);
 int fin_paste(long long control);
+/* Pictures. `fin_asked_bitmap` has the answer a little later, once: -1 not yet, 0 there is none. */
+int fin_copy_bitmap(int bitmap);
+void fin_ask_bitmap(int window);
+int fin_asked_bitmap(int smooth);
 /* `scope` 0: anywhere. */
 long long fin_shortcut(int character, int key, int mods, long long scope, long long user);
 int fin_shortcut_remove(long long shortcut);

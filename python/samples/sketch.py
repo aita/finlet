@@ -100,6 +100,24 @@ class Sketch:
         self.layer.bitmap.blend(picture)
         picture.free()
 
+    def open_dropped(self, paths: list[str]) -> None:
+        for path in paths:
+            self.open_picture(path)
+
+    def copy(self) -> None:
+        flat = self.canvas.flatten()
+        if not ui.copy_bitmap(flat):
+            ui.toast("It could not be copied")
+        flat.free()
+
+    def pasted(self, picture: ui.Bitmap | None) -> None:
+        if picture is None:
+            ui.toast("There is no picture to paste")
+            return
+        self.new_layer()
+        self.layer.bitmap.blend(picture)
+        picture.free()
+
     def save(self) -> None:
         ui.save_file(
             self.save_picture, "Save as PNG", "sketch.png", "png", "PNG|*.png", self.app.main
@@ -175,7 +193,18 @@ class Sketch:
         undo = self.history.undo_action()
         redo = self.history.redo_action()
         redo.listen("ctrl+y")
-        menu.add_menu("Edit", [undo, redo])
+        menu.add_menu(
+            "Edit",
+            [
+                undo,
+                redo,
+                ui.separator(),
+                ui.MenuItem("Copy", self.copy, shortcut="ctrl+c"),
+                ui.MenuItem(
+                    "Paste as a layer", lambda: ui.paste_bitmap(self.pasted), shortcut="ctrl+v"
+                ),
+            ],
+        )
         menu.add_menu(
             "View",
             [
@@ -199,6 +228,7 @@ class Sketch:
         split.add_pane(canvas)
         split.add_pane(panel, 0.0, 180.0)
         app.root.add(ui.VBox(gap=0.0).options(anchor="full").add(menu, split.options(grow=1.0)))
+        app.root.on_files = self.open_dropped
         self.open_tools()
 
 

@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -115,6 +117,60 @@ TEST(ui_many_windows) {
     ui.forget_window(3);
     CHECK(!ui.has_window(3));
     CHECK(ui.frame(6).windows.empty());
+}
+
+TEST(ui_copies_pictures) {
+    Bitmap b(3, 2);
+    b.set_pixel(0, 0, rgba8(255, 0, 0, 255));
+    b.set_pixel(2, 1, rgba8(0, 0, 255, 128));
+    const auto decode = [](const std::string &file) {
+        return Bitmap::decode({reinterpret_cast<const std::uint8_t *>(file.data()), file.size()});
+    };
+    {
+        Ui ui;    // without a platform
+        ui.ask_image();
+        CHECK(ui.take_image() == "");
+        CHECK(!ui.take_image());
+        CHECK(!ui.copy_image(Bitmap()) && ui.copy_image(b));
+        ui.ask_image();
+        const std::optional<std::string> file = ui.take_image();
+        CHECK(file && std::ranges::equal(decode(*file).pixels(), b.pixels()));
+        ui.copy("text");
+        ui.ask_image();
+        CHECK(ui.take_image() == "");
+    }
+    Calls none;    // a platform that has no pictures
+    Ui without(&none);
+    without.ask_image();
+    CHECK(without.take_image() == "" && !without.copy_image(b));
+
+    struct Pictures : Calls {
+        std::string png, bmp;
+        bool asked = false;
+        bool request_clipboard_image(WindowId) override { return asked = true; }
+        bool set_clipboard_image(const ClipboardImage &i) override {
+            png = i.png;
+            bmp = i.bmp;
+            return true;
+        }
+    } pictures;
+    Ui ui(&pictures);
+    CHECK(ui.copy_image(b));
+    CHECK(std::ranges::equal(decode(pictures.png).pixels(), b.pixels()));
+    const Bitmap flat = decode(pictures.bmp);    // on white
+    CHECK(flat.width() == 3 && flat.height() == 2);
+    const auto is = [&](std::size_t at, int red, int green, int blue) {
+        const std::uint8_t *p = flat.pixels().data() + 4 * at;
+        return p[0] == red && p[1] == green && p[2] == blue && p[3] == 255;
+    };
+    CHECK(is(0, 255, 0, 0) && is(1, 255, 255, 255) && is(5, 127, 127, 255));
+    ui.ask_image();
+    CHECK(pictures.asked && !ui.take_image());
+    Event answer;
+    answer.type = EventType::clipboard_image;
+    answer.text = pictures.png;
+    CHECK(ui.handle(answer));
+    CHECK(ui.take_image() == pictures.png);
 }
 
 TEST(ui_clipboard_of_its_own) {

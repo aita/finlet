@@ -192,6 +192,8 @@ public:
     PlatformCapabilities capabilities() const override { return {true, true, true}; }
     void request_clipboard_text(WindowId window) override;
     void set_clipboard_text(std::string_view text) override;
+    bool request_clipboard_image(WindowId window) override;
+    bool set_clipboard_image(const ClipboardImage &image) override;
     void set_cursor(WindowId window, Cursor cursor) override;
     void start_text_input(WindowId window, TextInputKind kind, basic::Rect caret) override;
     void stop_text_input(WindowId window) override;
@@ -1096,14 +1098,85 @@ void Win32::set_cursor(WindowId window, Cursor cursor) {
 
 // ---- the clipboard, links, files ----
 
+/* The clipboard, while it is open. Another program may have it for a moment. */
+struct OpenedClipboard {
+    bool open = false;
+    explicit OpenedClipboard(HWND window) {
+        for (int i = 0; i < 10 && !(open = OpenClipboard(window) != FALSE); ++i) Sleep(5);
+    }
+    ~OpenedClipboard() {
+        if (open) CloseClipboard();
+    }
+    OpenedClipboard(const OpenedClipboard &) = delete;
+    OpenedClipboard &operator=(const OpenedClipboard &) = delete;
+
+    static std::string get(UINT format) {
+        std::string out;
+        HANDLE data = GetClipboardData(format);
+        if (!data) return out;
+        if (auto *bytes = static_cast<const char *>(GlobalLock(data))) {
+            out.assign(bytes, GlobalSize(data));
+            GlobalUnlock(data);
+        }
+        return out;
+    }
+    static bool put(UINT format, const void *bytes, std::size_t size) {
+        HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, size);
+        if (!data) return false;
+        if (void *p = GlobalLock(data)) {
+            std::memcpy(p, bytes, size);
+            GlobalUnlock(data);
+            if (SetClipboardData(format, data)) return true;    // (it is the system's now)
+        }
+        GlobalFree(data);
+        return false;
+    }
+};
+
+/* The BMP file of a picture without a file's header (CF_DIB). */
+std::string bmp_of(const std::string &dib) {
+    BITMAPINFOHEADER h{};
+    if (dib.size() < sizeof h) return {};
+    std::memcpy(&h, dib.data(), sizeof h);
+    std::uint64_t at = h.biSize;
+    if (h.biSize == sizeof h && h.biCompression == BI_BITFIELDS) at += 12;
+    if (h.biBitCount <= 8) at += 4 * static_cast<std::uint64_t>(h.biClrUsed ? h.biClrUsed : 1u << h.biBitCount);
+    if (h.biSize < sizeof h || at >= dib.size()) return {};
+    std::string out(14, '\0');
+    const auto size = static_cast<std::uint32_t>(14 + dib.size()), start = static_cast<std::uint32_t>(14 + at);
+    out[0] = 'B';
+    out[1] = 'M';
+    std::memcpy(out.data() + 2, &size, 4);
+    std::memcpy(out.data() + 10, &start, 4);
+    return out + dib;
+}
+
+bool Win32::request_clipboard_image(WindowId window) {
+    Win *w = find(window);
+    if (!w) return false;
+    Event e = event(*w, EventType::clipboard_image);
+    if (OpenedClipboard board(w->hwnd); board.open) {
+        e.text = board.get(RegisterClipboardFormatW(L"PNG"));
+        if (e.text.empty()) e.text = bmp_of(board.get(CF_DIB));
+    }
+    events_.push_back(std::move(e));
+    return true;
+}
+
+bool Win32::set_clipboard_image(const ClipboardImage &image) {
+    OpenedClipboard board(main_);
+    if (!board.open) return false;
+    EmptyClipboard();
+    const bool png = board.put(RegisterClipboardFormatW(L"PNG"), image.png.data(), image.png.size());
+    const bool dib = board.put(CF_DIB, image.bmp.data() + 14, image.bmp.size() - 14);
+    return png || dib;
+}
+
 void Win32::request_clipboard_text(WindowId window) {
     Win *w = find(window);
     if (!w) return;
     Event e = event(*w, EventType::clipboard_text);
-    // Another program may have it open for a moment.
-    bool open = false;
-    for (int i = 0; i < 10 && !(open = OpenClipboard(w->hwnd) != FALSE); ++i) Sleep(5);
-    if (open) {
+    if (OpenedClipboard board(w->hwnd); board.open) {
         if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
             if (auto *text = static_cast<const wchar_t *>(GlobalLock(data))) {
                 std::wstring_view all(text, wcsnlen(text, GlobalSize(data) / sizeof(wchar_t)));
@@ -1111,7 +1184,6 @@ void Win32::request_clipboard_text(WindowId window) {
                 std::erase(e.text, '\r');
                 GlobalUnlock(data);
             }
-        CloseClipboard();
     }
     events_.push_back(std::move(e));
 }
@@ -1123,21 +1195,10 @@ void Win32::set_clipboard_text(std::string_view text) {
         if (c != '\r') lines += c;
     }
     std::wstring s = wide(lines);
-    std::size_t bytes = (s.size() + 1) * sizeof(wchar_t);
-    HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes);
-    if (!data) return;
-    if (void *p = GlobalLock(data)) {
-        std::memcpy(p, s.c_str(), bytes);
-        GlobalUnlock(data);
-    }
-    bool open = false;
-    for (int i = 0; i < 10 && !(open = OpenClipboard(main_) != FALSE); ++i) Sleep(5);
-    if (open) {
-        EmptyClipboard();
-        if (SetClipboardData(CF_UNICODETEXT, data)) data = nullptr;
-        CloseClipboard();
-    }
-    if (data) GlobalFree(data);
+    OpenedClipboard board(main_);
+    if (!board.open) return;
+    EmptyClipboard();
+    board.put(CF_UNICODETEXT, s.c_str(), (s.size() + 1) * sizeof(wchar_t));
 }
 
 bool Win32::open_url(std::string_view url) {
