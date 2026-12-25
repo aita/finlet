@@ -277,6 +277,8 @@ std::filesystem::path path_of(const char *utf8) {
     std::string_view s = view(utf8);
     return std::filesystem::path(std::u8string(s.begin(), s.end()));
 }
+constexpr std::string_view base64_digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
 bool read_file(const char *path, Vector<std::uint8_t> &out) {
     std::ifstream f(path_of(path), std::ios::binary | std::ios::ate);
     if (!f) return false;
@@ -1102,6 +1104,11 @@ int fin_font_load(const char *path, int face) {
     if (!ui() || !read_file(path, file)) return 0;
     return static_cast<int>(ui()->fonts().add(file, face));
 }
+int fin_font_decode(const void *file, int size, int face) {
+    if (!ui() || !file || size <= 0) return 0;
+    return static_cast<int>(
+        ui()->fonts().add({static_cast<const std::uint8_t *>(file), static_cast<std::size_t>(size)}, face));
+}
 int fin_font_family(const char *name, int font) {
     if (!ui() || view(name).empty()) return 0;
     ui()->fonts().set_family(ui()->styles().name(view(name)), static_cast<FontId>(font));
@@ -1244,6 +1251,52 @@ int fin_bitmap_save(int bitmap, const char *path) {
     if (b && write_file(path, b->encode_png())) return 1;
     error = "the file could not be written";
     return 0;
+}
+const char *fin_bitmap_base64(int bitmap) {
+    static std::string text;
+    text.clear();
+    Bitmap *b = bitmap_of(bitmap);
+    if (!b || b->width() <= 0) return nullptr;
+    const Vector<std::uint8_t> file = b->encode_png();
+    if (file.empty()) return nullptr;
+    text.reserve((file.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < file.size(); i += 3) {
+        const std::size_t n = std::min<std::size_t>(file.size() - i, 3);
+        std::uint32_t bits = 0;
+        for (std::size_t k = 0; k < 3; ++k) bits = bits << 8 | (k < n ? file[i + k] : 0u);
+        for (std::size_t k = 0; k < 4; ++k) text += k <= n ? base64_digits[bits >> (18 - 6 * k) & 63] : '=';
+    }
+    return text.c_str();
+}
+int fin_bitmap_from_base64(const char *text, int smooth) {
+    Vector<std::uint8_t> file;
+    std::uint32_t bits = 0;
+    int have = 0, digits = 0, ends = 0;
+    for (char c : view(text)) {
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;
+        const std::size_t v = base64_digits.find(c);
+        if (c == '=') {
+            ++ends;
+        } else if (v == std::string_view::npos || ends != 0) {
+            error = "this is no base64";
+            return 0;
+        } else {
+            bits = bits << 6 | static_cast<std::uint32_t>(v);
+            have += 6;
+            ++digits;
+            if (have >= 8) {
+                have -= 8;
+                file.push_back(static_cast<std::uint8_t>(bits >> have & 255u));
+            }
+        }
+    }
+    if (digits % 4 == 1 || ends > 2 || (ends != 0 && (digits + ends) % 4 != 0)) {
+        error = "this is no base64";
+        return 0;
+    }
+    const int b = add_bitmap(Bitmap::decode(file), smooth);
+    if (b == 0) error = "no picture that Finlet can read (PNG, JPEG, BMP, GIF)";
+    return b;
 }
 int fin_bitmap_free(int bitmap) { return ui() && ui()->textures().remove(texture_of(bitmap)); }
 int fin_bitmap_width(int bitmap) {

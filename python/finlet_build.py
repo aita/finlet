@@ -224,6 +224,7 @@ int fin_open_url(const char *url);
 /* ---- text ---- */
 
 int fin_font_load(const char *path, int face);
+int fin_font_decode(const void *file, int size, int face);     /* a font file's bytes, copied */
 int fin_font_family(const char *name, int font);
 int fin_font_default(void);
 float fin_font_baseline(int font, float size);
@@ -272,6 +273,8 @@ int fin_bitmap_new(int width, int height, int smooth);
 int fin_bitmap_load(const char *path, int smooth);
 int fin_bitmap_decode(const void *file, int size, int smooth);
 int fin_bitmap_save(int bitmap, const char *path);     /* PNG */
+const char *fin_bitmap_base64(int bitmap);     /* that PNG as text, until this is called again; or null */
+int fin_bitmap_from_base64(const char *text, int smooth);
 int fin_bitmap_free(int bitmap);
 int fin_bitmap_width(int bitmap);
 int fin_bitmap_height(int bitmap);

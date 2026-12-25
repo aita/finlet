@@ -3,6 +3,15 @@
 import finlet as ui
 
 
+def png() -> bytes:
+    """A file: two pixels, red and green."""
+    return (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x01\x08\x06\x00\x00\x00"
+        b"\xf4\x22\x7f\x8a\x00\x00\x00\x0eIDATx\xdac\xf8\xcf\xc0\xf0\x1f\x04\x01\x10\xf8\x03\xfdS\xfd"
+        b"\x8f\x19\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+
 def test_bitmap() -> None:
     app = ui.TestApp()
     b = ui.Bitmap(32, 16)
@@ -27,6 +36,27 @@ def test_bitmap() -> None:
     t = ui.Stroke(thin, ui.Brush(0x000000FF, 10.0, hardness=1.0), 4.0, 8.0, 0.0)
     t.to(28.0, 8.0, 1.0)
     assert thin.pixel(5, 11) == 0 and thin.pixel(27, 11) != 0
+    app.end()
+
+
+def test_files_as_bytes() -> None:
+    """What the program read itself."""
+    app = ui.TestApp()
+    file = png()
+    b = ui.decode_bitmap(file)
+    assert b.width == 2 and b.height == 1
+    assert b.pixel(0, 0) == 0xFF0000FF and b.pixel(1, 0) == 0x00FF00FF
+    for wrong in (b"", b"no picture", file[:40]):
+        try:
+            ui.decode_bitmap(wrong)
+            raise AssertionError("a picture")
+        except ValueError:
+            pass
+        try:
+            ui.decode_font(wrong, "wrong")
+            raise AssertionError("a font")
+        except ValueError:
+            pass
     app.end()
 
 
@@ -218,6 +248,7 @@ def test_immediate() -> None:
 def main() -> None:
     test_canvas_tells_its_view()
     test_bitmap()
+    test_files_as_bytes()
     test_curves()
     test_canvas()
     test_colors()

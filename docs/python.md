@@ -26,7 +26,7 @@ import finlet as ui
 - `open_file(done, title, filters)` asks for a file and calls `done(path)`;
   `save_file(write, title, name, extension, filters)` asks where to save and calls `write(path)`.
   `ask_open_file` and `ask_save_file` wait for the answer and return it, but not in a browser.
-- `copy_text`, `open_url`, `load_font`, `message`, `toast`.
+- `copy_text`, `open_url`, `load_font`, `decode_font`, `message`, `toast`.
   Load only fonts that you trust: a font file is not checked against a harmful one.
 
 In a browser (`tools/build_web.py`) a program has one window, the page's canvas:
@@ -229,7 +229,9 @@ control takes a value of its own with `set_number("radius", 4.0)` and `set_color
 
 `Bitmap(width, height)` is a picture that the program changes: `fill`, `flood`, `blend` (layers, and
 pasting), `read` and `write` (an undo step keeps what `read` gave), `copy`, `save` (PNG), and
-`load_bitmap(path)`, of at most 64 million pixels. Free the big ones with `free()`.
+`load_bitmap(path)`, of at most 64 million pixels.
+`decode_bitmap(file)` and `decode_font(file, family)` take the file's bytes, for a program that reads
+its files itself: out of an archive, or with its engine's loader. Finlet keeps a copy. Free the big ones with `free()`.
 
 `Stroke(bitmap, brush, x, y, pressure)` paints a line with `to(x, y, pressure)`. A `Brush` has a
 colour, a size, `hardness`, `spacing`, `flow`, a blend mode (`erase` among them), and `thin`, the part

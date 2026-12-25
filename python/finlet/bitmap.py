@@ -114,6 +114,17 @@ def load_bitmap(path: str, smooth: bool = True) -> Bitmap:
     return b
 
 
+def decode_bitmap(file: bytes, smooth: bool = True) -> Bitmap:
+    """`load_bitmap` of a picture file's bytes, which the program has read (out of its own archive,
+    or with its engine's loader). For pixels: `Bitmap(width, height).write(...)`."""
+    n: int = lib.fin_bitmap_decode(file, len(file), 1 if smooth else 0)
+    if n == 0:
+        raise ValueError("no picture that Finlet can read")
+    b = Bitmap(0, 0)
+    b._take(n)
+    return b
+
+
 class Brush:
     """What a stroke paints with. `size` is its diameter in pixels; with a pen, `thin` is the
     part of it that is left at no pressure."""

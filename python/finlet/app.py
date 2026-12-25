@@ -521,6 +521,19 @@ def load_font(path: str, family: str = "", face: int = 0) -> int:
     n: int = lib.fin_font_load(path.encode(), face)
     if n == 0:
         raise ValueError(f"no font that Finlet can read: {path}")
+    return _named(n, family)
+
+
+def decode_font(file: bytes, family: str = "", face: int = 0) -> int:
+    """`load_font` of a font file's bytes, which the program has read (out of its own archive, or
+    with its engine's loader)."""
+    n: int = lib.fin_font_decode(file, len(file), face)
+    if n == 0:
+        raise ValueError("no font that Finlet can read")
+    return _named(n, family)
+
+
+def _named(n: int, family: str) -> int:
     if family:
         lib.fin_font_family(family.encode(), n)
     return n

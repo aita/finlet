@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "check.hpp"
+#include "font.hpp"
 
 namespace {
 struct Host {
@@ -226,6 +227,24 @@ TEST(c_api_bitmaps) {
     CHECK(fin_bitmap_free(b) && !fin_bitmap_free(b) && fin_bitmap_pixel(b, 0, 0) == 0);
 }
 
+TEST(c_api_a_bitmap_as_base64) {
+    Program program;
+    for (int width = 1; width < 6; ++width) {    // (for each length of the last group)
+        int b = fin_bitmap_new(width, 2, 1);
+        fin_bitmap_fill(b, 0, 0, width, 1, 0x336699ffu, FIN_BLEND_REPLACE);
+        const char *text = fin_bitmap_base64(b);
+        CHECK(text && std::string(text).size() % 4 == 0);
+        const std::string kept = text ? text : "";
+        int c = fin_bitmap_from_base64(kept.c_str(), 1);
+        CHECK(fin_bitmap_width(c) == width && fin_bitmap_height(c) == 2);
+        CHECK(fin_bitmap_pixel(c, width - 1, 0) == 0x336699ffu && fin_bitmap_pixel(c, 0, 1) == 0);
+        CHECK(fin_bitmap_from_base64((kept.substr(0, 8) + "\n" + kept.substr(8)).c_str(), 1) != 0);
+        CHECK(fin_bitmap_from_base64(kept.substr(0, kept.size() / 2).c_str(), 1) == 0);
+    }
+    for (const char *wrong : {"", "A", "AAAA", "A=AA", "iVBO*w0K", "===="}) CHECK(fin_bitmap_from_base64(wrong, 1) == 0);
+    CHECK(fin_bitmap_from_base64(nullptr, 1) == 0 && !fin_bitmap_base64(99));
+}
+
 TEST(c_api_text) {
     Program program;
     int out[4] = {};
@@ -234,6 +253,14 @@ TEST(c_api_text) {
     CHECK(fin_text_width(0, 14, "") == 0.0f);
     CHECK(fin_text_offset(0, 14, "abc", 1e9f) == 3);
     CHECK(fin_font_load("no such file", 0) == 0);
+    std::vector<std::uint8_t> file = test_font::latin();
+    int size = static_cast<int>(file.size());
+    int font = fin_font_decode(file.data(), size, 0);
+    CHECK(font != 0 && fin_text_width(font, 10, "H") == 6.0f);
+    file.assign(file.size(), 0);    // it has its own copy
+    CHECK(fin_text_width(font, 10, "Hx") == 10.0f);
+    CHECK(fin_font_decode(file.data(), size, 0) == 0);
+    CHECK(fin_font_decode(nullptr, 5, 0) == 0 && fin_font_decode(file.data(), 0, 0) == 0);
 }
 
 TEST(c_api_an_end_in_a_callback_waits) {

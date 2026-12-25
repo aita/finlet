@@ -22,6 +22,7 @@ from finlet.app import copy_text as copy_text
 from finlet.app import default_theme as default_theme
 from finlet.app import every as every
 from finlet.app import focused as focused
+from finlet.app import decode_font as decode_font
 from finlet.app import load_font as load_font
 from finlet.app import now as now
 from finlet.app import before_frames as before_frames
@@ -35,6 +36,7 @@ from finlet.bitmap import CanvasLayer as CanvasLayer
 from finlet.bitmap import PenPoint as PenPoint
 from finlet.bitmap import Picture as Picture
 from finlet.bitmap import Stroke as Stroke
+from finlet.bitmap import decode_bitmap as decode_bitmap
 from finlet.bitmap import load_bitmap as load_bitmap
 from finlet.choices import Calendar as Calendar
 from finlet.choices import ComboBox as ComboBox
