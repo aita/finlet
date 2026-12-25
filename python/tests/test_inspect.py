@@ -90,8 +90,57 @@ def test_over_a_dialog() -> None:
     app.end()
 
 
+def test_windows() -> None:
+    app = ui.TestApp(800.0, 600.0)
+    app.screen(-100.0, -100.0, 1600.0, 1000.0)
+    button = ui.Button("Save").options(x=500.0, y=300.0, width=80.0, height=30.0)
+    app.root.add_child(button)
+    i = opened()
+    app.frame()
+    own = i.own
+    assert i.separate and own is not None and i.card is None
+    app.click(510.0, 310.0)
+    assert i.target == button.id and told(i, "size")[0] == "80 x 30"
+
+    # Its button moves it inside and out again; what was chosen stays.
+    app.click_on(i.mover)
+    app.frame()
+    card = i.card
+    assert not i.separate and card is not None and not own.is_open
+    assert i.body.window == 0 and i.target == button.id and i.mover.text == "Own window"
+    ui.inspect()
+    assert not i.alive
+    i = opened()  # as it was left
+    assert not i.separate
+    i.pick()
+    i.stop_picking()
+    app.click_on(i.mover)
+    app.frame()
+    own = i.own
+    assert own is not None and i.card is None and i.body.window == own.number
+
+    # Closing its window closes it; asked for, it is inside.
+    own.close()
+    app.frame()
+    assert not i.alive
+    inside = ui.inspect(separate=False)
+    assert inside is not None and not inside.separate
+    ui.inspect()
+
+    # It goes with the window it looks into.
+    second = app.open_window("Second")
+    over = ui.inspect(second, separate=True)
+    assert over is not None and over.home == second.number
+    app.frame()
+    second.close()
+    app.frame()
+    assert not over.alive
+    app.end()
+
+
 def main() -> None:
     test_inspect()
+    test_windows()
     test_over_a_dialog()
     print("inspect: ok")
 

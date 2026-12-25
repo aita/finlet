@@ -302,10 +302,12 @@ control takes a value of its own with `set_number("radius", 4.0)` and `set_color
 
 To see which rule wins, open the inspector: `ui.inspect()`, or
 `ui.Shortcut("ctrl+shift+i", ui.toggle_inspector)`. Point at a control of the running program: it is
-marked with its margin and its padding, and an inner window lists its size, its place and every style
-value with the rule and the variable that gave it. A press chooses the control, and the program goes on
-as usual, so that `:hover` and `:held` show as they come. Escape ends picking. While a dialog of the
-program is open, it takes the input, and the inspector waits.
+marked with its margin and its padding, and the inspector lists its size, its place and every style
+value with the rule and the variable that gave it. It has a window of its own; its last button puts it
+inside the program's window and out again, and `ui.inspect(separate=False)` opens it there, as it always
+is in a browser. A press chooses the control, and the program goes on
+as usual, so that `:hover` and `:held` show as they come. Escape ends picking. (While a dialog
+of the program is open, it takes the input of its window, so an inspector inside has to wait.)
 
 ## Painting
 

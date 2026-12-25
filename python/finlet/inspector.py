@@ -8,7 +8,7 @@ from typing import Final
 
 from _finlet import ffi, lib
 
-from finlet.app import FrameCall, Window, animate, before_frames, end_hooks
+from finlet.app import FrameCall, Window, animate, before_frames, closed_hooks, end_hooks
 from finlet.control import (
     PANEL,
     Control,
@@ -27,6 +27,8 @@ from finlet.panes import InnerWindow
 from finlet.widgets import Button
 
 Z_INSPECTOR: Final = 3000  # over dialogs, toasts and tooltips
+WIDTH: Final = 470.0
+HEIGHT: Final = 360.0
 
 MARGIN_COLOR: Final = 0xF0A04050
 CONTENT_COLOR: Final = 0x4090F050
@@ -102,10 +104,11 @@ class Report(Control):
 
 
 class Inspector(Control):
-    """A layer over a window: it marks a control there, and tells about it in an inner window. While
-    it picks, the pointer points at controls and does nothing else; a press chooses one."""
+    """A layer over a window: it marks a control there, and tells about it in a window of its own, or
+    in an inner window. While it picks, the pointer points at controls and does nothing else; a press
+    chooses one."""
 
-    def __init__(self, window: int = 0) -> None:
+    def __init__(self, window: int = 0, separate: bool = True) -> None:
         super().__init__(layout=PANEL)
         self.target = 0  # by number: it may be a control that no Python has
         self.picking = False
@@ -113,7 +116,10 @@ class Inspector(Control):
         self.call: FrameCall | None = None
         self.escape: Shortcut | None = None
         self.report = Report()
-        self.card = InnerWindow("Inspector", x=12.0, y=12.0, width=470.0, height=360.0)
+        self.body = VBox(gap=8.0)
+        self.card: InnerWindow | None = None  # one of the two has the body
+        self.own: Window | None = None
+        self.mover = Button()
         setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
         setup(self.id, lib.FIN_Z, float(Z_INSPECTOR))
         setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
@@ -121,14 +127,13 @@ class Inspector(Control):
         scroll.add_child(self.report)
         scroll.options(grow=1.0)
         buttons = HBox(gap=6.0)
-        buttons.add(Button("Pick", self.pick), Button("Parent", self.to_parent))
-        body = VBox(gap=8.0).options(grow=1.0)
-        body.add(buttons, scroll)
-        self.card.body.add_child(body)
-        self.card.on_close = self.destroy
-        self.add_child(self.card)
+        buttons.add(Button("Pick", self.pick), Button("Parent", self.to_parent), self.mover)
+        self.mover.on_press = self.move_over
+        self.mover.visible = lib.fin_can_place() != 0
+        self.body.add(buttons, scroll)
         self.call = before_frames(self.refresh)
         self.show_in(window)
+        self.set_separate(separate)
         self.pick()
 
     def on_destroyed(self) -> None:
@@ -137,6 +142,65 @@ class Inspector(Control):
             call.stop()
         self._forget_escape()
         _open.clear()
+        own = self.own
+        if own is not None:
+            self.own = None
+            own.on_closed = None
+            own.close()
+
+    @property
+    def separate(self) -> bool:
+        """Whether it tells in a window of its own."""
+        return self.own is not None
+
+    def set_separate(self, on: bool) -> None:
+        """Puts what it tells into a window of its own, where the system has such windows, or into an
+        inner window."""
+        own = self.own
+        card = self.card
+        if (own is not None) if on else (card is not None):
+            return
+        self.body.remove()
+        if card is not None:
+            self.card = None
+            card.destroy()
+        if own is not None:
+            self.own = None
+            own.on_closed = None
+            own.close()
+        if not on or not self._open_own():
+            inside = InnerWindow("Inspector", x=12.0, y=12.0, width=WIDTH, height=HEIGHT)
+            inside.on_close = self.destroy
+            inside.body.add_child(self.body.options(grow=1.0, padding=0.0))
+            self.add_child(inside)
+            self.card = inside
+        self.mover.text = "Put inside" if self.separate else "Own window"
+
+    def _open_own(self) -> bool:
+        if lib.fin_can_place() == 0:
+            return False
+        # Beside the window it looks into, or over its right side when there is no room.
+        size = lib.fin_window_size(self.home)
+        area = lib.fin_window_work_area(self.home)
+        x: float = min(size.x + 12.0, area.a + area.c - WIDTH - 12.0)
+        n: int = lib.fin_window_open(b"Inspector", x, 0.0, WIDTH, HEIGHT, self.home, 0)
+        if n == 0:
+            return False
+        w = Window(n, "Inspector")
+        w.on_closed = self._own_closed
+        w.root.add_child(self.body.options(anchor="full", padding=12.0))
+        self.own = w
+        return True
+
+    def _own_closed(self) -> None:
+        """The user closed it."""
+        self.own = None
+        self.destroy()
+
+    def move_over(self) -> None:
+        """From the one kind of window to the other; the next inspector opens in that, too."""
+        self.set_separate(not self.separate)
+        _choice[0] = self.separate
 
     def _forget_escape(self) -> None:
         escape = self.escape
@@ -152,7 +216,7 @@ class Inspector(Control):
         setup(self.id, lib.FIN_TAKES_POINTER, 1.0)
         setup(self.id, lib.FIN_MODAL, 1.0)
         self.set_cursor("crosshair")
-        self.escape = Shortcut("escape", self.stop_picking, owner=self)
+        self.escape = Shortcut("escape", self.stop_picking)
 
     def stop_picking(self) -> None:
         self.picking = False
@@ -250,14 +314,19 @@ class Inspector(Control):
 
 
 _open: list[Inspector] = []
+_choice: list[bool] = [True]  # a window of its own
 
 
-def inspect(window: Window | None = None) -> Inspector | None:
-    """Opens the inspector over a window, picking; or closes it, when it is open."""
+def inspect(window: Window | None = None, separate: bool | None = None) -> Inspector | None:
+    """Opens the inspector over a window, picking; or closes it, when it is open. It has a window of
+    its own when `separate` is True, an inner one when it is False or the system has no such windows
+    (a browser), and as the user left it last when nothing is said."""
     if len(_open) > 0:
         _open[0].destroy()
         return None
-    i = Inspector(window.number if window is not None else 0)
+    if separate is not None:
+        _choice[0] = separate
+    i = Inspector(window.number if window is not None else 0, _choice[0])
     _open.append(i)
     return i
 
@@ -267,8 +336,17 @@ def toggle_inspector() -> None:
     inspect()
 
 
+def _window_closed(window: int) -> None:
+    if len(_open) > 0 and _open[0].home == window:
+        _open[0].destroy()
+
+
+closed_hooks.append(_window_closed)
+
+
 def _ended() -> None:
     _open.clear()
+    _choice[0] = True
 
 
 end_hooks.append(_ended)
