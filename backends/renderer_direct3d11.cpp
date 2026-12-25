@@ -157,7 +157,7 @@ bool Direct3d11::start() {
     raster.FillMode = D3D11_FILL_SOLID;
     raster.CullMode = D3D11_CULL_NONE;
     raster.ScissorEnable = TRUE;
-    raster.MultisampleEnable = TRUE;
+    // (No `MultisampleEnable`: it is for lines, but a driver lost samples with it where shapes meet.)
     raster.DepthClipEnable = TRUE;
     D3D11_DEPTH_STENCIL_DESC depth{};
     D3D11_SAMPLER_DESC sampler{};
