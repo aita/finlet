@@ -23,7 +23,6 @@ from finlet.widgets import draw_arrow, draw_cross
 
 EDGE: Final = 5.0  # how wide the sides are that resize an InnerWindow
 SHADOW: Final = 24
-KEEP: Final = 40.0  # so much of an InnerWindow stays where the pointer can get it
 
 
 class Divider(Control):
@@ -522,6 +521,7 @@ class FrameButton(Control):
 class InnerWindow(Control):
     """A window inside a window, in a frame like the system's: the user moves it by its title,
     resizes it at its sides, folds it to the title and closes it. Put it into a `Panel` or a root, at `x` and `y`; a size of 0 is what `body` needs.
+    It stays inside that control, also when that gets smaller.
 
     With `on_close` it has a button for that, which calls it; the program closes it with `destroy`, or
     hides it. (A window of the system is `App.open_window`.)
@@ -553,6 +553,7 @@ class InnerWindow(Control):
         self._moved = False  # (then its click is none)
         self._grab_x = 0.0
         self._grab_y = 0.0
+        self._put_back = False
         self.body = VBox()
         self.body.options(padding=8.0)
         self.edges: list[InnerEdge] = []
@@ -604,7 +605,24 @@ class InnerWindow(Control):
         bw, bh = self.body.min_size
         return max(w, bw), self.bar_height + bh
 
+    def _inside(self, x: float, y: float) -> tuple[float, float]:
+        """The nearest place where all of it is in its parent, or its title if it is too big."""
+        parent = self.parent
+        if parent is None:
+            return x, y
+        return (
+            max(min(x, parent.width - self.width), 0.0),
+            max(min(y, parent.height - self.height), 0.0),
+        )
+
     def arrange(self, x: float, y: float, width: float, height: float) -> None:
+        left, up = self._inside(self.x, self.y)
+        if abs(left - self.x) < 0.01 and abs(up - self.y) < 0.01:
+            self._put_back = False
+        elif not self._put_back:  # (once: in a row or a column it has no place of its own)
+            self._put_back = True
+            self.options(x=left, y=up)
+            self.place_at(left, up, self.width, self.height)
         top = self.bar_height
         self.body.place_at(x, y + top, width, max(height - top, 0.0))
         # Beside the border, from the right.
@@ -635,10 +653,14 @@ class InnerWindow(Control):
         """Moves a side (`dx`, `dy`: -1, 0 or 1), and leaves the one across from it."""
         w = max(self.width + by_x * float(dx), max(self._buttons_width() + 40.0, 80.0))
         h = max(self.height + by_y * float(dy), self.bar_height + 24.0)
+        parent = self.parent
+        if parent is not None:
+            w = min(w, self.x + self.width if dx < 0 else max(parent.width - self.x, self.width))
+            h = min(h, self.y + self.height if dy < 0 else max(parent.height - self.y, self.height))
         if dx < 0:
             self.options(x=self.x + self.width - w)
         if dy < 0:
-            self.options(y=max(self.y + self.height - h, 0.0))
+            self.options(y=self.y + self.height - h)
         self.resize(w, h)
 
     def bring_to_front(self) -> None:
@@ -673,12 +695,7 @@ class InnerWindow(Control):
         if e.target is not self:
             return False
         if e.kind == "drag" and self._moving:
-            x = self.x + e.x - self._grab_x
-            y = self.y + e.y - self._grab_y
-            parent = self.parent
-            if parent is not None:
-                x = min(max(x, KEEP - self.width), parent.width - KEEP)
-                y = min(max(y, 0.0), max(parent.height - self.bar_height, 0.0))
+            x, y = self._inside(self.x + e.x - self._grab_x, self.y + e.y - self._grab_y)
             self.options(x=x, y=y)
             self._moved = True
             return True

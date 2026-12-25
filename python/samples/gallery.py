@@ -175,6 +175,7 @@ def data_page() -> ui.Control:
     bars = ui.Plot()
     bars.bars([3.0, 5.0, 2.0, 8.0, 6.0, 4.0], name="count")
     floor = ui.Panel().options(grow=1.0, basis=0.0)
+    floor.clips = True  # (the windows' shadows)
     floor.add(
         ui.InnerWindow(
             "A window inside", ui.Label("Drag the title."), x=16.0, y=16.0, on_close=lambda: None

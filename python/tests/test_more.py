@@ -194,6 +194,60 @@ def test_inner_window() -> None:
     app.end()
 
 
+def test_inner_window_stays_inside() -> None:
+    app = ui.TestApp(400.0, 300.0)
+    floor = ui.Control(50.0, 40.0, 300.0, 200.0)
+    w = ui.InnerWindow("W", ui.Label("one"), x=250.0, y=20.0, width=120.0, height=80.0)
+    app.root.add(floor.add(w))
+    app.frame()
+    assert w.rect == (180.0, 20.0, 120.0, 80.0)  # put where there is no room for it
+    for to_x, to_y, x, y in (
+        (900.0, 900.0, 180.0, 120.0),
+        (-900.0, -900.0, 0.0, 0.0),
+        (390.0, 50.0, 180.0, 0.0),
+    ):
+        left, up = w.window_rect[0], w.window_rect[1]
+        app.pointer("down", left + 20.0, up + 10.0)
+        app.pointer("move", to_x, to_y)
+        app.pointer("up", to_x, to_y)
+        app.frame()
+        assert w.rect == (x, y, 120.0, 80.0)
+    # Its sides stop at the control's.
+    w.options(x=100.0, y=60.0)
+    app.frame()
+    w.pull(1, 1, 500.0, 500.0)
+    app.frame()
+    assert w.rect == (100.0, 60.0, 200.0, 140.0)
+    w.pull(-1, -1, -500.0, -500.0)
+    app.frame()
+    assert w.rect == (0.0, 0.0, 300.0, 200.0)
+    # The control gets smaller, and then too small for it.
+    w.resize(120.0, 80.0)
+    w.options(x=180.0, y=120.0)
+    app.frame()
+    floor.resize(200.0, 150.0)
+    app.frame()
+    assert w.rect == (80.0, 70.0, 120.0, 80.0)
+    floor.resize(90.0, 50.0)
+    app.frame()
+    assert w.rect == (0.0, 0.0, 120.0, 80.0)
+    # Folded at the bottom, and shown again.
+    floor.resize(300.0, 200.0)
+    w.fold(True)
+    w.options(y=200.0 - w.bar_height)
+    app.frame()
+    assert w.y == 200.0 - w.bar_height
+    w.fold(False)
+    app.frame()
+    assert w.rect == (0.0, 120.0, 120.0, 80.0)
+    # In a row it has no place of its own.
+    row = ui.HBox().options(min_width=50.0)
+    row.add(ui.InnerWindow("R", ui.Label("two"), width=90.0))
+    app.root.add(row)
+    app.frame()
+    app.end()
+
+
 def test_zoom_view() -> None:
     app = ui.TestApp(400.0, 300.0)
     heard: list[str] = []
@@ -605,6 +659,7 @@ def main() -> None:
     test_small_ones()
     test_collapsing()
     test_inner_window()
+    test_inner_window_stays_inside()
     test_zoom_view()
     test_table()
     test_plot()

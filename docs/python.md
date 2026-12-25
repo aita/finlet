@@ -68,7 +68,7 @@ Widgets: `Label`, `Button`, `Checkbox`, `Toggle`, `RadioButton` with a `RadioGro
 `NumberField`, `SpinBox`, `DragNumber`, `VectorField`, `AngleField`, `DateField`, `Calendar`,
 `ColorField`, `ColorPicker`, `ColorSwatch`, `ListView`, `TreeView`, `Table`, `Plot`, `Selectable`,
 `Link`, `Bullet`, `ArrowButton`, `PictureButton`, `MenuButton`, `MenuBar`, `popup_menu`, `Picture`,
-`Canvas`, `Drawing`. `Collapsing` folds what is in it, `InnerWindow` is a window inside a control, in a frame like the system's,
+`Canvas`, `Drawing`. `Collapsing` folds what is in it, `InnerWindow` is a window that stays inside a control, in a frame like the system's,
 and `ZoomView` zooms and moves one.
 
 `Table` shows rows by a function for each column, and draws only what shows, so there may be very
