@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <functional>
 #include <tuple>
+#include <utility>
 
 #include "finlet/control.hpp"
 
@@ -527,6 +529,46 @@ StyleResult Control::style(StyleName name, StyleName part, StateMask states) con
         if (!up) return k.result;
         c = up;
     }
+}
+
+Vector<StyleSource> Control::explain_style() const {
+    // What may be given: what any rule or control on the way up gives.
+    Vector<StyleSource> all;
+    const auto want = [&all](StyleName part, StyleName name) {
+        if (std::none_of(all.begin(), all.end(), [&](const StyleSource &s) { return s.part == part && s.name == name; }))
+            all.push_back({part, name, {}, nullptr, nullptr, {}});
+    };
+    Themes themes(*this);
+    while (const Theme *t = themes.next())
+        for (const Theme::Rule &r : t->rules())
+            for (const Theme::Setting &s : r.settings) want(r.selector.part, s.name);
+    for (const Control *c = this; c; c = c->style_up())
+        for (const auto &[name, value] : c->own_) want({}, name);
+    std::sort(all.begin(), all.end(), [](const StyleSource &a, const StyleSource &b) {
+        return std::pair(a.part.id, a.name.id) < std::pair(b.part.id, b.name.id);
+    });
+
+    std::erase_if(all, [this](StyleSource &s) {
+        s.result = style(s.name, s.part);
+        for (const Control *c = this; c; c = Styles::inherited(s.name) && s.part.none() ? c->style_up() : nullptr) {
+            s.from = c;
+            if (s.part.none() && c->own_style(s.name)) return false;
+            Themes from(*c);
+            StateMask any = state::none;
+            while (const Theme *t = from.next()) {
+                const Theme::Setting *found = t->match(c->type_, c->classes_, c->states(), s.part, s.name, any);
+                if (!found) continue;
+                s.variable = found->variable;
+                for (const Theme::Rule &r : t->rules())
+                    if (!r.settings.empty() && !std::less<>()(found, r.settings.data()) &&
+                        std::less<>()(found, r.settings.data() + r.settings.size()))
+                        s.rule = &r;
+                return false;
+            }
+        }
+        return true;    // (nobody does)
+    });
+    return all;
 }
 
 const Control::Box &Control::box() const {

@@ -257,7 +257,8 @@ def main() -> None:
         ],
     )
     more = ui.MenuItem("More", items=[ui.MenuItem("Of the same", enabled=False)])
-    menu.add_menu("View", [light] + looks + [more])
+    look_into = ui.MenuItem("Inspector", ui.toggle_inspector, shortcut="ctrl+shift+i")
+    menu.add_menu("View", [light] + looks + [more, look_into])
 
     tabs = ui.Tabs()
     tabs.add_page(ui.TabPage("Values", values_page()))

@@ -154,6 +154,15 @@ public:
     virtual void destroyed(Control &control);
 };
 
+/* A style value and what gives it. */
+struct StyleSource {
+    StyleName part, name;
+    StyleResult result;                  // null value: the rule names a variable that is not there, or not of the kind
+    const Control *from = nullptr;       // that control, or the one it is inherited from
+    const Theme::Rule *rule = nullptr;   // null: it is that control's own
+    StyleName variable;                  // the rule's, if it names one
+};
+
 class Control {
 public:
     Control(const Control &) = delete;
@@ -350,6 +359,9 @@ public:
     void clear_style(StyleName name);
     /* Its own value, or null. */
     const StyleValue *own_style(StyleName name) const noexcept;
+    /* Every value that something gives it as it is now, and what does: its own, the themes' and
+       the inherited ones; its parts' after them. For an inspector: it is slow. */
+    Vector<StyleSource> explain_style() const;
 
     /* A theme for this control and everything inside it, or null. False for one of other
        Styles than the tree's. */

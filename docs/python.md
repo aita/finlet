@@ -300,6 +300,13 @@ A rule names a type (a widget's own, or `type_name`), classes (`options(classes=
 (`hover`, `held`, `focus`, `disabled`, `checked`, `selected`, ...) and a part (`Slider::knob`). One
 control takes a value of its own with `set_number("radius", 4.0)` and `set_color("background", c)`.
 
+To see which rule wins, open the inspector: `ui.inspect()`, or
+`ui.Shortcut("ctrl+shift+i", ui.toggle_inspector)`. Point at a control of the running program: it is
+marked with its margin and its padding, and an inner window lists its size, its place and every style
+value with the rule and the variable that gave it. A press chooses the control, and the program goes on
+as usual, so that `:hover` and `:held` show as they come. Escape ends picking. While a dialog of the
+program is open, it takes the input, and the inspector waits.
+
 ## Painting
 
 `Bitmap(width, height)` is a picture that the program changes: `fill`, `flood`, `blend` (layers, and

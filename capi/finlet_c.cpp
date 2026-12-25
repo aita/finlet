@@ -13,6 +13,7 @@
 #include <string_view>
 
 #include "embed.hpp"
+#include "finlet/inspect.hpp"
 #include "finlet/scroll.hpp"
 #include "finlet/theme.hpp"
 #include "finlet/ui.hpp"
@@ -953,6 +954,22 @@ fin_text_look fin_style_text(Id control, int part, long long states) {
     DrawList none;
     TextBox t = Painter(none, ui()->fonts()).text_style(*c, name_of(part), states_of(*c, states));
     return {static_cast<int>(t.font), t.size, number(t.color)};
+}
+Id fin_control_at(int window, float x, float y, int below) {
+    Control *c = ui() ? control_at(ui()->router(), window_of(window), vec2(x, y), below) : nullptr;
+    return c ? number(c->id()) : 0;
+}
+const char *fin_selector_of(Id control) {
+    static std::string text;
+    Control *c = get(control);
+    text = c ? selector_of(*c) : std::string();
+    return text.c_str();
+}
+const char *fin_style_explain(Id control) {
+    static std::string text;
+    Control *c = get(control);
+    text = c ? style_text(*c) : std::string();
+    return text.c_str();
 }
 int fin_theme_default(int light, int look) {
     if (!ui()) return 0;

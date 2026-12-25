@@ -81,6 +81,9 @@ from finlet.field import NumberField as NumberField
 from finlet.field import SpinBox as SpinBox
 from finlet.field import TextInput as TextInput
 from finlet.immediate import Immediate as Immediate
+from finlet.inspector import Inspector as Inspector
+from finlet.inspector import inspect as inspect
+from finlet.inspector import toggle_inspector as toggle_inspector
 from finlet.lists import ListView as ListView
 from finlet.lists import TreeNode as TreeNode
 from finlet.lists import TreeView as TreeView

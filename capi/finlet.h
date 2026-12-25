@@ -197,6 +197,11 @@ float fin_style_number(long long control, int name, int part, long long states, 
 unsigned int fin_style_color(long long control, int name, int part, long long states, unsigned int fallback);
 fin_four fin_style_sides(long long control, int name, int part, long long states);
 fin_text_look fin_style_text(long long control, int part, long long states);
+/* For an inspector. The innermost control at a point of a window, of the roots with a z below
+   `below`; and as text what a selector would call it, and its style values (inspect.hpp). */
+long long fin_control_at(int window, float x, float y, int below);
+const char *fin_selector_of(long long control);
+const char *fin_style_explain(long long control);
 int fin_theme_default(int light, int look);     /* look: 0 tide, 1 slate, 2 coral */
 int fin_theme_parse(const char *json, int base);     /* 0: see fin_error */
 void fin_theme_picture(const char *name, int bitmap);
