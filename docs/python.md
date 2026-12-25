@@ -146,8 +146,23 @@ app.root.add(made.root)
 - A widget of the program's own needs `register("Card", make, save)`. `make(fields)` makes it from
   `fields.text("title")`, `.number`, `.flag`, `.color`, `.controls()`; `save(control, fields)` puts
   them there. Size, padding, anchor and the like are done for it.
-- A `Table`, `Canvas`, `Picture`, `Plot` or `Drawing` shows what the program has. Its type, name and
-  place are written; to read it, the program registers how to make it.
+- A `Table`, `Plot` or `Drawing` shows what the program has. Its type, name and place are written; to
+  read it, the program registers how to make it.
+
+The picture of a `Picture`, a `PictureButton` or a `Canvas`'s layer is in the file in one of three ways:
+
+| `"image"` | written for | read by |
+|---|---|---|
+| `{"id": "hero"}` | a bitmap with a `resource`, the program's own name for it | `find_image(id)`, which gives the bitmap; without it the picture stays empty and keeps its ID |
+| `{"uri": "images/hero.png"}` | one from `load_bitmap`, or with a `uri` | `read_uri(uri)`, which gives the file's bytes; without it, a path from `folder` |
+| `{"base64": "iVBORw0K..."}` | any other, and all with `to_json(control, embed=True)` | Finlet |
+
+```python
+made = ui.from_json(text, find_image=pictures.get, read_uri=engine_read, folder="ui")
+```
+
+The same ID or URI is one bitmap. A bitmap that is painted on is no longer its file: its `uri` is
+emptied. `made.bitmaps` are those that `from_json` made, to `free` with the controls.
 
 ## Panels that the user arranges
 

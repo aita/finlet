@@ -20,6 +20,11 @@ class Bitmap:
         self.id: int = (
             lib.fin_bitmap_new(width, height, 1 if smooth else 0) if width > 0 and height > 0 else 0
         )
+        self.smooth = smooth
+        self.resource = ""
+        """The program's own name for it: `to_json` writes that in place of the picture."""
+        self.uri = ""
+        """The file it is from, until it is painted on: written if there is no `resource`."""
         if width > 0 and self.id == 0:
             raise ValueError(f"no bitmap can be {width} x {height}")
 
@@ -55,10 +60,12 @@ class Bitmap:
         blend: str = "replace",
     ) -> None:
         """Fills a rectangle, or all of it."""
+        self.uri = ""
         lib.fin_bitmap_fill(self.id, x, y, width, height, color, name_index(BLENDS, blend, "blend"))
 
     def flood(self, x: int, y: int, color: int, tolerance: int = 0) -> None:
         """Colours the area of like colour around a point; `tolerance` 0 to 255."""
+        self.uri = ""
         lib.fin_bitmap_flood(self.id, x, y, color, tolerance)
 
     def blend(
@@ -75,6 +82,7 @@ class Bitmap:
         height: int = 1 << 20,
     ) -> None:
         """Puts another bitmap, or a part of it, on this one: to flatten layers, copy and paste."""
+        self.uri = ""
         mode = name_index(BLENDS, blend, "blend")
         lib.fin_bitmap_blend(self.id, x, y, other.id, from_x, from_y, width, height, opacity, mode)
 
@@ -92,11 +100,17 @@ class Bitmap:
 
     def write(self, x: int, y: int, width: int, height: int, pixels: bytes) -> None:
         """Puts back what `read` gave."""
+        self.uri = ""
         if (
             len(pixels) != width * height * 4
             or lib.fin_bitmap_write(self.id, x, y, width, height, pixels) == 0
         ):
             raise ValueError("the part is not inside the bitmap, or the bytes are not its size")
+
+    def to_base64(self) -> str:
+        """A PNG file of it, as text; "" when it is empty."""
+        text = lib.fin_bitmap_base64(self.id)
+        return "" if text == ffi.NULL else ffi.string(text).decode()
 
     def save(self, path: str) -> bool:
         """Writes a PNG file."""
@@ -109,8 +123,9 @@ def load_bitmap(path: str, smooth: bool = True) -> Bitmap:
     n: int = lib.fin_bitmap_load(path.encode(), 1 if smooth else 0)
     if n == 0:
         raise ValueError(f"no picture that Finlet can read: {path}")
-    b = Bitmap(0, 0)
+    b = Bitmap(0, 0, smooth=smooth)
     b._take(n)
+    b.uri = path.replace("\\", "/")
     return b
 
 
@@ -120,7 +135,17 @@ def decode_bitmap(file: bytes, smooth: bool = True) -> Bitmap:
     n: int = lib.fin_bitmap_decode(file, len(file), 1 if smooth else 0)
     if n == 0:
         raise ValueError("no picture that Finlet can read")
-    b = Bitmap(0, 0)
+    b = Bitmap(0, 0, smooth=smooth)
+    b._take(n)
+    return b
+
+
+def bitmap_from_base64(text: str, smooth: bool = True) -> Bitmap:
+    """What `Bitmap.to_base64` gave, or any picture file as base64."""
+    n: int = lib.fin_bitmap_from_base64(text.encode(), 1 if smooth else 0)
+    if n == 0:
+        raise ValueError(ffi.string(lib.fin_error()).decode())
+    b = Bitmap(0, 0, smooth=smooth)
     b._take(n)
     return b
 
@@ -170,6 +195,7 @@ class Stroke:
         smooth: bool = False,
     ) -> None:
         self.bitmap = bitmap
+        bitmap.uri = ""
         self.brush = brush
         self.x = x
         self.y = y

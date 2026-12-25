@@ -6,7 +6,8 @@ from typing import Any, Final
 
 from _finlet import lib
 
-from finlet.choices import Calendar, ComboBox, DateField, MenuButton
+from finlet.bitmap import Bitmap, Canvas, Picture, bitmap_from_base64, decode_bitmap, load_bitmap
+from finlet.choices import Calendar, ComboBox, DateField, MenuButton, PictureButton
 from finlet.colors import ColorField, ColorPicker, ColorSwatch
 from finlet.control import (
     ALIGN_SELVES,
@@ -174,6 +175,27 @@ class Fields:
             out.append(v)
         return out
 
+    def image(self, name: str = "image") -> Bitmap | None:
+        """{"id": ...}, {"uri": ...} or {"base64": ...}; None when there is no such field."""
+        if not self.has(name):
+            return None
+        v = self.data[name]
+        if not isinstance(v, dict):
+            raise self.wrong(name, 'an object is wanted, with "id", "uri" or "base64"')
+        f = Fields(self.form, v, f"{self.path}.{name}")
+        smooth = f.flag("smooth", True)
+        ways = [way for way in ("id", "uri", "base64") if f.has(way)]
+        f.finish()
+        if len(ways) != 1:
+            raise self.wrong(name, 'one of "id", "uri" and "base64" is wanted')
+        way = ways[0]
+        text = f.text(way)
+        if not text:
+            raise f.wrong(way, "it is empty")
+        if way == "base64":
+            return self.form.keep(f, way, "", text, smooth)
+        return self.form.keep(f, way, f"{way} {smooth} {text}", text, smooth)
+
     def inside(self, name: str) -> "list[Fields]":
         """The objects of a list."""
         out: list[Fields] = []
@@ -220,6 +242,27 @@ class Fields:
             self.put_number(name, v[0])
         else:
             self.put_numbers(name, [v[0], v[1], v[2], v[3]])
+
+    def put_image(self, bitmap: Bitmap | None, name: str = "image") -> None:
+        """By its `resource`, else its `uri`, else its pixels."""
+        if bitmap is None:
+            return
+        out: dict[str, Any] = {}
+        if bitmap.resource and not self.form.embed:
+            out["id"] = bitmap.resource
+        elif bitmap.uri and not self.form.embed:
+            out["uri"] = bitmap.uri
+        else:
+            text = bitmap.to_base64()
+            if text:
+                out["base64"] = text
+            elif bitmap.resource:  # (one that the program has not given yet)
+                out["id"] = bitmap.resource
+            else:
+                return
+        if not bitmap.smooth:
+            out["smooth"] = False
+        self.data[name] = out
 
     def put_controls(self, controls: list[Control], name: str = "children") -> None:
         out: list[Any] = [
@@ -269,6 +312,55 @@ class Form:
         self.groups: dict[str, RadioGroup] = {}
         self.group_list: list[RadioGroup] = []
         self.plain: dict[str, dict[str, str]] = {}  # each type's fields, as `make` leaves them
+        self.bitmaps: list[Bitmap] = []
+        """Those that `from_json` made, to `free` when the controls are gone."""
+        self.embed = False
+        self._images: dict[str, Bitmap] = {}
+        self._find: Callable[[str], Bitmap | None] | None = None
+        self._read: Callable[[str], bytes] | None = None
+        self._folder = ""
+
+    def keep(self, f: Fields, way: str, key: str, text: str, smooth: bool) -> Bitmap:
+        """The picture of an `image`; the same one for the same ID or URI."""
+        known = self._images.get(key)
+        if known is not None:
+            return known
+        find = self._find
+        if way == "id" and find is not None:
+            found = find(text)
+            if found is None:
+                raise f.wrong(way, f"the program has no picture {text!r}")
+            found.resource = text
+            self._images[key] = found
+            return found
+        try:
+            b = self._open(way, text, smooth)
+        except ValueError as e:
+            raise f.wrong(way, str(e)) from None
+        self.bitmaps.append(b)
+        if key:
+            self._images[key] = b
+        return b
+
+    def _open(self, way: str, text: str, smooth: bool) -> Bitmap:
+        if way == "base64":
+            return bitmap_from_base64(text, smooth)
+        if way == "id":  # nobody to ask: it keeps the ID, and shows nothing
+            b = Bitmap(0, 0, smooth=smooth)
+            b.resource = text
+            return b
+        read = self._read
+        if read is not None:
+            b = decode_bitmap(read(text), smooth)
+        elif "://" in text or text.startswith("data:"):
+            raise ValueError("only a file's path is read without `read_uri`")
+        else:
+            rooted = text.startswith("/") or text[1:2] == ":"
+            b = load_bitmap(
+                text if rooted or not self._folder else f"{self._folder}/{text}", smooth
+            )
+        b.uri = text
+        return b
 
     def control(self, name: str) -> Control:
         c = self.names.get(name)
@@ -345,23 +437,42 @@ class Form:
         return i
 
 
-def to_json(control: Control) -> str:
+def to_json(control: Control, *, embed: bool = False) -> str:
     """A control and all inside it, as they are now. What they call is not in it, nor a password.
 
-    A widget that `register` does not know, or that needs the program (a Table, a Canvas), leaves
+    A picture is written as the ID that the program gave it (`Bitmap.resource`), or the file it is
+    from (`uri`), or else as base64; with `embed`, always as base64.
+
+    A widget that `register` does not know, or that needs the program (a Table, a Plot), leaves
     its type, its name and its place: `from_json` then wants it registered.
     """
-    root = save(Form(), control, "root")
+    form = Form()
+    form.embed = embed
+    root = save(form, control, "root")
     file: dict[str, Any] = {"format": FORMAT, "version": VERSION, "root": root}
     return json.dumps(file, indent=2, ensure_ascii=False) + "\n"
 
 
-def from_json(text: str) -> Form:
-    """Makes the controls of a text from `to_json`. A wrong text is a ValueError with the place."""
+def from_json(
+    text: str,
+    *,
+    find_image: Callable[[str], Bitmap | None] | None = None,
+    read_uri: Callable[[str], bytes] | None = None,
+    folder: str = "",
+) -> Form:
+    """Makes the controls of a text from `to_json`. A wrong text is a ValueError with the place.
+
+    `find_image` gives the program's picture of an ID; without it, such a picture stays empty and
+    keeps its ID. `read_uri` gives the bytes of a URI's file, by the program's or its engine's own
+    loader; without it, a URI is a file's path, from `folder`.
+    """
     file: Any = json.loads(text)
     if not isinstance(file, dict):
         raise ValueError(f'"format": "{FORMAT}" is wanted')
     form = Form()
+    form._find = find_image
+    form._read = read_uri
+    form._folder = folder
     top = Fields(form, file, "file")
     if top.text("format") != FORMAT:
         raise top.wrong("format", f'"{FORMAT}" is wanted')
@@ -1287,8 +1398,68 @@ def _save_zoom(c: Control, f: Fields) -> None:
         f.put_controls([c.content])
 
 
+FITS: Final = ("contain", "cover", "stretch", "none")
+
+
+def _make_picture(f: Fields) -> Control:
+    return Picture(f.image(), f.choice("fit", FITS, "contain"), f.color("tint", 0xFFFFFFFF))
+
+
+def _make_picture_button(f: Fields) -> Control:
+    b = f.image()
+    return PictureButton(
+        b if b is not None else Bitmap(0, 0), text=f.text("text"), size=f.number("size")
+    )
+
+
+def _save_picture(c: Control, f: Fields) -> None:
+    if isinstance(c, Picture):
+        f.put_image(c.bitmap)
+        f.put("fit", c.fit)
+        f.put("tint", color_text(c.tint))
+    elif isinstance(c, PictureButton):
+        f.put_image(c.bitmap)
+        f.put("text", c.text)
+        f.put_number("size", c.size)
+
+
+def _make_canvas(f: Fields) -> Control:
+    c = Canvas(max(f.whole("picture_width"), 0), max(f.whole("picture_height"), 0))
+    c.brush_size = f.number("brush_size")
+    c.zooms = f.flag("zooms", True)
+    for one in f.inside("layers"):
+        layer = c.add_layer(one.image(), one.text("name"))
+        layer.visible = one.flag("visible", True)
+        layer.opacity = one.number("opacity", 1.0)
+        one.finish()
+    return c
+
+
+def _save_canvas(c: Control, f: Fields) -> None:
+    if isinstance(c, Canvas):
+        f.put_number("picture_width", float(c.canvas_width))
+        f.put_number("picture_height", float(c.canvas_height))
+        f.put_number("brush_size", c.brush_size)
+        f.put("zooms", c.zooms)
+        out: list[Any] = []
+        for layer in c.layers:
+            one = Fields(f.form, {}, f.path)
+            if layer.name:
+                one.put("name", layer.name)
+            if not layer.visible:
+                one.put("visible", False)
+            if layer.opacity != 1.0:
+                one.put_number("opacity", layer.opacity)
+            one.put_image(layer.bitmap)
+            out.append(one.data)
+        f.data["layers"] = out
+
+
 DIRECTIONS: Final = ("row", "column")
 
+register("Picture", _make_picture, _save_picture)
+register("PictureButton", _make_picture_button, _save_picture)
+register("Canvas", _make_canvas, _save_canvas)
 register("Control", _make_control, _inside)
 register("Panel", _make_panel, _inside)
 register("Root", _make_root, _inside)

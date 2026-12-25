@@ -3,6 +3,15 @@
 import finlet as ui
 
 
+def png() -> bytes:
+    """A file: two pixels, red and green."""
+    return (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x01\x08\x06\x00\x00\x00"
+        b"\xf4\x22\x7f\x8a\x00\x00\x00\x0eIDATx\xdac\xf8\xcf\xc0\xf0\x1f\x04\x01\x10\xf8\x03\xfdS\xfd"
+        b"\x8f\x19\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+
 class Card(ui.Panel):
     """A widget of a program's own."""
 
@@ -224,6 +233,101 @@ def test_there_and_back() -> None:
         app.end()
 
 
+def test_pictures() -> None:
+    """By the program's ID, as base64, and by a URI."""
+    app = ui.TestApp()
+    hero = ui.Bitmap(4, 2)
+    hero.fill(0x336699FF)
+    hero.resource = "hero"
+    own = ui.Bitmap(3, 3, smooth=False)
+    own.fill(0xFF0000FF, 1, 1, 1, 1)
+    file = own.to_base64()
+    far = ui.bitmap_from_base64(file)
+    far.uri = "https://example.com/a.png"
+    canvas = ui.Canvas(3, 3)
+    canvas.add_layer(own, "ink").opacity = 0.5
+    canvas.add_layer(name="blank")
+    made = ui.VBox().add(
+        ui.Picture(hero, "cover").options(name="hero"),
+        ui.Picture(own).options(name="own"),
+        ui.PictureButton(far, text="Far", size=20.0).options(name="far"),
+        canvas.options(name="canvas"),
+        ui.Picture().options(name="none"),
+        ui.PictureButton(hero).options(name="again"),
+    )
+    text = ui.to_json(made)
+    assert '"image": {\n          "id": "hero"\n        }' in text
+    assert '"uri": "https://example.com/a.png"' in text and '"smooth": false' in text
+    # Without the program, an ID stays one.
+    try:
+        ui.from_json(text)
+        raise AssertionError("who reads https?")
+    except ValueError as e:
+        assert str(e).startswith("root.children[2].image.uri: only a file's path")
+    asked: list[str] = []
+
+    def find(name: str) -> ui.Bitmap | None:
+        asked.append(name)
+        return hero if name == "hero" else None
+
+    here = text.replace("https://example.com/a.png", "no/such.png")
+    try:
+        ui.from_json(here, folder="nowhere", find_image=find)
+        raise AssertionError("a file")
+    except ValueError as e:
+        assert "nowhere/no/such.png" in str(e)
+    embedded = ui.to_json(made, embed=True)
+    assert '"uri"' not in embedded and '"id"' not in embedded
+    form = ui.from_json(embedded)
+    assert ui.to_json(form.root) == embedded and len(form.bitmaps) == 6
+    p = form.control("hero")
+    assert isinstance(p, ui.Picture)
+    b = p.bitmap
+    assert b is not None and b.width == 4 and b.pixel(3, 1) == 0x336699FF
+    lone = '{"type": "Picture", "image": {"id": "hero"}}'
+    file_of = '{"format": "finlet.ui", "version": 1, "root": '
+    waiting = ui.from_json(file_of + lone + "}")
+    assert '"id": "hero"' in ui.to_json(waiting.root)
+    asked.clear()
+    pair = '{"type": "VBox", "children": [' + lone + ", " + lone + "]}}"
+    ui.from_json(file_of + pair, find_image=find)
+    assert asked == ["hero"]
+    try:
+        ui.from_json((file_of + lone + "}").replace("hero", "gone"), find_image=find)
+        raise AssertionError("no such")
+    except ValueError as e:
+        assert str(e) == "root.image.id: the program has no picture 'gone'"
+    assert wrong('{"type": "Picture", "image": "a.png"}').startswith("root.image: an object")
+    assert wrong('{"type": "Picture", "image": {}}').startswith("root.image: one of")
+    assert wrong('{"type": "Picture", "image": {"id": "a", "uri": "b"}}').startswith(
+        "root.image: one"
+    )
+    assert wrong('{"type": "Picture", "image": {"base64": "?"}}') == (
+        "root.image.base64: this is no base64"
+    )
+    # Painted on, it is no longer the file.
+    far.fill(0)
+    assert far.uri == ""
+    app.end()
+
+
+def test_read_uri() -> None:
+    """The program's own loader gives the bytes."""
+    app = ui.TestApp()
+    asked: list[str] = []
+
+    def read(uri: str) -> bytes:
+        asked.append(uri)
+        return png()
+
+    text = '{"format": "finlet.ui", "version": 1, "root": '
+    text += '{"type": "Picture", "image": {"uri": "pack://a.png"}}}'
+    form = ui.from_json(text, read_uri=read)
+    assert asked == ["pack://a.png"] and form.bitmaps[0].width == 2
+    assert '"uri": "pack://a.png"' in ui.to_json(form.root)
+    app.end()
+
+
 def wrong(root: str) -> str:
     """What is said about it."""
     try:
@@ -282,6 +386,8 @@ def main() -> None:
     test_small()
     test_there_and_back()
     test_errors()
+    test_pictures()
+    test_read_uri()
     print("form: ok")
 
 

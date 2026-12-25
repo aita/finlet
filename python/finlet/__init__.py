@@ -36,6 +36,7 @@ from finlet.bitmap import CanvasLayer as CanvasLayer
 from finlet.bitmap import PenPoint as PenPoint
 from finlet.bitmap import Picture as Picture
 from finlet.bitmap import Stroke as Stroke
+from finlet.bitmap import bitmap_from_base64 as bitmap_from_base64
 from finlet.bitmap import decode_bitmap as decode_bitmap
 from finlet.bitmap import load_bitmap as load_bitmap
 from finlet.choices import Calendar as Calendar
