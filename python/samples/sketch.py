@@ -9,17 +9,6 @@ import finlet as ui
 PICTURES = "Pictures|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
 
 
-class Undo:
-    """The part of a layer that a stroke changed, as it was before."""
-
-    def __init__(
-        self, layer: ui.CanvasLayer, place: tuple[int, int, int, int], pixels: bytes
-    ) -> None:
-        self.layer = layer
-        self.place = place
-        self.pixels = pixels
-
-
 class Sketch:
     def __init__(self, app: ui.App) -> None:
         self.app = app
@@ -32,7 +21,7 @@ class Sketch:
         self.status = ui.Label("")
         self.before: ui.Bitmap | None = None  # the layer as it was before the stroke
         self.stroke: ui.Stroke | None = None
-        self.undos: list[Undo] = []
+        self.history = ui.History(50)
         self.tools: ui.Window | None = None
         self.inner_tools: ui.InnerWindow | None = None  # in a browser, which has one window
 
@@ -65,16 +54,17 @@ class Sketch:
         stroke.end()
         x, y, w, h = stroke.changed
         if w > 0 and h > 0:
-            self.undos.append(Undo(self.layer, (x, y, w, h), before.read(x, y, w, h)))
+            old = before.read(x, y, w, h)
+            new = self.layer.bitmap.read(x, y, w, h)
+            bitmap = self.layer.bitmap
+            self.history.add(
+                "Stroke",
+                lambda: bitmap.write(x, y, w, h, old),
+                lambda: bitmap.write(x, y, w, h, new),
+            )
         before.free()
         self.stroke = None
         self.before = None
-
-    def undo(self) -> None:
-        if self.undos:
-            u = self.undos.pop()
-            x, y, w, h = u.place
-            u.layer.bitmap.write(x, y, w, h, u.pixels)
 
     # ---- layers ----
 
@@ -182,7 +172,10 @@ class Sketch:
                 ui.MenuItem("Quit", app.quit),
             ],
         )
-        menu.add_menu("Edit", [ui.MenuItem("Undo", self.undo, shortcut="ctrl+z")])
+        undo = self.history.undo_action()
+        redo = self.history.redo_action()
+        redo.listen("ctrl+y")
+        menu.add_menu("Edit", [undo, redo])
         menu.add_menu(
             "View",
             [
@@ -195,6 +188,10 @@ class Sketch:
             ui.Label("Layers"),
             self.names.options(grow=1.0),
             ui.Button("New layer", self.new_layer),
+            ui.HBox(gap=8.0).add(
+                undo.button(ui.Button("Undo")).options(grow=1.0),
+                redo.button(ui.Button("Redo")).options(grow=1.0),
+            ),
             self.status,
         )
         panel = ui.Panel().add(side.options(anchor="full"))

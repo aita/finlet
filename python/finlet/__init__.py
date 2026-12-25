@@ -7,6 +7,8 @@ app.root.add(ui.Center().add(ui.Button("Quit", app.quit)))
 app.run()
 """
 
+from finlet.actions import Action as Action
+from finlet.actions import History as History
 from finlet.app import App as App
 from finlet.app import EngineApp as EngineApp
 from finlet.app import TestApp as TestApp

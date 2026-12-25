@@ -113,6 +113,37 @@ between them.
 window closes. `remove()` only takes it out, to put it in again. A control that is never put anywhere
 must be destroyed if the program makes many.
 
+## Actions and undo
+
+An `Action` says once what the user can do. It goes into menus as it is, `button()` makes a button of
+it, and its keys work through the `MenuBar` it is in, or through `listen()`:
+
+```python
+save = ui.Action("Save", doc.save, shortcut="ctrl+s", enabled_when=lambda: doc.history.modified)
+grid = ui.Action("Grid", doc.switch_grid, checked_when=lambda: doc.grid)
+
+bar.add_menu("File", [save, ui.separator(), grid])
+tools.add(save.button(), grid.button(ui.PictureButton(grid_icon)))
+```
+
+All of them follow what the action says: greyed out, pushed in, the text. Without a `..._when`, set
+`save.enabled`, `save.checked` or `save.text` yourself.
+
+A `History` keeps what the user did as steps of two functions, one to take it back and one to do it
+again:
+
+```python
+history = ui.History()
+history.do("Rename", lambda: node.rename(new), lambda: node.rename(old))    # does it now
+history.add("Stroke", put_old_pixels, put_new_pixels)                       # was done already
+bar.add_menu("Edit", [history.undo_action(), history.redo_action()])        # "Undo Stroke"
+```
+
+Steps in a row with the same `merge="size"` become one until `seal()`: add them in a slider's
+`on_change`, and seal in its `on_edit_end`. What is added between `begin("Paste")` and `end()` is one
+step too. `mark_saved()` and `modified` tell whether there is something to save. A text field has its
+own undo, which goes first while it has the focus.
+
 ## A UI as JSON
 
 A UI is written as one expression, a control in a control, and `to_json` gives it as a text:

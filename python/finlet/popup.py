@@ -244,6 +244,19 @@ class MenuItem:
     def is_separator(self) -> bool:
         return self.text == "-"
 
+    def refresh(self) -> None:
+        """Before it shows or runs: an Action asks the program how things are."""
+
+    def run(self) -> bool:
+        """Does it, as the user would. False: it is not enabled."""
+        self.refresh()
+        if not self.enabled:
+            return False
+        on_press = self.on_press
+        if on_press is not None:
+            on_press()
+        return True
+
 
 def separator() -> MenuItem:
     """A line between items."""
@@ -338,6 +351,7 @@ class MenuPanel(Control):
         self.view = Scroll(column)
         self.view.focusable = False
         for item in items:
+            item.refresh()
             if item.is_separator:
                 column.add_child(Separator())
             else:
@@ -382,10 +396,9 @@ class MenuPanel(Control):
         if line.item.items is not None:
             self.point(line)
             return
-        action = line.item.on_press
+        item = line.item
         self.layer.close()
-        if action is not None:
-            action()
+        item.run()
 
     def step(self, by: int) -> None:
         n = len(self.lines)
@@ -612,9 +625,7 @@ def _runner(title: MenuTitle, item: MenuItem) -> Callable[[], None]:
         on_open = title.on_open
         if on_open is not None:
             on_open()
-        action = item.on_press
-        if item.enabled and action is not None:
-            action()
+        item.run()
 
     return run
 
