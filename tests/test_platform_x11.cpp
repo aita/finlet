@@ -379,6 +379,70 @@ TEST(the_clipboard_goes_both_ways) {
     }
 }
 
+TEST(files_are_dropped_on_a_window) {
+    Fixture f;
+    if (!f) return;
+    const x11::Id list = f.atom("text/uri-list"), selection = f.atom("XdndSelection");
+    const auto send = [&](const char *what, long a, long b, long c) {
+        x11::XEvent e;
+        e.message.type = x11::client_message;
+        e.message.window = f.window;
+        e.message.message_type = f.atom(what);
+        e.message.format = 32;
+        e.message.data[0] = static_cast<long>(f.mine);
+        e.message.data[1] = a;
+        e.message.data[2] = b;
+        e.message.data[3] = c;
+        f.x.XSendEvent(f.other, f.window, 0, 0, &e);
+        f.x.XFlush(f.other);
+    };
+    int rx = 0, ry = 0;
+    x11::Id child = 0;
+    f.x.XTranslateCoordinates(f.other, f.window, f.x.XRootWindow(f.other, f.x.XDefaultScreen(f.other)), 0, 0, &rx, &ry, &child);
+    // (The protocol has 16 bits for each; the window is outside the screens.)
+    const long place = static_cast<long>(static_cast<std::uint32_t>(rx & 0xFFFF) << 16 | static_cast<std::uint32_t>(ry & 0xFFFF));
+    x11::XEvent e;
+
+    send("XdndEnter", 5L << 24, static_cast<long>(f.atom("text/plain")), 0);    // no files
+    send("XdndPosition", 0, place, 0);
+    CHECK(f.told(x11::client_message, e) && e.message.message_type == f.atom("XdndStatus") && (e.message.data[1] & 1) == 0);
+    send("XdndLeave", 0, 0, 0);
+    CHECK(f.events().empty());
+
+    send("XdndEnter", 5L << 24, static_cast<long>(f.atom("text/plain")), static_cast<long>(list));
+    send("XdndPosition", 0, place, 0);
+    CHECK(f.told(x11::client_message, e) && (e.message.data[1] & 1) == 1 &&
+          e.message.data[4] == static_cast<long>(f.atom("XdndActionCopy")));
+    auto all = f.events();
+    CHECK(all.size() == 1 && all[0].type == EventType::files_over);
+    send("XdndLeave", 0, 0, 0);
+    all = f.events();
+    CHECK(all.size() == 1 && all[0].type == EventType::files_leave);
+
+    send("XdndEnter", 5L << 24, static_cast<long>(list), 0);
+    send("XdndPosition", 0, place, 0);
+    CHECK(f.told(x11::client_message, e));
+    f.events();
+    f.x.XSetSelectionOwner(f.other, selection, f.mine, 0);
+    send("XdndDrop", 0, 0, 0);
+    CHECK(f.told(x11::selection_request, e) && e.request.target == list);
+    const x11::SelectionRequestEvent r = e.request;
+    const std::string links = "# a comment\r\nfile:///tmp/a%20b.png\r\nfile://host/%E7%B5%B5.png\r\nhttp://x/y\r\n";
+    f.x.XChangeProperty(f.other, r.requestor, r.property, list, 8, 0, reinterpret_cast<const unsigned char *>(links.data()),
+                        static_cast<int>(links.size()));
+    x11::XEvent answer;
+    answer.selection.type = x11::selection_notify;
+    answer.selection.window = r.requestor;
+    answer.selection.selection = r.selection;
+    answer.selection.target = r.target;
+    answer.selection.property = r.property;
+    f.x.XSendEvent(f.other, r.requestor, 0, 0, &answer);
+    f.x.XFlush(f.other);
+    CHECK(f.told(x11::client_message, e) && e.message.message_type == f.atom("XdndFinished") && e.message.data[1] == 1);
+    all = f.events();
+    CHECK(all.size() == 1 && all[0].type == EventType::files_drop && all[0].text == "/tmp/a b.png\n/\xE7\xB5\xB5.png");
+}
+
 TEST(the_loop_sleeps_and_wakes) {
     Fixture f;
     if (!f) return;

@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <imm.h>
+#include <ole2.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 
@@ -138,6 +139,38 @@ struct ComPtr {
     T *operator->() const noexcept { return p; }
 };
 
+class Win32;
+
+/* What a window tells the system about files dragged over it. */
+class DropTarget final : public IDropTarget {
+public:
+    DropTarget(Win32 &system, WindowId window) noexcept : system_(system), window_(window) {}
+    virtual ~DropTarget() = default;
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
+        const bool known = id == IID_IUnknown || id == IID_IDropTarget;
+        *out = known ? this : nullptr;
+        if (known) AddRef();
+        return known ? S_OK : E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++count_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG left = --count_;
+        if (left == 0) delete this;
+        return left;
+    }
+    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject *data, DWORD keys, POINTL at, DWORD *effect) override;
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD keys, POINTL at, DWORD *effect) override;
+    HRESULT STDMETHODCALLTYPE DragLeave() override;
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject *data, DWORD keys, POINTL at, DWORD *effect) override;
+
+private:
+    Win32 &system_;    // (it takes the target from the window before it goes)
+    WindowId window_;
+    ULONG count_ = 1;
+    bool files_ = false;
+    POINTL at_{};
+};
+
 class Win32 final : public WindowSystem {
 public:
     Win32();
@@ -171,6 +204,9 @@ public:
     void focus_window(WindowId window) override;
     bool open_url(std::string_view url) override;
     void wake() override;
+
+    /* From a window's DropTarget; the point is on the screen. */
+    void files(WindowId window, EventType type, POINTL at, std::string paths = {});
 
 private:
     struct Win {
@@ -230,6 +266,7 @@ private:
     void *frame_user_ = nullptr;
     int modal_ = 0;                  // the system's own loops that run
     bool in_frame_ = false;
+    bool ole_ = false;               // files may be dropped
 };
 
 Win32 *the = nullptr;    // the window procedure's, for messages while a window is made
@@ -250,13 +287,16 @@ Win32::Win32() {
     wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wc.lpszClassName = class_name;
     class_ = RegisterClassExW(&wc);
-    if (class_) the = this;
+    if (!class_) return;
+    the = this;
+    ole_ = SUCCEEDED(OleInitialize(nullptr));
 }
 
 Win32::~Win32() {
     if (!class_) return;
     while (!windows_.empty()) DestroyWindow(windows_.back()->hwnd);
     UnregisterClassW(class_name, instance_);
+    if (ole_) OleUninitialize();
     the = nullptr;
 }
 
@@ -352,6 +392,11 @@ WindowId Win32::make(const WindowDesc &desc, WindowId id) {
         RECT o = outer(real);
         SetWindowPos(hwnd, nullptr, 0, 0, o.right - o.left, o.bottom - o.top,
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (ole_ && !desc.popup) {
+        auto *target = new DropTarget(*this, id);
+        RegisterDragDrop(hwnd, target);
+        target->Release();    // (the system keeps it)
     }
     // Text input is off until a text field asks for it.
     ImmAssociateContextEx(hwnd, nullptr, 0);
@@ -514,6 +559,7 @@ LRESULT CALLBACK Win32::procedure(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     auto *w = reinterpret_cast<Win *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (!w || !the) return DefWindowProcW(hwnd, msg, wp, lp);
+    if (msg == WM_DESTROY && the->ole_) RevokeDragDrop(hwnd);
     if (msg == WM_NCDESTROY) {
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         the->remove(hwnd);
@@ -837,6 +883,66 @@ bool Win32::pointer(Win &w, UINT msg, WPARAM wp) {
     events_.push_back(last);
     if (msg == WM_POINTERUP && kind == PointerKind::touch) pointers_.erase(known);
     return true;
+}
+
+// ---- files dragged over a window ----
+
+void Win32::files(WindowId window, EventType type, POINTL at, std::string paths) {
+    const Win *w = find(window);
+    if (!w) return;
+    POINT p{at.x, at.y};
+    ScreenToClient(w->hwnd, &p);
+    Event e = event(*w, type);
+    e.pos = logical(*w, p);
+    e.mods = modifiers();
+    e.text = std::move(paths);
+    events_.push_back(std::move(e));
+}
+
+FORMATETC files_format() noexcept { return {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL}; }
+
+HRESULT DropTarget::DragEnter(IDataObject *data, DWORD keys, POINTL at, DWORD *effect) {
+    FORMATETC format = files_format();
+    files_ = data && data->QueryGetData(&format) == S_OK;
+    at_ = {at.x - 1, at.y};    // (so that it counts as a move)
+    return DragOver(keys, at, effect);
+}
+HRESULT DropTarget::DragOver(DWORD, POINTL at, DWORD *effect) {
+    *effect = !files_ ? DROPEFFECT_NONE : *effect & DROPEFFECT_COPY ? DROPEFFECT_COPY : *effect & DROPEFFECT_LINK;
+    // (It is called all the time, also when nothing moves.)
+    if (files_ && (at.x != at_.x || at.y != at_.y)) system_.files(window_, EventType::files_over, at);
+    at_ = at;
+    return S_OK;
+}
+HRESULT DropTarget::DragLeave() {
+    if (files_) system_.files(window_, EventType::files_leave, at_);
+    files_ = false;
+    return S_OK;
+}
+HRESULT DropTarget::Drop(IDataObject *data, DWORD keys, POINTL at, DWORD *effect) {
+    if (!files_ || !data) {
+        *effect = DROPEFFECT_NONE;
+        return S_OK;
+    }
+    DragOver(keys, at, effect);
+    files_ = false;
+    std::string paths;
+    FORMATETC format = files_format();
+    STGMEDIUM medium{};
+    if (SUCCEEDED(data->GetData(&format, &medium))) {
+        auto *drop = static_cast<HDROP>(medium.hGlobal);
+        const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
+        for (UINT i = 0; i < count; ++i) {
+            std::wstring path(DragQueryFileW(drop, i, nullptr, 0), L'\0');
+            DragQueryFileW(drop, i, path.data(), static_cast<UINT>(path.size() + 1));
+            if (i > 0) paths += '\n';
+            paths += utf8(path);
+        }
+        ReleaseStgMedium(&medium);
+    }
+    const EventType type = paths.empty() ? EventType::files_leave : EventType::files_drop;
+    system_.files(window_, type, at, std::move(paths));
+    return S_OK;
 }
 
 // ---- keys and text ----

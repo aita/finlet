@@ -11,11 +11,13 @@ namespace {
    disabled since. */
 bool closes(ControlEventKind k) noexcept {
     return k == ControlEventKind::exit || k == ControlEventKind::cancel || k == ControlEventKind::drag_leave ||
-           k == ControlEventKind::drag_end || k == ControlEventKind::blur;
+           k == ControlEventKind::drag_end || k == ControlEventKind::blur || k == ControlEventKind::files_leave;
 }
 
 /* Focus and key events come from no pointer. */
-bool has_pos(ControlEventKind k) noexcept { return k < ControlEventKind::focus; }
+bool has_pos(ControlEventKind k) noexcept {
+    return k < ControlEventKind::focus || k >= ControlEventKind::files_over;
+}
 
 bool is_modifier(Key k) noexcept { return k >= Key::left_ctrl && k <= Key::right_super; }
 
@@ -941,6 +943,48 @@ bool Router::wheeled(const Event &e) {
     return true;
 }
 
+/* Files over a window: asks who takes them, and tells the one that did before. */
+bool Router::files(const Event &e) {
+    ControlEvent o;
+    o.kind = ControlEventKind::files_over;
+    o.window = e.window;
+    o.start = as<Vec2>(e.pos);
+    o.mods = e.mods;
+    o.time = e.time;
+    ControlId target;
+    if (e.type != EventType::files_leave) {
+        layout(e.window);
+        ControlId asked;
+        if (Control *under = hit_test(e.window, as<Vec2>(e.pos))) {
+            const Control *top = under;
+            while (top->parent()) top = top->parent();
+            asked = top->id();
+            target = dispatch(*under, o, e.pos);
+        }
+        // Where nothing is, or nobody wants them, a root may take them for the whole window.
+        Vector<ControlId> rest;
+        for (const Control *r : roots(e.window)) rest.insert(rest.begin(), r->id());
+        if (const Control *m = modal(e.window)) rest = {m->id()};
+        for (ControlId id : rest)
+            if (Control *r = target.none() && !(id == asked) ? live(id) : nullptr; r && send(*r, o, Phase::target, e.pos))
+                target = id;
+    }
+    const auto leave = [&](ControlId id) {
+        o.kind = ControlEventKind::files_leave;
+        o.text = {};
+        if (Control *c = tree_.get(id)) send(*c, o, Phase::target, e.pos);
+    };
+    if (const ControlId old = std::exchange(files_, target); !(old == target)) leave(old);
+    if (e.type != EventType::files_drop) return !target.none();
+    files_ = {};
+    o.kind = ControlEventKind::files_drop;
+    o.text = e.text;
+    Control *c = live(target);
+    const bool taken = c && send(*c, o, Phase::target, e.pos);
+    leave(target);
+    return taken;
+}
+
 bool Router::handle(const Event &e) {
     if (busy_) return false;
     const Busy busy(busy_);
@@ -970,6 +1014,9 @@ bool Router::handle(const Event &e) {
     case EventType::key_up: return key_up(e);
     case EventType::text:
     case EventType::composition: return typed(e);
+    case EventType::files_over:
+    case EventType::files_leave:
+    case EventType::files_drop: return files(e);
     case EventType::window_blur:   // no release will come
         drop_presses(e.window);
         last_click_ = {};

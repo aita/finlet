@@ -15,7 +15,8 @@ using namespace controls;
 inline const char *kind_name(ControlEventKind k) {
     static constexpr const char *names[] = {"enter", "exit",  "down", "up",   "click", "drag",  "cancel", "wheel",
                                             "start", "long", "enter+", "over", "leave+", "drop", "end",
-                                            "focus", "blur",  "key",  "key_up", "confirm", "dismiss", "text", "compose"};
+                                            "focus", "blur",  "key",  "key_up", "confirm", "dismiss", "text", "compose",
+                                            "files", "files-", "files!"};
     return names[static_cast<int>(k)];
 }
 

@@ -364,6 +364,22 @@ void Platform::translate(const SDL_Event &e, Vector<Event> &out) {
         ev.cursor = e.edit.start < 0 ? 0 : e.edit.start;
         ev.selection_length = e.edit.length < 0 ? 0 : e.edit.length;
         break;
+    case SDL_EVENT_DROP_BEGIN:
+        files_.clear();
+        return;
+    case SDL_EVENT_DROP_FILE:
+        if (e.drop.data) files_ += (files_.empty() ? "" : "\n") + std::string(e.drop.data);
+        return;
+    case SDL_EVENT_DROP_POSITION:
+    case SDL_EVENT_DROP_COMPLETE:    // (also when they left)
+        if (!ours(e.drop.windowID, ev.window)) return;
+        ev.type = e.type == SDL_EVENT_DROP_POSITION ? EventType::files_over
+                  : files_.empty()                  ? EventType::files_leave
+                                                    : EventType::files_drop;
+        ev.pos = to_logical(e.drop.x, e.drop.y, unit(ev.window));
+        ev.mods = mods_from(SDL_GetModState());
+        if (ev.type == EventType::files_drop) ev.text = std::exchange(files_, {});
+        break;
     case SDL_EVENT_WINDOW_MOUSE_ENTER: {
         if (!ours(e.window.windowID, ev.window)) return;
         float x = 0.0f, y = 0.0f;

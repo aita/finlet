@@ -331,6 +331,23 @@ class TestApp:
         x, y, w, h = control.window_rect
         self.click(x + w * 0.5, y + h * 0.5, button=button, window=max(control.window, 0))
 
+    def files(self, x: float, y: float, paths: list[str] | None = None, *, window: int = 0) -> bool:
+        """The user drags files from outside to a place, and with `paths` lets go of them."""
+        e = ffi.new("fin_event *")
+        e.window = window
+        e.x = x
+        e.y = y
+        e.time = self.time
+        e.kind = lib.FIN_IN_FILES_OVER
+        taken: int = lib.fin_test_send(e)
+        if paths is not None:
+            held = ffi.new("char[]", "\n".join(paths).encode())
+            e.text = held
+            e.kind = lib.FIN_IN_FILES_DROP
+            taken = lib.fin_test_send(e)
+        self.frame()
+        return taken != 0
+
     def key(self, name: str, mods: int = 0, *, window: int = 0) -> bool:
         """Presses and lets go of a key ("enter", "a")."""
         e = ffi.new("fin_event *")

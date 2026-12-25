@@ -270,6 +270,10 @@ private:
     void give_clipboard(const x11::SelectionRequestEvent &e);
     void take_clipboard(const x11::SelectionEvent &e);
     void clipboard_came(std::string text);
+    void drag_message(Win &w, const x11::ClientMessageEvent &e);
+    void dropped(const x11::SelectionEvent &e);
+    void files(Win &w, EventType type, std::string paths = {});
+    void tell_source(const char *what, long a, long b, long c);
 
     x11::Xlib x;
     x11::Display *display_ = nullptr;
@@ -303,6 +307,15 @@ private:
     bool in_parts_ = false;
     double part_came_ = 0.0;
     std::string parts_;
+
+    /* Files that another program drags over a window (the XDND protocol). */
+    struct Drag {
+        Id source = 0;                  // the other's window; 0: none
+        WindowId window = 0;
+        bool files = false;
+        basic::Vec2 pos;
+    };
+    Drag drag_;
 };
 
 X11 *the = nullptr;
@@ -554,6 +567,7 @@ WindowId X11::make(const WindowDesc &desc, WindowId id) {
             const Id motif = atom("_MOTIF_WM_HINTS");
             set_property(w->xid, motif, motif, {2, 0, 0, 0, 0});
         }
+        set_property(w->xid, atom("XdndAware"), atoms, {5});    // (the protocol's version)
         Id protocols[] = {atom("WM_DELETE_WINDOW"), atom("_NET_WM_PING")};
         x.XSetWMProtocols(display_, w->xid, protocols, 2);
         x11::WmHints wm;
@@ -793,7 +807,10 @@ void X11::handle(XEvent &e) {
     }
     if (e.type == x11::property_notify) property_changed(e.property);
     if (e.type == x11::selection_request) give_clipboard(e.request);
-    if (e.type == x11::selection_notify) take_clipboard(e.selection);
+    if (e.type == x11::selection_notify) {
+        if (e.selection.selection == atom("XdndSelection")) dropped(e.selection);
+        else take_clipboard(e.selection);
+    }
     if (e.type == x11::selection_clear && e.any.window == helper_) {
         owns_ = false;
         clipboard_.clear();
@@ -874,7 +891,7 @@ void X11::handle(XEvent &e) {
 }
 
 void X11::message(Win &w, const x11::ClientMessageEvent &e) {
-    if (e.message_type != atom("WM_PROTOCOLS")) return;
+    if (e.message_type != atom("WM_PROTOCOLS")) return drag_message(w, e);
     if (static_cast<Id>(e.data[0]) == atom("WM_DELETE_WINDOW")) {
         events_.push_back(event(w, EventType::window_close));
     } else if (static_cast<Id>(e.data[0]) == atom("_NET_WM_PING")) {
@@ -1478,6 +1495,110 @@ void X11::clipboard_came(std::string text) {
             e.text = text;
             events_.push_back(std::move(e));
         }
+}
+
+// ---- files dragged over a window ----
+
+void X11::files(Win &w, EventType type, std::string paths) {
+    Event e = event(w, type);
+    e.pos = drag_.pos;
+    e.text = std::move(paths);
+    events_.push_back(std::move(e));
+}
+
+/* An answer to the program that drags. */
+void X11::tell_source(const char *what, long a, long b, long c) {
+    const Win *w = find(drag_.window);
+    XEvent e;
+    e.message.type = x11::client_message;
+    e.message.window = drag_.source;
+    e.message.message_type = atom(what);
+    e.message.format = 32;
+    e.message.data[0] = w ? static_cast<long>(w->xid) : 0;
+    e.message.data[1] = a;
+    e.message.data[2] = b;
+    e.message.data[3] = 0;
+    e.message.data[4] = c;
+    x.XSendEvent(display_, drag_.source, 0, 0, &e);
+    x.XFlush(display_);
+}
+
+void X11::drag_message(Win &w, const x11::ClientMessageEvent &e) {
+    const auto source = static_cast<Id>(e.data[0]);
+    const Id list = atom("text/uri-list"), copy = atom("XdndActionCopy");
+    if (e.message_type == atom("XdndEnter")) {
+        drag_ = {};
+        drag_.source = source;
+        drag_.window = w.id;
+        if (e.data[1] & 1) {    // more kinds than fit into the message
+            const Vector<unsigned long> all = values(source, atom("XdndTypeList"));
+            drag_.files = std::find(all.begin(), all.end(), list) != all.end();
+        } else {
+            drag_.files = std::find(e.data + 2, e.data + 5, static_cast<long>(list)) != e.data + 5;
+        }
+        return;
+    }
+    if (drag_.source == 0 || source != drag_.source || w.id != drag_.window) return;
+    if (e.message_type == atom("XdndPosition")) {
+        int px = static_cast<int>(e.data[2] >> 16 & 0xFFFF), py = static_cast<int>(e.data[2] & 0xFFFF);
+        Id child = 0;
+        x.XTranslateCoordinates(display_, root_, w.xid, px, py, &px, &py, &child);
+        drag_.pos = logical(px, py);
+        if (drag_.files) files(w, EventType::files_over);
+        tell_source("XdndStatus", drag_.files ? 3 : 0, 0, drag_.files ? static_cast<long>(copy) : 0);
+    } else if (e.message_type == atom("XdndLeave")) {
+        if (drag_.files) files(w, EventType::files_leave);
+        drag_ = {};
+    } else if (e.message_type == atom("XdndDrop")) {
+        if (drag_.files) {
+            x.XConvertSelection(display_, atom("XdndSelection"), list, atom("FINLET_DROP"), helper_,
+                                static_cast<x11::Time>(e.data[2]));
+            x.XFlush(display_);
+        } else {
+            tell_source("XdndFinished", 0, 0, 0);
+            drag_ = {};
+        }
+    }
+}
+
+/* The path of a file:// link, or nothing. */
+std::string path_of(std::string_view link) {
+    if (!link.starts_with("file://")) return {};
+    link.remove_prefix(7);
+    const std::size_t slash = link.find('/');    // (after the name of this computer, if it is there)
+    if (slash == link.npos) return {};
+    link.remove_prefix(slash);
+    const auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1; };
+    std::string out;
+    for (std::size_t i = 0; i < link.size(); ++i) {
+        if (link[i] == '%' && i + 2 < link.size() && digit(link[i + 1]) >= 0 && digit(link[i + 2]) >= 0) {
+            out += static_cast<char>(digit(link[i + 1]) * 16 + digit(link[i + 2]));
+            i += 2;
+        } else {
+            out += link[i];
+        }
+    }
+    return out.find('\n') == out.npos && out.find('\0') == out.npos ? out : std::string();
+}
+
+/* What was dropped came: a link on each line. */
+void X11::dropped(const x11::SelectionEvent &e) {
+    std::string links;
+    if (e.property) {
+        links = bytes(helper_, e.property, false);
+        x.XDeleteProperty(display_, helper_, e.property);
+    }
+    if (drag_.source == 0) return;
+    std::string paths;
+    for (std::string_view rest = links; !rest.empty();) {
+        const std::size_t end = std::min(rest.find_first_of("\r\n"), rest.size());
+        if (std::string path = path_of(rest.substr(0, end)); !path.empty()) paths += (paths.empty() ? "" : "\n") + path;
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+    }
+    const bool any = !paths.empty();
+    if (Win *w = find(drag_.window)) files(*w, any ? EventType::files_drop : EventType::files_leave, std::move(paths));
+    tell_source("XdndFinished", any ? 1 : 0, any ? static_cast<long>(atom("XdndActionCopy")) : 0, 0);
+    drag_ = {};
 }
 
 bool X11::open_url(std::string_view url) {

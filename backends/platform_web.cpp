@@ -60,6 +60,17 @@ EM_JS(void, finlet_js_start, (const char *title), {
         _finlet_web_free(p);
     };
     f.text = text;
+    // Puts a copy of the user's file among the program's own; gives its path.
+    f.keep = function(file) {
+        return file.arrayBuffer().then(function(bytes) {
+            // (A folder for each, so that one with the name of another does not replace it.)
+            var folder = "/browsed" + (f.browsed = (f.browsed || 0) + 1);
+            FS.mkdir(folder);
+            var path = folder + "/" + file.name.replace(/[\\/\n]/g, "_");
+            FS.writeFile(path, new Uint8Array(bytes));
+            return path;
+        });
+    };
     var ours = function() {
         var a = document.activeElement;
         return !a || a === document.body || a === canvas || a === field;
@@ -134,6 +145,30 @@ EM_JS(void, finlet_js_start, (const char *title), {
         f.pastedAt = performance.now();
         _finlet_web_wake();
         e.preventDefault();
+    });
+
+    // Files dragged in from outside; what is dropped is copied among the program's own.
+    var files = function(what, e, paths) {
+        var box = canvas.getBoundingClientRect();
+        text(function(s) { _finlet_web_files(what, s, e.clientX - box.left, e.clientY - box.top, mods(e)); }, paths);
+    };
+    var has = function(e) { return e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files"); };
+    listen(canvas, "dragover", function(e) {
+        if (!has(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        files(0, e, "");
+    });
+    listen(canvas, "dragleave", function(e) { if (has(e)) files(1, e, ""); });
+    listen(canvas, "drop", function(e) {
+        if (!has(e)) return;
+        e.preventDefault();
+        var got = Array.from(e.dataTransfer.files).map(function(file) { return f.keep(file).catch(function() { return ""; }); });
+        Promise.all(got).then(function(all) {
+            if (globalThis.finletWeb !== f) return;
+            var paths = all.filter(function(p) { return p; });    // (a folder cannot be read)
+            files(paths.length ? 2 : 1, e, paths.join("\n"));
+        });
     });
 
     listen(window, "focus", function() { _finlet_web_event(0); });
@@ -223,14 +258,7 @@ EM_JS(void, finlet_js_browse, (const char *accept), {
     input.addEventListener("change", function() {
         var file = input.files[0];
         if (!file) return;
-        file.arrayBuffer().then(function(bytes) {
-            // (A folder for each, so that one with the name of another does not replace it.)
-            var folder = "/browsed" + (f.browsed = (f.browsed || 0) + 1);
-            FS.mkdir(folder);
-            var path = folder + "/" + file.name.replaceAll("/", "_");
-            FS.writeFile(path, new Uint8Array(bytes));
-            f.text(_finlet_web_browsed, path);
-        });
+        f.keep(file).then(function(path) { f.text(_finlet_web_browsed, path); });
     });
     input.click();
 });
@@ -555,6 +583,14 @@ EMSCRIPTEN_KEEPALIVE void finlet_web_clipboard(const char *text) {
 }
 EMSCRIPTEN_KEEPALIVE void finlet_web_browsed(const char *path) {
     if (Web::now_) Web::now_->have_browsed(path);
+}
+EMSCRIPTEN_KEEPALIVE void finlet_web_files(int what, const char *paths, float x, float y, int mods) {
+    if (!Web::now_) return;
+    static constexpr EventType types[] = {EventType::files_over, EventType::files_leave, EventType::files_drop};
+    Event &e = Web::now_->push(types[what], seconds());
+    e.pos = {x, y};
+    e.mods = mods_of(mods);
+    e.text = paths;
 }
 EMSCRIPTEN_KEEPALIVE void finlet_web_wake(void) {
     if (Web::now_) Web::now_->wake();

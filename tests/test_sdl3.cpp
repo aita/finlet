@@ -79,6 +79,30 @@ TEST(sdl3_scancodes) {
     CHECK(sdl3::key_from_scancode(SDL_SCANCODE_MUTE) == Key::unknown);
 }
 
+TEST(sdl3_files) {
+    Fixture f;
+    if (!f.ok) return CHECK(f.ok);
+    sdl3::Platform p(f.window);
+    SDL_Event e;
+    SDL_zero(e);
+    e.drop.windowID = f.id();
+    const auto send = [&](Uint32 type, const char *data = nullptr) {
+        e.type = type;
+        e.drop.data = data;
+        return one(p, e);
+    };
+    CHECK(send(SDL_EVENT_DROP_BEGIN).empty());
+    e.drop.x = 12.0f;
+    auto out = send(SDL_EVENT_DROP_POSITION);
+    CHECK(out.size() == 1 && out[0].type == EventType::files_over && out[0].pos.x == 12.0f);
+    CHECK(send(SDL_EVENT_DROP_FILE, "/a").empty() && send(SDL_EVENT_DROP_FILE, "/b").empty());
+    out = send(SDL_EVENT_DROP_COMPLETE);
+    CHECK(out.size() == 1 && out[0].type == EventType::files_drop && out[0].text == "/a\n/b");
+    send(SDL_EVENT_DROP_BEGIN);
+    out = send(SDL_EVENT_DROP_COMPLETE);
+    CHECK(out.size() == 1 && out[0].type == EventType::files_leave);
+}
+
 TEST(sdl3_keys) {
     Fixture f;
     if (!f.ok) return CHECK(f.ok);

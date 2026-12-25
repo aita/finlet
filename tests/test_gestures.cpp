@@ -474,3 +474,53 @@ TEST(drop_handlers_may_end_it_or_destroy) {
         }
     }
 }
+
+TEST(files_from_outside) {
+    Drops u;
+    char takes = 'a';
+    u.log.on = [&](Control &c, const ControlEvent &e) {
+        return (e.kind == ControlEventKind::files_over && Log::name(c) == takes && e.phase != Phase::capture) ||
+               e.kind == ControlEventKind::files_drop;
+    };
+    const auto files = [&](EventType type, float x, float y) {
+        Event e = u.event(type, x, y, 0);
+        if (type == EventType::files_drop) e.text = "/a.png\n/b.png";
+        return u.router.handle(e);
+    };
+    u.took();
+    CHECK(files(EventType::files_over, 120, 30));             // b does not want them, a does
+    CHECK(u.took() == "r:files/c a:files/c b:files a:files/b");
+    CHECK_NEAR(u.log.last.pos.x, 20, 0.001);
+    CHECK(!files(EventType::files_over, 210, 20));            // c does not
+    CHECK(u.took() == "r:files/c c:files r:files/b a:files-");
+    CHECK(!files(EventType::files_leave, 0, 0));
+    CHECK(u.took().empty());
+    CHECK(files(EventType::files_over, 105, 15));
+    u.took();
+    CHECK(!files(EventType::files_leave, 0, 0));
+    CHECK(u.took() == "a:files-");
+    CHECK(files(EventType::files_drop, 105, 15));             // (it is asked at the last moment)
+    CHECK(u.took() == "r:files/c a:files a:files! a:files-");
+    takes = '-';
+    CHECK(!files(EventType::files_drop, 105, 15));
+    CHECK(u.took() == "r:files/c a:files r:files/b");
+    // A root takes them for its window, but not from behind a modal one.
+    takes = 'r';
+    CHECK(files(EventType::files_over, 350, 250));
+    CHECK(u.took() == "r:files");
+    Control &shade = u.make('m', nullptr, 0, 0, 10, 10);
+    shade.set_modal(true);
+    CHECK(!files(EventType::files_over, 350, 250));
+    CHECK(u.took() == "m:files r:files-");
+    u.tree.destroy(shade);
+    // Its target goes, before and during the drop.
+    takes = 'c';
+    CHECK(files(EventType::files_over, 210, 20));
+    u.log.on = [&](Control &c, const ControlEvent &e) {
+        const bool wanted = Log::name(c) == 'c';
+        if (e.kind == ControlEventKind::files_drop) u.tree.destroy(c);
+        return wanted;
+    };
+    CHECK(files(EventType::files_drop, 210, 20));
+    CHECK(!files(EventType::files_leave, 0, 0));
+}

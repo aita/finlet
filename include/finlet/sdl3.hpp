@@ -119,6 +119,7 @@ private:
     SDL_Cursor *cursors_[13] = {};
     bool cursor_hidden_ = false;
     std::uint32_t wake_event_ = 0;
+    std::string files_;       // dropped so far, a line each
     Vector<Event> pending_;
     Renderer *renderer_ = nullptr;
 };

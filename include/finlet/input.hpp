@@ -70,6 +70,9 @@ enum class EventType : std::uint8_t {
     window_minimize, // hidden: minimised or fully covered; nothing needs drawing
     window_restore,  // shown again
     window_close,    // the user asked to close the window
+    files_over,      // files are dragged over the window, from outside: pos
+    files_leave,     // ... and no longer
+    files_drop,      // they were let go of: pos; text: their paths, each on a line. No files_leave follows
 };
 
 struct Event {
@@ -89,7 +92,7 @@ struct Event {
     Key key = Key::unknown;
     char32_t codepoint = 0;         // key events: the character the layout gives the key without modifiers, 0 if none
     std::uint16_t mods = mod_none;  // Modifiers held: key and pointer events, wheel
-    std::string text;               // text, composition, clipboard_text: UTF-8
+    std::string text;               // text, composition, clipboard_text, files_drop: UTF-8
     std::int32_t cursor = 0;        // composition: cursor position in code points
     std::int32_t selection_length = 0;  // composition: selected (being converted) code points from the cursor
 };

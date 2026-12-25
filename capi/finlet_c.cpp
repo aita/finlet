@@ -78,6 +78,7 @@ int call_app(int what, int window) {
 }
 // The numbers of the C names are the C++ ones.
 static_assert(FIN_COMPOSITION == static_cast<int>(ControlEventKind::composition));
+static_assert(FIN_FILES_DROP == static_cast<int>(ControlEventKind::files_drop));
 static_assert(FIN_DRAG_END == static_cast<int>(ControlEventKind::drag_end));
 static_assert(FIN_DISMISS == static_cast<int>(ControlEventKind::dismiss));
 static_assert(FIN_BUBBLE == static_cast<int>(Phase::bubble));
@@ -509,7 +510,8 @@ const char *fin_error(void) { return error.c_str(); }
 int fin_test_send(const fin_event *e) {
     constexpr EventType types[] = {EventType::pointer_move, EventType::pointer_down, EventType::pointer_up,
                                    EventType::pointer_leave, EventType::wheel, EventType::key_down, EventType::key_up,
-                                   EventType::text, EventType::composition, EventType::window_resize};
+                                   EventType::text, EventType::composition, EventType::window_resize,
+                                   EventType::files_over, EventType::files_leave, EventType::files_drop};
     if (!ui() || !e || e->kind < 0 || e->kind >= static_cast<int>(std::size(types))) return 0;
     Event o;
     o.type = types[e->kind];

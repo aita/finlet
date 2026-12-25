@@ -139,7 +139,31 @@ def test_no_changes_in_draw() -> None:
     app.end()
 
 
+def test_files() -> None:
+    app = ui.TestApp()
+    heard: list[str] = []
+
+    def outside(paths: list[str]) -> None:
+        heard.append("root " + " ".join(paths))
+
+    def inside(paths: list[str]) -> None:
+        heard.append("box " + " ".join(paths))
+
+    box = ui.Panel().add(ui.Label("here"))
+    app.root.add(box.options(x=10.0, y=10.0, width=100.0, height=100.0))
+    app.frame()
+    assert not app.files(20.0, 20.0) and not app.files(20.0, 20.0, ["/a"])
+    app.root.on_files = outside
+    box.on_files = inside
+    assert app.files(20.0, 20.0) and len(heard) == 0
+    assert app.files(20.0, 20.0, ["/a b.png", "/絵.png"])
+    assert app.files(200.0, 200.0, ["/c"])
+    assert heard == ["box /a b.png /絵.png", "root /c"], ", ".join(heard)
+    app.end()
+
+
 def main() -> None:
+    test_files()
     test_no_changes_in_draw()
     test_custom()
     test_theme()

@@ -2,6 +2,8 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <imm.h>
+#include <ole2.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <cmath>
@@ -246,6 +248,63 @@ TEST(tool_windows_and_points_between_windows) {
     CHECK_NEAR(at.y, 4, 1);
     CHECK(!f.system->map_point(0, 99, at) && !f.system->map_point(99, 0, at));
     f.system->destroy_window(tool);
+}
+
+TEST(files_are_dropped_on_a_window) {
+    Fixture f;
+    // (Where the system keeps what RegisterDragDrop got.)
+    auto *target = static_cast<IDropTarget *>(GetPropW(f.hwnd, L"OleDropTargetInterface"));
+    CHECK(target != nullptr);
+    if (!target) return;
+    IDataObject *data = nullptr;
+    CHECK(SUCCEEDED(SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_IDataObject, reinterpret_cast<void **>(&data))));
+    if (!data) return;
+    const auto screen = [&](float x, float y) {
+        POINT p{std::lround(x * f.scale()), std::lround(y * f.scale())};
+        ClientToScreen(f.hwnd, &p);
+        return POINTL{p.x, p.y};
+    };
+    DWORD effect = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+    target->DragEnter(data, 0, screen(20, 30), &effect);      // no files in it
+    CHECK_EQ(effect, DROPEFFECT_NONE);
+    target->DragLeave();
+    CHECK(f.events().empty());
+
+    constexpr wchar_t names[] = L"C:\\a b.png\0C:\\\u7D75.png\0";
+    HGLOBAL memory = GlobalAlloc(GHND, sizeof(DROPFILES) + sizeof names);
+    auto *drop = static_cast<DROPFILES *>(GlobalLock(memory));
+    drop->pFiles = sizeof(DROPFILES);
+    drop->fWide = TRUE;
+    std::copy(std::begin(names), std::end(names), reinterpret_cast<wchar_t *>(drop + 1));
+    GlobalUnlock(memory);
+    FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+    STGMEDIUM medium{};
+    medium.tymed = TYMED_HGLOBAL;
+    medium.hGlobal = memory;
+    CHECK(SUCCEEDED(data->SetData(&format, &medium, TRUE)));
+
+    effect = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+    target->DragEnter(data, 0, screen(20, 30), &effect);
+    CHECK_EQ(effect, DROPEFFECT_COPY);
+    target->DragOver(0, screen(20, 30), &effect);             // it did not move
+    auto all = f.events();
+    CHECK(all.size() == 1 && all[0].type == EventType::files_over);
+    if (!all.empty()) CHECK_NEAR(all[0].pos.x, 20, 1);
+    target->DragLeave();
+    all = f.events();
+    CHECK(all.size() == 1 && all[0].type == EventType::files_leave);
+    effect = DROPEFFECT_COPY;
+    target->DragEnter(data, 0, screen(20, 30), &effect);
+    f.events();
+    effect = DROPEFFECT_COPY;
+    target->Drop(data, 0, screen(40, 50), &effect);
+    all = f.events();
+    CHECK(all.size() == 2 && all.back().type == EventType::files_drop);
+    if (!all.empty()) {
+        CHECK(all.back().text == "C:\\a b.png\nC:\\\xE7\xB5\xB5.png");
+        CHECK_NEAR(all.back().pos.y, 50, 1);
+    }
+    data->Release();
 }
 
 TEST(the_loop_sleeps_and_wakes) {

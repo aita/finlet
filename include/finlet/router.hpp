@@ -90,6 +90,11 @@ enum class ControlEventKind : std::uint8_t {
     dismiss,      // Escape: close it, give it up. In phases
     text,         // text was entered: text. In phases
     composition,  // an input method composes: text, cursor, selection_length. In phases
+    // Files dragged in from outside. They have a pos, but no pointer: the system has it.
+    files_over,   // they came or moved over it: true accepts them, which makes it their target. In phases;
+                  // when nobody under them does, the window's other roots are asked too
+    files_leave,  // to the target: they left it, or were dropped (after the drop)
+    files_drop,   // to the target: text, their paths, each on a line
 };
 
 enum class Phase : std::uint8_t { capture, target, bubble };
@@ -117,7 +122,7 @@ struct ControlEvent {
     Key key = Key::unknown;          // key, key_up
     char32_t codepoint = 0;          // key, key_up: as Event::codepoint
     bool repeat = false;             // key: held down and repeating
-    std::string_view text;           // text, composition: UTF-8, valid while the handler runs
+    std::string_view text;           // text, composition, files_drop: UTF-8, valid while the handler runs
     std::int32_t cursor = 0;         // composition: as in Event
     std::int32_t selection_length = 0;
 };
@@ -363,6 +368,7 @@ private:
     bool key_down(const Event &e);
     bool key_up(const Event &e);
     bool typed(const Event &e);
+    bool files(const Event &e);
 
     void moved(const Event &e);
     bool pressed(const Event &e);
@@ -380,6 +386,7 @@ private:
     Gesture gesture_;
     Vector<Focus> focuses_;
     Vector<HeldKey> keys_;
+    ControlId files_;              // accepted the files that are over it
     Shortcuts shortcuts_;
     bool by_keys_ = false;
     std::uint64_t last_drag_ = 0;  // Drag::serial

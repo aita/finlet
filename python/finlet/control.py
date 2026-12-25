@@ -55,6 +55,9 @@ KINDS: Final = (
     "dismiss",
     "text",
     "composition",
+    "files_over",
+    "files_leave",
+    "files_drop",
 )
 PHASES: Final = ("capture", "target", "bubble")
 BUTTONS: Final = ("", "left", "right", "middle", "x1", "x2")
@@ -188,6 +191,8 @@ class UIEvent:
         self.text = ""
         self.cursor = 0
         self.selection = 0
+        self.files: list[str] = []
+        """Of a "files_drop": their paths."""
         self.target: Control | None = None
         self.source: Control | None = None
         self.payload: Any = None
@@ -481,6 +486,9 @@ class Control:
         self.payload: Any = None  # of a drag it started
         self.tooltip = ""
         self.name = ""  # the program's own
+        self.on_files: Callable[[list[str]], None] | None = None
+        """Files that the user drops on it or on what is inside, from outside the program. While
+        they are over it, it has the state "files" for a theme."""
         made: int = lib.fin_control_new(layout, calls, 0)
         if made == 0:
             raise RuntimeError("make the App before its controls")
@@ -1147,7 +1155,7 @@ def _event(e: Annotated[ffi.CData, "const fin_event *"]) -> UIEvent:
     v.time = e.time
     v.mods = e.mods
     kind: int = e.kind
-    if kind < lib.FIN_FOCUS:
+    if kind < lib.FIN_FOCUS or kind >= lib.FIN_FILES_OVER:
         v.x = e.x
         v.y = e.y
         v.start_x = e.start_x
@@ -1163,6 +1171,8 @@ def _event(e: Annotated[ffi.CData, "const fin_event *"]) -> UIEvent:
         if v.source is not None:
             v.payload = v.source.payload
         v.accepted = e.accepted != 0
+        if kind == lib.FIN_FILES_DROP:
+            v.files = ffi.string(e.text).decode().split("\n")
     else:
         code: int = e.key
         if code != 0:
@@ -1187,7 +1197,19 @@ def finlet_event(control: int, user: int, e: Annotated[ffi.CData, "const fin_eve
     v = _event(e)
     if v.phase == "capture":
         return 1 if c.ui_event_capture(v) else 0
+    if c.on_files is not None and v.kind in ("files_over", "files_leave", "files_drop"):
+        return 1 if _files(c, v) else 0
     return 1 if c.ui_event(v) else 0
+
+
+def _files(c: Control, e: UIEvent) -> bool:
+    if c.ui_event(e):
+        return True
+    c.set_state("files", e.kind == "files_over")
+    on_files = c.on_files
+    if e.kind == "files_drop" and on_files is not None:
+        on_files(e.files)
+    return True
 
 
 @ffi.def_extern()
