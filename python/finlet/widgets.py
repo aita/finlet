@@ -13,10 +13,11 @@ from finlet.control import (
     Control,
     Painter,
     UIEvent,
+    give_classes,
+    give_sides,
     give_state,
     give_type,
     setup,
-    style_name,
 )
 
 LINE: Final = 1.0
@@ -88,7 +89,7 @@ class Button(Control):
         self.on_press = on_press
         setup(self.id, lib.FIN_FOCUSABLE, 1.0)
         if classes:
-            lib.fin_set_classes(self.id, classes.encode())
+            give_classes(self.id, classes)
 
     @property
     def text(self) -> str:
@@ -235,7 +236,7 @@ class Bullet(Label):
     def __init__(self, text: str = "", wrap: bool = False) -> None:
         super().__init__(text, wrap=wrap)
         give_type(self.id, "Bullet")
-        lib.fin_style_set_sides(self.id, style_name("padding"), 18.0, 0.0, 0.0, 0.0)
+        give_sides(self.id, "padding", 18.0, 0.0, 0.0, 0.0)
 
     def draw(self, p: Painter) -> None:
         super().draw(p)

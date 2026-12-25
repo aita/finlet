@@ -159,6 +159,7 @@ def forget_names() -> None:
     """The next program numbers its names anew."""
     _names.clear()
     _states.clear()
+    _own.clear()
 
 
 class UIEvent:
@@ -404,6 +405,48 @@ def give_type(control: int, name: str) -> None:
             raise ValueError(f"no type can be named {name!r}")
 
 
+class OwnStyle:
+    """What was given to one control, over the themes: Finlet has the values, this what to save."""
+
+    def __init__(self) -> None:
+        self.classes = ""
+        self.sides: dict[str, tuple[float, float, float, float]] = {}
+        self.numbers: dict[str, float] = {}
+        self.colors: dict[str, int] = {}
+
+
+_own: dict[int, OwnStyle] = {}
+
+
+def own_style(control: int) -> OwnStyle:
+    known = _own.get(control)
+    if known is not None:
+        return known
+    s = OwnStyle()
+    _own[control] = s
+    return s
+
+
+def give_classes(control: int, names: str) -> None:
+    if lib.fin_set_classes(control, names.encode()) == 0:
+        raise ValueError(f"no classes: {names!r}")
+    own_style(control).classes = names
+
+
+def give_number(control: int, name: str, value: float) -> None:
+    if lib.fin_style_set_number(control, style_name(name), value) == 0:
+        raise ValueError(f"{name} cannot be {value}")
+    own_style(control).numbers[name] = value
+
+
+def give_sides(
+    control: int, name: str, left: float, top: float, right: float, bottom: float
+) -> None:
+    if lib.fin_style_set_sides(control, style_name(name), left, top, right, bottom) == 0:
+        raise ValueError(f"a {name} is not negative")
+    own_style(control).sides[name] = (left, top, right, bottom)
+
+
 def give_state(control: int, name: str, on: bool) -> None:
     lib.fin_set_state(control, state_mask(name), 1 if on else 0)
 
@@ -594,6 +637,7 @@ class Control:
     def options(
         self,
         *,
+        name: str | None = None,
         x: float | None = None,
         y: float | None = None,
         width: float | None = None,
@@ -620,6 +664,8 @@ class Control:
         z_index: int | None = None,
     ) -> Self:
         """Sets several at once, and returns itself: Button("OK").options(grow=1.0)."""
+        if name is not None:
+            self.name = name
         if x is not None or y is not None:
             px, py = self._two(lib.FIN_POSITION)
             self._set(lib.FIN_POSITION, px if x is None else x, py if y is None else y)
@@ -694,12 +740,10 @@ class Control:
         self._set(lib.FIN_OFFSET, left, top, right, bottom)
 
     def set_padding(self, left: float, top: float, right: float, bottom: float) -> None:
-        if lib.fin_style_set_sides(self.id, style_name("padding"), left, top, right, bottom) == 0:
-            raise ValueError("a padding is not negative")
+        give_sides(self.id, "padding", left, top, right, bottom)
 
     def set_margin(self, left: float, top: float, right: float, bottom: float) -> None:
-        if lib.fin_style_set_sides(self.id, style_name("margin"), left, top, right, bottom) == 0:
-            raise ValueError("a margin is not negative")
+        give_sides(self.id, "margin", left, top, right, bottom)
 
     def move_to(self, x: float, y: float) -> None:
         """Moves it at once, without a layout."""
@@ -897,8 +941,7 @@ class Control:
 
     def set_classes(self, names: str) -> None:
         """Its classes, with spaces between: "primary wide"."""
-        if lib.fin_set_classes(self.id, names.encode()) == 0:
-            raise ValueError(f"no classes: {names!r}")
+        give_classes(self.id, names)
 
     @property
     def states(self) -> int:
@@ -932,19 +975,23 @@ class Control:
 
     def set_number(self, name: str, value: float) -> Self:
         """A style value of its own, over the themes' ("radius", "gap", "text_size", ...)."""
-        if lib.fin_style_set_number(self.id, style_name(name), value) == 0:
-            raise ValueError(f"{name} cannot be {value}")
+        give_number(self.id, name, value)
         return self
 
     def set_color(self, name: str, value: int) -> Self:
         """The same for a colour ("background", "text_color", "border_color")."""
         if lib.fin_style_set_color(self.id, style_name(name), value) == 0:
             raise ValueError(f"{name} is no colour")
+        own_style(self.id).colors[name] = value
         return self
 
     def clear_style(self, name: str) -> None:
         """Gives a value back to the themes."""
         lib.fin_style_clear(self.id, style_name(name))
+        own = own_style(self.id)
+        own.sides.pop(name, None)
+        own.numbers.pop(name, None)
+        own.colors.pop(name, None)
 
     def set_theme(self, theme: int) -> None:
         """A theme for it and all inside it; 0: none."""
@@ -1003,7 +1050,7 @@ class Flex(Control):
         setup(self.id, lib.FIN_JUSTIFY, float(name_index(JUSTIFIES, justify, "justify")))
         setup(self.id, lib.FIN_WRAP, 1.0 if wrap else 0.0)
         if gap is not None:
-            lib.fin_style_set_number(self.id, style_name("gap"), gap)
+            give_number(self.id, "gap", gap)
 
 
 class HBox(Flex):
@@ -1038,7 +1085,7 @@ class Grid(Control):
         setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
         setup(self.id, lib.FIN_COLUMNS, float(columns))
         if gap is not None:
-            lib.fin_style_set_number(self.id, style_name("gap"), gap)
+            give_number(self.id, "gap", gap)
 
 
 class Center(Control):
@@ -1182,6 +1229,7 @@ def finlet_has_point(control: int, user: int, x: float, y: float) -> int:
 
 @ffi.def_extern()
 def finlet_destroyed(control: int, user: int) -> None:
+    _own.pop(control, None)
     c = controls.pop(control, None)
     if c is not None:
         c.on_destroyed()

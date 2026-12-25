@@ -97,6 +97,58 @@ between them.
 window closes. `remove()` only takes it out, to put it in again. A control that is never put anywhere
 must be destroyed if the program makes many.
 
+## A UI as JSON
+
+A UI is written as one expression, a control in a control, and `to_json` gives it as a text:
+
+```python
+def form() -> ui.Control:
+    return ui.VBox(gap=8.0).add(
+        ui.Label("Name"),
+        ui.TextInput(placeholder="Yours").options(name="name"),
+        ui.Button("OK", classes="primary").options(name="ok"),
+    )
+
+text = ui.to_json(form())
+```
+
+```json
+{
+  "format": "finlet.ui",
+  "version": 1,
+  "root": {
+    "type": "VBox",
+    "gap": 8,
+    "children": [
+      { "type": "Label", "text": "Name" },
+      { "type": "TextInput", "name": "name", "placeholder": "Yours" },
+      { "type": "Button", "name": "ok", "text": "OK", "classes": "primary" }
+    ]
+  }
+}
+```
+
+`from_json(text)` makes the controls again. What they do stays in the program, by their names:
+
+```python
+made = ui.from_json(text)
+made.button("ok").on_press = lambda: save(made.text_input("name").text)
+app.root.add(made.root)
+```
+
+- The file is for tools to write and read, and has no expressions, variables or conditions: those are
+  Python's. Only what is not as usual is in it. It has the controls as they are then, also what the
+  user entered, but no password.
+- `made.control(name)` finds any control; `button`, `label`, `text_input`, `number`, `checkbox`,
+  `slider`, `dropdown` and `list_view` know its class. `made.item("File/Open")` is a menu's item.
+- A field that is wrong, or that there is none of, is a `ValueError` with its place:
+  `root.children[1].text: a text is wanted`.
+- A widget of the program's own needs `register("Card", make, save)`. `make(fields)` makes it from
+  `fields.text("title")`, `.number`, `.flag`, `.color`, `.controls()`; `save(control, fields)` puts
+  them there. Size, padding, anchor and the like are done for it.
+- A `Table`, `Canvas`, `Picture`, `Plot` or `Drawing` shows what the program has. Its type, name and
+  place are written; to read it, the program registers how to make it.
+
 ## Panels that the user arranges
 
 ```python

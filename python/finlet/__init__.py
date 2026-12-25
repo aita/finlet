@@ -77,6 +77,11 @@ from finlet.immediate import Immediate as Immediate
 from finlet.lists import ListView as ListView
 from finlet.lists import TreeNode as TreeNode
 from finlet.lists import TreeView as TreeView
+from finlet.form import Fields as Fields
+from finlet.form import Form as Form
+from finlet.form import from_json as from_json
+from finlet.form import register as register
+from finlet.form import to_json as to_json
 from finlet.panes import Collapsing as Collapsing
 from finlet.panes import InnerWindow as InnerWindow
 from finlet.panes import ZoomView as ZoomView

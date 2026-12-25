@@ -1,0 +1,289 @@
+"""A UI as JSON, and back."""
+
+import finlet as ui
+
+
+class Card(ui.Panel):
+    """A widget of a program's own."""
+
+    def __init__(self, title: str) -> None:
+        super().__init__()
+        self.title = title
+
+
+def make_card(f: ui.Fields) -> ui.Control:
+    return Card(f.text("title")).add(*f.controls())
+
+
+def save_card(c: ui.Control, f: ui.Fields) -> None:
+    if isinstance(c, Card):
+        f.put("title", c.title)
+        f.put_controls(c.children)
+
+
+def small() -> ui.Control:
+    return ui.VBox(gap=8.0).add(
+        ui.Label("Name"),
+        ui.TextInput(placeholder="Yours").options(name="name", grow=1.0),
+        ui.Button("OK", classes="primary").options(name="ok", tooltip="Saves it"),
+    )
+
+
+SMALL = """{
+  "format": "finlet.ui",
+  "version": 1,
+  "root": {
+    "type": "VBox",
+    "gap": 8,
+    "children": [
+      {
+        "type": "Label",
+        "text": "Name"
+      },
+      {
+        "type": "TextInput",
+        "name": "name",
+        "placeholder": "Yours",
+        "grow": 1
+      },
+      {
+        "type": "Button",
+        "name": "ok",
+        "text": "OK",
+        "classes": "primary",
+        "tooltip": "Saves it"
+      }
+    ]
+  }
+}
+"""
+
+
+def test_small() -> None:
+    app = ui.TestApp(400.0, 300.0)
+    assert ui.to_json(small()) == SMALL
+    form = ui.from_json(SMALL)
+    assert ui.to_json(form.root) == SMALL
+    heard: list[str] = []
+    name = form.text_input("name")
+    form.button("ok").on_press = lambda: heard.append(name.text)
+    app.root.add(form.root.options(anchor="full"))
+    app.click_on(name)
+    app.type("Aoi")
+    app.click_on(form.button("ok"))
+    assert heard == ["Aoi"]
+    assert '"text": "Aoi"' in ui.to_json(form.root)  # (as it is now)
+    app.end()
+
+
+def values() -> ui.Control:
+    group = ui.RadioGroup("b")
+    other = ui.RadioGroup()
+    secret = ui.TextInput("secret", password=True)
+    combo = ui.ComboBox(["x", "y"], free=True, rows=4)
+    combo.type_in("mine")
+    mixed = ui.Checkbox("Some")
+    mixed.mixed = True
+    pressed = ui.Button("Down")
+    pressed.checked = True
+    return ui.VBox(gap=2.0, align="start", justify="center", wrap=False).add(
+        ui.Label("a\n「b」", align="right", valign="top", wrap=True, overflow="clip"),
+        ui.Bullet("dot"),
+        pressed,
+        ui.Link("Site", url="https://example.com"),
+        ui.Selectable("Pick", True),
+        ui.ArrowButton("up"),
+        ui.MenuButton("Do", [ui.MenuItem("This"), ui.separator(), ui.MenuItem("That")]),
+        ui.Checkbox("On", True),
+        mixed,
+        ui.Toggle("Lamp", True),
+        ui.RadioButton("A", group, "a"),
+        ui.RadioButton("B", group, "b"),
+        ui.RadioButton("C", other),
+        ui.Slider(3.0, 1.0, 9.0, 0.5, vertical=True),
+        ui.RangeSlider(2.0, 4.0, 1.0, 5.0),
+        ui.ProgressBar(0.4, "40 %"),
+        ui.ProgressBar(busy=True),
+        ui.Spinner(),
+        ui.Separator(text="More"),
+        ui.TextInput("one\ntwo", multiline=True, max_length=40).options(min_width=80.0),
+        secret,
+        ui.NumberField(1.25, 0.0, 9.0, 0.25, 2),
+        ui.SpinBox(5.0, 0.0, 10.0),
+        ui.DragNumber(0.5, 0.0, 1.0, 0.01, 2, prefix="X", suffix="m"),
+        ui.AngleField(0.5),
+        ui.VectorField([1.0, 2.0, 3.0]),
+        ui.Dropdown(["Red", "Green"], 1),
+        combo,
+        ui.Calendar((2026, 12, 25), sunday_first=True),
+        ui.DateField((2026, 12, 25)),
+        ui.ColorPicker(0x336699FF, alpha=False),
+        ui.ColorField(0x33669980),
+        ui.ColorSwatch(0xFF0000FF),
+    )
+
+
+def places() -> ui.Control:
+    menu = ui.MenuBar()
+    menu.add_menu(
+        "File",
+        [
+            ui.MenuItem("Open", shortcut="ctrl+o"),
+            ui.separator(),
+            ui.MenuItem("Recent", items=[ui.MenuItem("One", checked=True)]),
+            ui.MenuItem("Quit", enabled=False),
+        ],
+    )
+    tabs = ui.Tabs()
+    tabs.add_page(ui.TabPage("First", ui.Label("1")))
+    tabs.add_page(ui.TabPage("Second", ui.Label("2")))
+    tabs.selected = 1
+    split = ui.Split("column")
+    split.add_pane(ui.ListView(["a", "b", "c"], multiple=True, row_height=20.0), 2.0)
+    tree = [ui.TreeNode("Scene", [ui.TreeNode("Camera"), ui.TreeNode("Light")], open=True)]
+    split.add_pane(ui.TreeView(tree), 0.0, 60.0)
+    floor = ui.Panel().options(min_height=150.0)
+    folded = ui.InnerWindow("Folded", ui.Label("in"), x=4.0, y=90.0, width=90.0, height=70.0)
+    folded.fold(True)
+    floor.add(
+        ui.InnerWindow("Tool", ui.Label("in"), x=8.0, y=6.0, resizable=False, collapsible=False),
+        folded,
+        ui.Control(200.0, 10.0, 20.0, 30.0).options(anchor="top_right"),
+    )
+    floor.children[2].set_offset(1.0, 2.0, 3.0, 4.0)
+    docks = ui.DockSpace(ui.Label("middle"))
+    left = docks.dock(ui.DockPanel("Left", ui.Label("l"), key="left", closable=True), "left")
+    docks.tab(ui.DockPanel("Beside", ui.Label("b")), left)
+    docks.dock(ui.DockPanel("Below", ui.Label("d")), "bottom")
+    grid = ui.Grid(3, gap=3.0).add(ui.Label("1"), ui.Label("2"), ui.Label("3"), ui.Label("4"))
+    zoom = ui.ZoomView(ui.Label("big"), zoom=2.0)
+    zoom.move_view(5.0, 6.0)
+    styled = ui.Panel().set_number("radius", 3.0).set_color("background", 0x11223344)
+    styled.set_padding(1.0, 2.0, 3.0, 4.0)
+    styled.options(
+        margin=5.0, visible=False, opacity=0.5, z_index=3, cursor="move", align_self="end"
+    )
+    styled.set_anchor_box(0.1, 0.2, 0.8, 0.9)
+    return ui.VBox(gap=0.0).add(
+        menu,
+        tabs.options(min_height=80.0),
+        split.options(min_height=140.0, disabled=True),
+        floor,
+        docks.options(min_height=200.0),
+        grid,
+        zoom.options(min_height=40.0),
+        styled,
+        ui.HBox().add(ui.Spacer(), ui.Center().add(ui.Label("c")), ui.Separator(True)),
+        ui.Flex("column", wrap=True),
+        ui.Collapsing("More", ui.Label("inside"), is_open=True),
+        ui.Scroll(ui.VBox().add(ui.Label("far")), horizontal=True, vertical=False),
+        Card("mine").add(ui.Label("in the card")),
+    )
+
+
+def rects(c: ui.Control, out: list[tuple[float, float, float, float]]) -> None:
+    out.append(c.window_rect)
+    for k in c.children:
+        rects(k, out)
+
+
+def test_there_and_back() -> None:
+    """The second text is the first, and what is made from it is laid out the same."""
+    ui.register("Card", make_card, save_card)
+    for part in (0, 1):
+        app = ui.TestApp(600.0, 1400.0)
+        made = values() if part == 0 else places()
+        app.root.add(made.options(anchor="full"))
+        app.frame()
+        text = ui.to_json(made)
+        first: list[tuple[float, float, float, float]] = []
+        rects(made, first)
+        assert "secret" not in text
+        made.destroy()
+        form = ui.from_json(text)
+        app.root.add(form.root)
+        app.frame()
+        again = ui.to_json(form.root)
+        if again != text:
+            a = text.split("\n")
+            b = again.split("\n")
+            for i in range(min(len(a), len(b))):
+                if a[i] != b[i]:
+                    print(i, a[i - 1], a[i], "|", b[i])
+                    break
+        assert again == text
+        second: list[tuple[float, float, float, float]] = []
+        rects(form.root, second)
+        for i in range(min(len(first), len(second))):
+            if first[i] != second[i]:
+                print(part, i, first[i], second[i])
+        assert first == second and len(first) > 30
+        if part == 1:
+            assert form.item("File/Recent/One").checked and not form.item("File/Quit").enabled
+            assert "group" not in text
+        app.end()
+
+
+def wrong(root: str) -> str:
+    """What is said about it."""
+    try:
+        ui.from_json('{"format": "finlet.ui", "version": 1, "root": ' + root + "}")
+    except ValueError as e:
+        return str(e)
+    return ""
+
+
+def test_errors() -> None:
+    app = ui.TestApp()
+    assert wrong('{"type": "VBox"}') == ""
+    assert wrong('{"type": "Vbox"}').startswith("root.type: 'Vbox' is no widget")
+    assert (
+        wrong('{"type": "VBox", "children": [{"type": "Label"}, {"type": "Label", "text": 3}]}')
+        == "root.children[1].text: a text is wanted"
+    )
+    assert wrong('{"type": "Label", "txet": ""}') == "root.txet: there is no such field here"
+    assert wrong('{"type": "Label", "grow": true}') == "root.grow: a number is wanted"
+    assert wrong('{"type": "Label", "opacity": "x"}') == "root.opacity: a number is wanted"
+    assert wrong('{"type": "VBox", "align": "middle"}').startswith("root.align: 'middle' is none")
+    assert wrong('{"type": "ColorField", "color": "#12"}').startswith("root.color: a colour")
+    assert wrong('{"type": "Label", "style": {"text_color": "red"}}').startswith("root.style.text")
+    assert wrong('{"type": "Tabs", "children": [{"type": "Label"}]}') == (
+        "root.children: TabPages are wanted"
+    )
+    twice = '{"type": "VBox", "children": [{"type": "Label", "name": "a"}, {"type": "Label", "name": "a"}]}'
+    assert wrong(twice) == "root.children[1].name: another control is named 'a'"
+    for text in ("[]", '{"format": "finlet.theme"}', '{"format": "finlet.ui", "version": 2}'):
+        try:
+            ui.from_json(text)
+            raise AssertionError(text)
+        except ValueError:
+            pass
+    form = ui.from_json(SMALL)
+    try:
+        form.slider("ok")
+        raise AssertionError("no slider")
+    except TypeError as e:
+        assert str(e) == "'ok' is no Slider, but a Button"
+    # What needs the program leaves its place.
+    table = ui.Table([ui.Column("A", lambda i: str(i))], 3).options(name="rows", grow=1.0)
+    text = ui.to_json(ui.VBox().add(table))
+    assert '"type": "Table",\n        "name": "rows"' in text
+    try:
+        ui.from_json(text)
+        raise AssertionError("a table")
+    except ValueError:
+        pass
+    ui.register("Table", lambda f: ui.Table([ui.Column("A", lambda i: str(i))], 3))
+    assert ui.from_json(text).control("rows").parent is not None
+    app.end()
+
+
+def main() -> None:
+    test_small()
+    test_there_and_back()
+    test_errors()
+    print("form: ok")
+
+
+if __name__ == "__main__":
+    main()

@@ -338,7 +338,7 @@ if(FINLET_PYTHON AND TARGET finlet_c)
         set(FINLET_PATH ${FINLET_PYTHON_DIR} ${FINLET_PYTHON_DIR}/build)
         cmake_path(CONVERT "${FINLET_PATH}" TO_NATIVE_PATH_LIST FINLET_PATH)
         string(REPLACE ";" "\\;" FINLET_PATH "${FINLET_PATH}")
-        foreach(FINLET_PART widgets popups docks paint custom more)
+        foreach(FINLET_PART widgets popups docks paint custom more form)
             add_test(NAME finlet_python_${FINLET_PART}
                 COMMAND ${Python_EXECUTABLE} ${FINLET_PYTHON_DIR}/tests/test_${FINLET_PART}.py)
             set_tests_properties(finlet_python_${FINLET_PART} PROPERTIES ENVIRONMENT

@@ -14,10 +14,10 @@ from finlet.control import (
     TextLook,
     UIEvent,
     adopt,
+    give_sides,
     give_type,
     name_index,
     setup,
-    style_name,
 )
 from finlet.widgets import EditSpan, snapped
 
@@ -685,7 +685,7 @@ class SpinBox(NumberField):
         self._side = 0.0  # the button that is held: -1 or 1
         self._next = 0.0
         give_type(self.id, "SpinBox")
-        lib.fin_style_set_sides(self.id, style_name("padding"), 8.0, 6.0, 44.0, 6.0)
+        give_sides(self.id, "padding", 8.0, 6.0, 44.0, 6.0)
 
     def repeat(self) -> bool:
         """Before a frame, while a button may be held: the next step when it is due. False: it is
