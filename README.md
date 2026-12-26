@@ -165,5 +165,7 @@ python tools/build_web.py python/samples/gallery.py -o build/page --serve 8000
 
 `build/page` then has the page, to put on any web server.
 
-Private for now; to be published under 0BSD, so all code here is written fresh (see the design's
-rules).
+## Licence
+
+[0BSD](LICENSE): use it for anything, without attribution. `third_party/stb` is not Finlet's own; it is
+public domain or MIT, as [its licence](third_party/stb/LICENSE) says.

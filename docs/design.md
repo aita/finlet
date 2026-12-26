@@ -7,7 +7,7 @@ This document tells its rules, its parts, and why they are as they are.
 
 1. **Nothing from outside.** No header, module or build file of an engine or of Snakehead is read.
    `tools/check_independent.py` checks it.
-2. **Our own code only.** Finlet will be published under 0BSD, which carries no attribution. So no
+2. **Our own code only.** Finlet is under 0BSD, which carries no attribution. So no
    code is copied from other projects (Dear ImGui, Godot, …), even under MIT: ideas are taken and
    written fresh. Third-party code that is used as it is goes under `third_party/`, with its
    licence beside it.
