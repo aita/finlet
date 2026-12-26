@@ -105,6 +105,17 @@ TEST(app_many_windows) {
     CHECK_EQ(middle(app, a), 0x00ff00);
     CHECK_EQ(middle(app, b), 0x0000ff);
     CHECK(log.frames >= 3);
+    // (Only the user closes a window of Wayland: here the program does.)
+    if (app.system()->native(0).kind == NativeWindow::Kind::wayland) {
+        app.close_window(a);
+        CHECK(app.step(0));
+        CHECK((log.closed == std::vector<WindowId>{b, a}));
+        CHECK(app.step(0));
+        CHECK_EQ(middle(app, 0), 0xff0000);
+        app.close_window(0);
+        CHECK(!app.step(0));
+        return;
+    }
 
     // The program may keep a window that the user closes.
     log.keep = true;

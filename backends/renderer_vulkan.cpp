@@ -21,6 +21,9 @@
 
 #include "renderer_common.hpp"
 #include "vulkan_shaders.hpp"
+#if !defined(_WIN32)
+#include "wayland.hpp"
+#endif
 
 namespace finlet::render {
 
@@ -28,9 +31,9 @@ namespace {
 
 #if defined(_WIN32)
 #define FINLET_VK_SURFACE(X) X(CreateWin32SurfaceKHR)
-constexpr const char *surface_extension = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 #else
-/* VK_KHR_xlib_surface, declared here: Vulkan's own header for it needs X11's. */
+/* VK_KHR_xlib_surface and VK_KHR_wayland_surface, declared here: Vulkan's own headers for them need
+   X11's and Wayland's. */
 struct XlibSurfaceInfo {
     VkStructureType type;
     const void *next;
@@ -38,11 +41,17 @@ struct XlibSurfaceInfo {
     void *display;
     unsigned long window;
 };
+struct WaylandSurfaceInfo {
+    VkStructureType type;
+    const void *next;
+    VkFlags flags;
+    void *display, *surface;
+};
 constexpr auto xlib_surface_info = static_cast<VkStructureType>(1000004000);
-using PFN_vkCreateXlibSurfaceKHR = VkResult(VKAPI_PTR *)(VkInstance, const XlibSurfaceInfo *,
-                                                         const VkAllocationCallbacks *, VkSurfaceKHR *);
-#define FINLET_VK_SURFACE(X) X(CreateXlibSurfaceKHR)
-constexpr const char *surface_extension = "VK_KHR_xlib_surface";
+constexpr auto wayland_surface_info = static_cast<VkStructureType>(1000006000);
+template <class Info>
+using CreateSurface = VkResult(VKAPI_PTR *)(VkInstance, const Info *, const VkAllocationCallbacks *, VkSurfaceKHR *);
+#define FINLET_VK_SURFACE(X)    // (found when a surface is made: there is one of the two)
 #endif
 
 #define FINLET_VK_INSTANCE(X)                                                                                  \
@@ -187,7 +196,12 @@ private:
     VkDescriptorSet set_for(VkImageView view, bool nearest);
     void draw(const DrawData &d, Target &t, std::uint32_t &index, std::int32_t &vertex);
 
+    bool on_wayland() const { return system_.native(0).kind == NativeWindow::Kind::wayland; }
+
     WindowSystem &system_;
+#if !defined(_WIN32)
+    wayland::Pace pace_;
+#endif
     Functions vk;
     void *library_ = nullptr;
     PFN_vkGetInstanceProcAddr find_ = nullptr;
@@ -233,6 +247,11 @@ bool Vulkan::make_instance() {
     auto app = make<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
     app.pEngineName = "Finlet";
     app.apiVersion = VK_API_VERSION_1_0;
+#if defined(_WIN32)
+    const char *surface_extension = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
+#else
+    const char *surface_extension = on_wayland() ? "VK_KHR_wayland_surface" : "VK_KHR_xlib_surface";
+#endif
     const char *extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, surface_extension};
     auto info = make<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
     info.pApplicationInfo = &app;
@@ -474,6 +493,9 @@ bool Vulkan::make_flights() {
 
 bool Vulkan::start() {
     if (!make_instance()) return false;
+#if !defined(_WIN32)
+    if (on_wayland() && !pace_.start(system_.native(0).display)) return false;
+#endif
     Target main;
     main.surface = make_surface(0);
     if (!main.surface) return false;
@@ -617,10 +639,17 @@ VkSurfaceKHR Vulkan::make_surface(WindowId window) {
     info.hwnd = static_cast<HWND>(native.window);
     const VkResult r = vk.CreateWin32SurfaceKHR(instance_, &info, nullptr, &s);
 #else
-    if (native.kind != NativeWindow::Kind::x11) return VK_NULL_HANDLE;
-    const XlibSurfaceInfo info{xlib_surface_info, nullptr, 0, native.display,
-                               static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(native.window))};
-    const VkResult r = vk.CreateXlibSurfaceKHR(instance_, &info, nullptr, &s);
+    VkResult r = VK_ERROR_EXTENSION_NOT_PRESENT;
+    if (native.kind == NativeWindow::Kind::wayland) {
+        const WaylandSurfaceInfo info{wayland_surface_info, nullptr, 0, native.display, native.window};
+        auto create = reinterpret_cast<CreateSurface<WaylandSurfaceInfo>>(find_(instance_, "vkCreateWaylandSurfaceKHR"));
+        if (create) r = create(instance_, &info, nullptr, &s);
+    } else if (native.kind == NativeWindow::Kind::x11) {
+        const XlibSurfaceInfo info{xlib_surface_info, nullptr, 0, native.display,
+                                   static_cast<unsigned long>(reinterpret_cast<std::uintptr_t>(native.window))};
+        auto create = reinterpret_cast<CreateSurface<XlibSurfaceInfo>>(find_(instance_, "vkCreateXlibSurfaceKHR"));
+        if (create) r = create(instance_, &info, nullptr, &s);
+    }
 #endif
     return r == VK_SUCCESS ? s : VK_NULL_HANDLE;
 }
@@ -676,7 +705,11 @@ bool Vulkan::make_chain(WindowId window, Target &t) {
     VkSurfaceCapabilitiesKHR can;
     if (!check(vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(card_, t.surface, &can), &t)) return false;
     VkExtent2D size = can.currentExtent;
-    if (size.width == 0 || size.height == 0 || size.width == UINT32_MAX ||
+    if (size.width == UINT32_MAX) {    // it is as large as what is shown on it (Wayland)
+        const WindowSystem::Pixels wanted = system_.framebuffer_size(window);
+        size = {std::min(wanted.width, can.maxImageExtent.width), std::min(wanted.height, can.maxImageExtent.height)};
+    }
+    if (size.width == 0 || size.height == 0 ||
         !(can.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
         return false;
     std::uint32_t count = 0;
@@ -694,12 +727,15 @@ bool Vulkan::make_chain(WindowId window, Target &t) {
         }
     if (format.format == VK_FORMAT_UNDEFINED) return false;
     VkPresentModeKHR mode = VK_PRESENT_MODE_FIFO_KHR;    // the one there always is
-    if (!options.vsync) {
+    // (On Wayland waiting for the screen may take for ever, so `pace_` does it.)
+    if (!options.vsync || on_wayland()) {
         vk.GetPhysicalDeviceSurfacePresentModesKHR(card_, t.surface, &count, nullptr);
         Vector<VkPresentModeKHR> modes(count);
         vk.GetPhysicalDeviceSurfacePresentModesKHR(card_, t.surface, &count, modes.data());
         for (VkPresentModeKHR wanted : {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR})
-            if (std::find(modes.begin(), modes.end(), wanted) != modes.end()) mode = wanted;
+            if (std::find(modes.begin(), modes.end(), wanted) != modes.end() &&
+                !(options.vsync && wanted == VK_PRESENT_MODE_IMMEDIATE_KHR))
+                mode = wanted;
     }
     auto info = make<VkSwapchainCreateInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR);
     info.surface = t.surface;
@@ -776,6 +812,9 @@ bool Vulkan::acquire(WindowId window, Target &t) {
 }
 
 void Vulkan::forget_window(WindowId window) {
+#if !defined(_WIN32)
+    if (on_wayland()) pace_.forget(system_.native(window).window);
+#endif
     auto it = targets_.find(window);
     if (it == targets_.end()) return;
     vk.DeviceWaitIdle(device_);
@@ -1044,6 +1083,9 @@ void Vulkan::render(const Frame &frame) {
     frame_ = (frame_ + 1) % frames_ahead;
     for (auto &[d, t] : drawn) {
         t->drawn = true;
+#if !defined(_WIN32)
+        if (options.vsync && on_wayland() && t == drawn.back().second) pace_.frame(system_.native(d->window).window);
+#endif
         auto present = make<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
         present.waitSemaphoreCount = 1;
         present.pWaitSemaphores = &t->images[t->current].drawn;

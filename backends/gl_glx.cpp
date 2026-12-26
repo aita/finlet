@@ -170,6 +170,7 @@ private:
 }  // namespace
 
 std::unique_ptr<GlContext> make_gl_context(WindowSystem &system) {
+    if (system.native(0).kind == NativeWindow::Kind::wayland) return make_egl_context(system);
     auto c = std::make_unique<Glx>(system);
     if (!c->start()) return nullptr;
     return c;

@@ -268,6 +268,7 @@ OpenGl::~OpenGl() {
 }
 
 void OpenGl::forget_window(WindowId window) {
+    context_->forget(window);
     auto it = targets_.find(window);
     if (it == targets_.end()) return;
     if (context_->use(0)) {
