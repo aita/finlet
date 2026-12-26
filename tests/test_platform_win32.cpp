@@ -6,6 +6,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -309,6 +310,84 @@ TEST(files_are_dropped_on_a_window) {
     data->Release();
 }
 
+/* The system's own dialog, which another thread fills in as a user would. */
+TEST(the_dialog_asks_for_files_and_folders) {
+    // In a process of its own: the shell's threads stay after a dialog, and would keep the
+    // clipboard from the test of that.
+    if (!GetEnvironmentVariableW(L"FINLET_TEST_DIALOG", nullptr, 0)) {
+        wchar_t self[MAX_PATH];
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        std::wstring command = L"\"" + std::wstring(self) + L"\" the_dialog_asks_for_files_and_folders";
+        STARTUPINFOW how{};
+        how.cb = sizeof how;
+        PROCESS_INFORMATION child{};
+        SetEnvironmentVariableW(L"FINLET_TEST_DIALOG", L"1");
+        const BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &how, &child);
+        SetEnvironmentVariableW(L"FINLET_TEST_DIALOG", nullptr);
+        CHECK(started);
+        if (!started) return;
+        DWORD code = 1;
+        if (WaitForSingleObject(child.hProcess, 60000) != WAIT_OBJECT_0) TerminateProcess(child.hProcess, 1);
+        WaitForSingleObject(child.hProcess, 5000);
+        GetExitCodeProcess(child.hProcess, &code);
+        CHECK_EQ(code, 0);
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+        return;
+    }
+    Fixture f;
+    wchar_t temp[MAX_PATH], folder[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    wsprintfW(folder, L"%sfinlet-dialog-%lu", temp, GetCurrentProcessId());
+    CreateDirectoryW(folder, nullptr);
+    const std::wstring at = folder;
+    for (const wchar_t *name : {L"\\a b.txt", L"\\c.txt"})
+        CloseHandle(CreateFileW((at + name).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr));
+    const HDESK desktop = GetThreadDesktop(GetCurrentThreadId());
+
+    const auto ask = [&](FileDialog::Ask what, const wchar_t *type, int button) {
+        FileDialog d;
+        d.ask = what;
+        char start[MAX_PATH * 3];
+        WideCharToMultiByte(CP_UTF8, 0, folder, -1, start, sizeof start, nullptr, nullptr);
+        for (char *c = start; *c; ++c)
+            if (*c == '\\') *c = '/';    // (either way round)
+        d.folder = start;
+        std::atomic<bool> over = false;
+        std::thread user([&] {
+            SetThreadDesktop(desktop);
+            const DWORD own = GetCurrentProcessId();
+            for (int i = 0; i < 300 && !over; ++i, Sleep(50)) {
+                DWORD process = 0;
+                HWND dialog = FindWindowW(L"#32770", nullptr);
+                if (!dialog || !IsWindowVisible(dialog)) continue;
+                GetWindowThreadProcessId(dialog, &process);
+                if (process != own) continue;
+                Sleep(200);    // (its name field is not ready at once)
+                if (type) SendMessageW(GetDlgItem(dialog, 0x47C), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(type));
+                PostMessageW(dialog, WM_COMMAND, static_cast<WPARAM>(button), 0);
+                Sleep(700);
+            }
+        });
+        Vector<std::string> got = f.system->ask_files(d);
+        over = true;
+        user.join();
+        for (std::string &s : got) s = s.substr(s.rfind('\\') + 1);
+        return got;
+    };
+    using Ask = FileDialog::Ask;
+    CHECK(ask(Ask::open, nullptr, IDCANCEL).empty());
+    CHECK((ask(Ask::open, L"c.txt", IDOK) == Vector<std::string>{"c.txt"}));    // (it started in the folder)
+    Vector<std::string> both = ask(Ask::open_several, L"\"a b.txt\" \"c.txt\"", IDOK);
+    std::sort(both.begin(), both.end());
+    CHECK((both == Vector<std::string>{"a b.txt", "c.txt"}));
+    const Vector<std::string> chosen = ask(Ask::folder, nullptr, IDOK);    // the one it started in
+    CHECK(chosen.size() == 1 && chosen[0].starts_with("finlet-dialog-"));
+
+    for (const wchar_t *name : {L"\\a b.txt", L"\\c.txt"}) DeleteFileW((at + name).c_str());
+    RemoveDirectoryW(folder);
+}
+
 TEST(the_loop_sleeps_and_wakes) {
     Fixture f;
     double start = f.system->now();
@@ -359,7 +438,19 @@ TEST(the_clipboard_takes_text_and_pictures) {
                 if (e.type == type) got = e.text;
             return got;
         };
-        CHECK(OpenClipboard(nullptr));    // (it may have what an earlier run left)
+        // While the screen is locked, Windows refuses every clipboard to every program.
+        const auto opened = [] {
+            for (int i = 0; i < 20; ++i, Sleep(25)) {
+                if (OpenClipboard(nullptr)) return true;
+                if (GetLastError() != ERROR_ACCESS_DENIED || GetOpenClipboardWindow()) {
+                    CHECK(!"the clipboard opens");
+                    return false;
+                }
+            }
+            std::printf("  the system refuses the clipboard (a locked screen?): not tested\n");
+            return false;
+        };
+        if (!opened()) return;    // (it may have what an earlier run left)
         EmptyClipboard();
         CloseClipboard();
         CHECK(ask(EventType::clipboard_image).empty());
@@ -377,7 +468,7 @@ TEST(the_clipboard_takes_text_and_pictures) {
         CHECK(ask(EventType::clipboard_text).empty());
 
         // Another program has only the bitmap.
-        CHECK(OpenClipboard(nullptr));
+        if (!opened()) return;
         EmptyClipboard();
         HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bmp.size() - 14);
         std::copy(bmp.begin() + 14, bmp.end(), static_cast<char *>(GlobalLock(data)));

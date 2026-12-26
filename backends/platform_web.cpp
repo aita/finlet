@@ -287,14 +287,16 @@ EM_JS(void, finlet_js_paste_image, (void), {
 });
 EM_JS(void, finlet_js_open, (const char *url), { window.open(UTF8ToString(url), "_blank", "noopener"); });
 
-EM_JS(void, finlet_js_browse, (const char *accept), {
+EM_JS(void, finlet_js_browse, (const char *accept, int several), {
     var f = globalThis.finletWeb, input = document.createElement("input");
     input.type = "file";
     input.accept = UTF8ToString(accept);
+    input.multiple = several !== 0;
     input.addEventListener("change", function() {
-        var file = input.files[0];
-        if (!file) return;
-        f.keep(file).then(function(path) { f.text(_finlet_web_browsed, path); });
+        if (!input.files.length) return;
+        Promise.all(Array.from(input.files).map(f.keep)).then(function(paths) {
+            f.text(_finlet_web_browsed, paths.join(String.fromCharCode(10)));
+        });
     });
     input.click();
 });
@@ -443,10 +445,10 @@ public:
         n.kind = NativeWindow::Kind::canvas;
         return n;
     }
-    std::optional<std::string> ask_file(const FileDialog &) override { return std::nullopt; }
-    bool browse(std::string_view accept) override {
+    Vector<std::string> ask_files(const FileDialog &) override { return {}; }
+    bool browse(std::string_view accept, bool several) override {
         browsed_.reset();
-        finlet_js_browse(std::string(accept).c_str());
+        finlet_js_browse(std::string(accept).c_str(), several);
         return true;
     }
     std::optional<std::string> browsed() override { return std::exchange(browsed_, std::nullopt); }

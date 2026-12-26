@@ -446,14 +446,34 @@ def finlet_app(what: int, window: int) -> int:
 # ---- the system ----
 
 
-def ask_open_file(title: str = "", filters: str = "", window: Window | None = None) -> str | None:
-    """Asks the user for a file. `filters`: "Pictures|*.png;*.jpg|All files|*.*"."""
-    p = lib.fin_ask_open(
-        window.number if window is not None else 0, title.encode(), filters.encode()
-    )
+def _ask(what: int, title: str, folder: str, filters: str, window: Window | None) -> list[str]:
+    n = window.number if window is not None else 0
+    p = lib.fin_ask_open(n, what, title.encode(), folder.encode(), filters.encode())
     if p == ffi.NULL:
-        return None
-    return ffi.string(p).decode()
+        return []
+    return ffi.string(p).decode().split("\n")
+
+
+def ask_open_file(
+    title: str = "", filters: str = "", window: Window | None = None, folder: str = ""
+) -> str | None:
+    """Asks the user for a file. `filters`: "Pictures|*.png;*.jpg|All files|*.*". `folder`: where to
+    start; without one the system goes where the user was last."""
+    paths = _ask(lib.FIN_ASK_FILE, title, folder, filters, window)
+    return paths[0] if len(paths) > 0 else None
+
+
+def ask_open_files(
+    title: str = "", filters: str = "", window: Window | None = None, folder: str = ""
+) -> list[str]:
+    """The same for one file or more. Empty: the user gave up."""
+    return _ask(lib.FIN_ASK_FILES, title, folder, filters, window)
+
+
+def ask_folder(title: str = "", window: Window | None = None, folder: str = "") -> str | None:
+    """Asks the user for a folder. A browser has none to give: None."""
+    paths = _ask(lib.FIN_ASK_FOLDER, title, folder, "", window)
+    return paths[0] if len(paths) > 0 else None
 
 
 def ask_save_file(
@@ -462,45 +482,74 @@ def ask_save_file(
     extension: str = "",
     filters: str = "",
     window: Window | None = None,
+    folder: str = "",
 ) -> str | None:
     """Asks the user where to save. A name without an extension gets `extension`."""
     n = window.number if window is not None else 0
-    p = lib.fin_ask_save(n, title.encode(), name.encode(), extension.encode(), filters.encode())
+    p = lib.fin_ask_save(
+        n, title.encode(), folder.encode(), name.encode(), extension.encode(), filters.encode()
+    )
     if p == ffi.NULL:
         return None
     return ffi.string(p).decode()
 
 
-_wait_for_file: list[Callable[[str], None]] = []  # what to call when the user has chosen
+_wait_for_file: list[Callable[[list[str]], None]] = []  # what to call when the user has chosen
 
 
 def _browsed() -> None:
     p = lib.fin_browsed()
     if p == ffi.NULL:
         return
-    path = ffi.string(p).decode()
+    paths = ffi.string(p).decode().split("\n")
     done = _wait_for_file[0]
     _wait_for_file.clear()
-    done(path)
+    done(paths)
 
 
-def open_file(
-    done: Callable[[str], None], title: str = "", filters: str = "", window: Window | None = None
-) -> None:
-    """Asks the user for a file and calls `done` with its path. Works in a browser too, where that
-    is a copy, and comes later. Nothing is called when the user gives up."""
+def _browse(done: Callable[[list[str]], None], filters: str, several: bool) -> bool:
+    """Whether there is a browser that asks."""
     names: list[str] = []
     for i, part in enumerate(filters.split("|")):
         if i % 2 == 1:
             names.extend(part.split(";"))
     accept = "" if "*.*" in names or "*" in names else ",".join(n.replace("*", "") for n in names)
-    if lib.fin_browse(accept.encode()) != 0:
-        _wait_for_file.clear()
-        _wait_for_file.append(done)
+    if lib.fin_browse(accept.encode(), 1 if several else 0) == 0:
+        return False
+    _wait_for_file.clear()
+    _wait_for_file.append(done)
+    return True
+
+
+def open_file(
+    done: Callable[[str], None],
+    title: str = "",
+    filters: str = "",
+    window: Window | None = None,
+    folder: str = "",
+) -> None:
+    """Asks the user for a file and calls `done` with its path. Works in a browser too, where that
+    is a copy, and comes later. Nothing is called when the user gives up."""
+    if _browse(lambda paths: done(paths[0]), filters, False):
         return
-    path = ask_open_file(title, filters, window)
+    path = ask_open_file(title, filters, window, folder)
     if path is not None:
         done(path)
+
+
+def open_files(
+    done: Callable[[list[str]], None],
+    title: str = "",
+    filters: str = "",
+    window: Window | None = None,
+    folder: str = "",
+) -> None:
+    """`open_file` for one file or more."""
+    if _browse(done, filters, True):
+        return
+    paths = ask_open_files(title, filters, window, folder)
+    if len(paths) > 0:
+        done(paths)
 
 
 def save_file(
@@ -510,6 +559,7 @@ def save_file(
     extension: str = "",
     filters: str = "",
     window: Window | None = None,
+    folder: str = "",
 ) -> None:
     """Asks the user where to save, and calls `write` with the path, which writes the file. In a
     browser that is a path of the program's own, and the browser downloads what is there then."""
@@ -518,7 +568,7 @@ def save_file(
         write(path)
         lib.fin_download(path.encode())
         return
-    chosen = ask_save_file(title, name, extension, filters, window)
+    chosen = ask_save_file(title, name, extension, filters, window, folder)
     if chosen is not None:
         write(chosen)
 

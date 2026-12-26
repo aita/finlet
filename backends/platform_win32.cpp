@@ -187,7 +187,7 @@ public:
     Pixels framebuffer_size(WindowId window) const override;
     bool window_shown(WindowId window) const override;
     NativeWindow native(WindowId window) const override;
-    std::optional<std::string> ask_file(const FileDialog &dialog) override;
+    Vector<std::string> ask_files(const FileDialog &dialog) override;
 
     PlatformCapabilities capabilities() const override { return {true, true, true}; }
     void request_clipboard_text(WindowId window) override;
@@ -1207,13 +1207,14 @@ bool Win32::open_url(std::string_view url) {
     return result > 32;
 }
 
-std::optional<std::string> Win32::ask_file(const FileDialog &dialog) {
+Vector<std::string> Win32::ask_files(const FileDialog &dialog) {
+    using Ask = FileDialog::Ask;
     HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    if (FAILED(com) && com != RPC_E_CHANGED_MODE) return std::nullopt;
-    std::optional<std::string> answer;
+    if (FAILED(com) && com != RPC_E_CHANGED_MODE) return {};
+    Vector<std::string> answer;
     {
         ComPtr<IFileDialog> d;
-        CoCreateInstance(dialog.save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+        CoCreateInstance(dialog.ask == Ask::save ? CLSID_FileSaveDialog : CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                          IID_PPV_ARGS(&d.p));
         if (d.p) {
             Vector<std::wstring> texts;
@@ -1224,20 +1225,41 @@ std::optional<std::string> Win32::ask_file(const FileDialog &dialog) {
                 texts.push_back(wide(f.patterns));
                 specs.push_back({texts[texts.size() - 2].c_str(), texts[texts.size() - 1].c_str()});
             }
-            if (!specs.empty()) d->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
+            if (!specs.empty() && dialog.ask != Ask::folder) d->SetFileTypes(static_cast<UINT>(specs.size()), specs.data());
             if (!dialog.title.empty()) d->SetTitle(wide(dialog.title).c_str());
             if (!dialog.file_name.empty()) d->SetFileName(wide(dialog.file_name).c_str());
             if (!dialog.extension.empty()) d->SetDefaultExtension(wide(dialog.extension).c_str());
+            if (!dialog.folder.empty()) {
+                std::wstring folder = wide(dialog.folder);
+                std::replace(folder.begin(), folder.end(), L'/', L'\\');    // (the shell knows only these)
+                ComPtr<IShellItem> at;
+                if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr, IID_PPV_ARGS(&at.p)))) d->SetFolder(at.p);
+            }
             FILEOPENDIALOGOPTIONS options = 0;
             d->GetOptions(&options);
-            d->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
+            options |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR;
+            if (dialog.ask == Ask::folder) options |= FOS_PICKFOLDERS;
+            if (dialog.ask == Ask::open_several) options |= FOS_ALLOWMULTISELECT;
+            d->SetOptions(options);
             Win *w = find(dialog.window);
-            ComPtr<IShellItem> item;
-            PWSTR path = nullptr;
-            if (SUCCEEDED(d->Show(w ? w->hwnd : nullptr)) && SUCCEEDED(d->GetResult(&item.p)) &&
-                SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
-                answer = utf8(path);
+            const auto add = [&answer](IShellItem *item) {
+                PWSTR path = nullptr;
+                if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return;
+                answer.push_back(utf8(path));
                 CoTaskMemFree(path);
+            };
+            if (FAILED(d->Show(w ? w->hwnd : nullptr))) {
+                // (The user gave up.)
+            } else if (dialog.ask == Ask::open_several) {
+                ComPtr<IFileOpenDialog> open;
+                ComPtr<IShellItemArray> items;
+                DWORD count = 0;
+                if (SUCCEEDED(d->QueryInterface(IID_PPV_ARGS(&open.p))) && SUCCEEDED(open->GetResults(&items.p)))
+                    items->GetCount(&count);
+                for (DWORD i = 0; i < count; ++i)
+                    if (ComPtr<IShellItem> item; SUCCEEDED(items->GetItemAt(i, &item.p))) add(item.p);
+            } else if (ComPtr<IShellItem> item; SUCCEEDED(d->GetResult(&item.p))) {
+                add(item.p);
             }
         }
     }

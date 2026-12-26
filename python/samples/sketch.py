@@ -89,7 +89,7 @@ class Sketch:
     # ---- files ----
 
     def open(self) -> None:
-        ui.open_file(self.open_picture, "Open a picture", PICTURES, self.app.main)
+        ui.open_files(self.open_dropped, "Open a picture", PICTURES, self.app.main)
 
     def open_picture(self, path: str) -> None:
         try:

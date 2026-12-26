@@ -238,14 +238,17 @@ const char *fin_key_name(int key);
 /* ---- the system ---- */
 
 /* `filters`: "Pictures|*.png;*.jpg|All files|*.*". NULL when the user gave up. */
-const char *fin_ask_open(int window, const char *title, const char *filters);
-const char *fin_ask_save(int window, const char *title, const char *name, const char *extension, const char *filters);
-/* A browser has no such dialog that waits. There fin_browse asks for a file (`accept`: ".png,.jpg",
- * or "" for any) and returns 1 at once. In some later step fin_browsed gives the path of the copy, one
- * time, and null before. fin_download gives the user a file of the program's own. Elsewhere these
+enum { FIN_ASK_FILE, FIN_ASK_FILES, FIN_ASK_FOLDER };
+/* `folder`: to start in, or "". Files are one per line. */
+const char *fin_ask_open(int window, int what, const char *title, const char *folder, const char *filters);
+const char *fin_ask_save(int window, const char *title, const char *folder, const char *name, const char *extension,
+                         const char *filters);
+/* A browser has no such dialog that waits. There fin_browse asks for a file, or several (`accept`:
+ * ".png,.jpg", or "" for any) and returns 1 at once. In some later step fin_browsed gives the paths of
+ * the copies, one per line, one time, and null before. fin_download gives the user a file of the program's own. Elsewhere these
  * three return 0 and do nothing. */
 int fin_in_browser(void);
-int fin_browse(const char *accept);
+int fin_browse(const char *accept, int several);
 const char *fin_browsed(void);
 int fin_download(const char *path);
 int fin_open_url(const char *url);

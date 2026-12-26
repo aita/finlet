@@ -54,9 +54,16 @@ struct FileFilter {
 
 struct FileDialog {
     WindowId window = 0;             // the one it belongs to
-    bool save = false;
+    enum class Ask : std::uint8_t {
+        open,
+        open_several,
+        save,
+        folder,
+    };
+    Ask ask = Ask::open;
     std::string_view title;          // "": the system's
-    std::string_view file_name;      // to start with
+    std::string_view folder;         // to start in; "": where the user was last
+    std::string_view file_name;      // to start with, when saving
     std::string_view extension;      // added to a name without one, when saving: "png"
     std::span<const FileFilter> filters;
 };
@@ -103,15 +110,21 @@ public:
     virtual bool window_shown(WindowId window) const = 0;
     virtual NativeWindow native(WindowId window) const = 0;
 
-    /* Asks the user for a file; it returns when they answered. UTF-8; none when they gave up. */
-    virtual std::optional<std::string> ask_file(const FileDialog &dialog) = 0;
+    /* Asks the user for files or a folder; it returns when they answered. UTF-8; none when they
+       gave up. More than one only for Ask::open_several. */
+    virtual Vector<std::string> ask_files(const FileDialog &dialog) = 0;
+    std::optional<std::string> ask_file(const FileDialog &dialog) {
+        Vector<std::string> all = ask_files(dialog);
+        return all.empty() ? std::nullopt : std::optional<std::string>(std::move(all.front()));
+    }
 
     /* A browser cannot wait for that answer, nor see the user's files. There `browse` asks for a
-       file (`accept`: ".png,.jpg", or "" for any) and returns at once. When the user has chosen,
-       a copy is among the program's own files, `wake` was called, and `browsed` tells its path,
-       once. `download` gives the user a file of the program's own. Elsewhere they do nothing. */
-    virtual bool browse(std::string_view accept) {
+       file or `several` (`accept`: ".png,.jpg", or "" for any) and returns at once. When the user
+       has chosen, copies are among the program's own files, `wake` was called, and `browsed` tells
+       their paths, one per line, once. `download` gives the user a file of the program's own. Elsewhere they do nothing. */
+    virtual bool browse(std::string_view accept, bool several = false) {
         (void)accept;
+        (void)several;
         return false;
     }
     virtual std::optional<std::string> browsed() { return std::nullopt; }

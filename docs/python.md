@@ -23,9 +23,10 @@ import finlet as ui
   the next frame with `animate()` while something moves.
 - `Shortcut("ctrl+s", f)`; Ctrl is Command on a Mac. `scope=` limits it to when the focus is inside
   a control, `owner=` to a control's window. `MenuBar` makes those of its items.
-- `open_file(done, title, filters)` asks for a file and calls `done(path)`;
-  `save_file(write, title, name, extension, filters)` asks where to save and calls `write(path)`.
-  `ask_open_file` and `ask_save_file` wait for the answer and return it, but not in a browser.
+- `open_file(done, title, filters)` asks for a file and calls `done(path)`; `open_files` for one or
+  more, and calls `done(paths)`; `save_file(write, title, name, extension, filters)` asks where to save
+  and calls `write(path)`. With `folder` they start there. `ask_open_file`, `ask_open_files`,
+  `ask_save_file` and `ask_folder` wait for the answer and return it, but not in a browser.
 - `copy_text`, `open_url`, `load_font`, `decode_font`, `message`, `toast`.
   Load only fonts that you trust: a font file is not checked against a harmful one.
 
@@ -35,7 +36,7 @@ In a browser (`tools/build_web.py`) a program has one window, the page's canvas:
 - `open_window` cannot work, and `app.can_open_windows` is False. Menus, dialogs and docks are drawn
   inside; `InnerWindow` stands for a tool window.
 - Files are copies: `open_file` lets the user choose one, and `save_file` downloads what was written.
-  `ask_open_file` and `ask_save_file` return None.
+  `ask_open_file`, `ask_save_file` and `ask_folder` return None: a page cannot see folders.
 - Text is drawn with the page's own font, and there is no fixed-width one. `load_font` reads a file
   that was built in: `SNAKEHEAD_LINK_FLAGS="--embed-file=font.ttf@/font.ttf"` with `build_web.py`.
 

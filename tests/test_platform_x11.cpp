@@ -546,7 +546,7 @@ TEST(files_and_links_go_to_the_desktops_programs) {
     unsetenv("XDG_CURRENT_DESKTOP");
     const FileFilter filters[] = {{"Images", "*.png;*.jpg"}};
     FileDialog d;
-    d.save = true;
+    d.ask = FileDialog::Ask::save;
     d.title = "Save it";
     d.extension = "png";
     d.filters = filters;
@@ -568,10 +568,35 @@ TEST(files_and_links_go_to_the_desktops_programs) {
     program("zenity", "exit 1");                      // the user gave up
     CHECK(!f.system->ask_file(d).has_value());
     unlink((at + "/said").c_str());
+
+    // Several files, and a folder, from where the program says; with either program.
+    const char *several = "for a in \"$@\"; do echo \"$a\" >> \"$FINLET_SAID\"; done; printf '/a b\\n/c\\n'";
+    program("zenity", several);
+    program("kdialog", several);
+    d = {};
+    d.ask = FileDialog::Ask::open_several;
+    d.folder = "/start";
+    d.file_name = "not used";
+    d.filters = filters;
+    CHECK((f.system->ask_files(d) == Vector<std::string>{"/a b", "/c"}));
+    CHECK(written() == "--file-selection\n--multiple\n--separator=\n\n--filename=/start/\n--file-filter=Images | *.png *.jpg\n");
+    unlink((at + "/said").c_str());
+    setenv("XDG_CURRENT_DESKTOP", "KDE", 1);
+    CHECK((f.system->ask_files(d) == Vector<std::string>{"/a b", "/c"}));
+    CHECK(written() == "--getopenfilename\n/start/\nImages (*.png *.jpg)\n--multiple\n--separate-output\n");
+    unlink((at + "/said").c_str());
+    program("kdialog", "for a in \"$@\"; do echo \"$a\" >> \"$FINLET_SAID\"; done; echo /folder");
+    d.ask = FileDialog::Ask::folder;
+    CHECK(f.system->ask_file(d) == "/folder" && written() == "--getexistingdirectory\n/start/\n");
+    unlink((at + "/said").c_str());
+    unsetenv("XDG_CURRENT_DESKTOP");
+    program("zenity", "for a in \"$@\"; do echo \"$a\" >> \"$FINLET_SAID\"; done; echo /folder");
+    CHECK(f.system->ask_file(d) == "/folder" && written() == "--file-selection\n--directory\n--filename=/start/\n");
+    unlink((at + "/said").c_str());
     CHECK(f.system->open_url("https://example.com/?a=$(b)&c"));
     CHECK(f.until([&] { return written() == "https://example.com/?a=$(b)&c"; }));
     setenv("PATH", path.c_str(), 1);
-    for (const char *name : {"zenity", "xdg-open", "said", "a.png"}) unlink((at + "/" + name).c_str());
+    for (const char *name : {"zenity", "kdialog", "xdg-open", "said", "a.png"}) unlink((at + "/" + name).c_str());
     rmdir(folder);
 }
 

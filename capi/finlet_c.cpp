@@ -332,7 +332,8 @@ ThemeRef theme_of(int n) {
     return n > 0 && static_cast<std::size_t>(n) < context->themes.size() ? context->themes[static_cast<std::size_t>(n)] : nullptr;
 }
 
-const char *ask([[maybe_unused]] int window, [[maybe_unused]] bool save, [[maybe_unused]] const char *title,
+const char *ask([[maybe_unused]] int window, [[maybe_unused]] int what, [[maybe_unused]] const char *title,
+                [[maybe_unused]] const char *folder,
                 [[maybe_unused]] const char *name, [[maybe_unused]] const char *extension,
                 [[maybe_unused]] const char *filters) {
 #if defined(FINLET_C_APP)
@@ -353,15 +354,16 @@ const char *ask([[maybe_unused]] int window, [[maybe_unused]] bool save, [[maybe
     }
     FileDialog d;
     d.window = window_of(window);
-    d.save = save;
+    using Ask = FileDialog::Ask;
+    d.ask = what < 0 ? Ask::save : what == FIN_ASK_FILES ? Ask::open_several : what == FIN_ASK_FOLDER ? Ask::folder : Ask::open;
+    d.folder = view(folder);
     d.title = view(title);
     d.file_name = view(name);
     d.extension = view(extension);
     d.filters = list;
-    if (auto path = context->app->system()->ask_file(d)) {
-        answer = *path;
-        return answer.c_str();
-    }
+    answer.clear();
+    for (const std::string &path : context->app->system()->ask_files(d)) answer += (answer.empty() ? "" : "\n") + path;
+    if (!answer.empty()) return answer.c_str();
 #endif
     return nullptr;
 }
@@ -1090,11 +1092,12 @@ const char *fin_key_name(int key) {
 
 // ---- the system ----
 
-const char *fin_ask_open(int window, const char *title, const char *filters) {
-    return ask(window, false, title, "", "", filters);
+const char *fin_ask_open(int window, int what, const char *title, const char *folder, const char *filters) {
+    return ask(window, std::max(what, 0), title, folder, "", "", filters);
 }
-const char *fin_ask_save(int window, const char *title, const char *name, const char *extension, const char *filters) {
-    return ask(window, true, title, name, extension, filters);
+const char *fin_ask_save(int window, const char *title, const char *folder, const char *name, const char *extension,
+                         const char *filters) {
+    return ask(window, -1, title, folder, name, extension, filters);
 }
 int fin_in_browser(void) {
 #if defined(__EMSCRIPTEN__)
@@ -1103,9 +1106,9 @@ int fin_in_browser(void) {
     return 0;
 #endif
 }
-int fin_browse([[maybe_unused]] const char *accept) {
+int fin_browse([[maybe_unused]] const char *accept, [[maybe_unused]] int several) {
 #if defined(FINLET_C_APP)
-    if (context && context->app) return context->app->system()->browse(view(accept));
+    if (context && context->app) return context->app->system()->browse(view(accept), several != 0);
 #endif
     return 0;
 }

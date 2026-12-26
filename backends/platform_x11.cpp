@@ -156,7 +156,7 @@ public:
     Pixels framebuffer_size(WindowId window) const override;
     bool window_shown(WindowId window) const override;
     NativeWindow native(WindowId window) const override;
-    std::optional<std::string> ask_file(const FileDialog &dialog) override;
+    Vector<std::string> ask_files(const FileDialog &dialog) override;
     std::optional<std::string> answer_of(const Vector<std::string> &command);
 
     PlatformCapabilities capabilities() const override { return {true, true, true}; }
@@ -1714,12 +1714,16 @@ std::optional<std::string> X11::answer_of(const Vector<std::string> &command) {
 }
 
 /* The desktop's own dialog, by the program that shows it: GNOME's zenity or KDE's kdialog. */
-std::optional<std::string> X11::ask_file(const FileDialog &dialog) {
+Vector<std::string> X11::ask_files(const FileDialog &dialog) {
+    using Ask = FileDialog::Ask;
+    const bool save = dialog.ask == Ask::save, folder = dialog.ask == Ask::folder, several = dialog.ask == Ask::open_several;
     const char *desktop = std::getenv("XDG_CURRENT_DESKTOP");
     bool kde = desktop && std::string_view(desktop).find("KDE") != std::string_view::npos;
     if (!on_path(kde ? "kdialog" : "zenity")) kde = !kde;
-    if (!on_path(kde ? "kdialog" : "zenity")) return std::nullopt;
-    std::string filters, name(dialog.file_name);
+    if (!on_path(kde ? "kdialog" : "zenity")) return {};
+    std::string filters, name(dialog.folder);
+    if (!name.empty() && name.back() != '/') name += '/';    // (or zenity takes it for a file)
+    if (save) name += dialog.file_name;
     auto spaced = [](std::string_view patterns) {
         std::string s(patterns);
         std::replace(s.begin(), s.end(), ';', ' ');
@@ -1731,31 +1735,45 @@ std::optional<std::string> X11::ask_file(const FileDialog &dialog) {
             filters.clear();
             for (const FileFilter &f : dialog.filters)
                 filters += (filters.empty() ? "" : "\n") + std::string(f.name) + " (" + spaced(f.patterns) + ")";
-            command = {"kdialog", dialog.save ? "--getsavefilename" : "--getopenfilename", name.empty() ? "." : name};
-            if (!filters.empty()) command.push_back(filters);
+            command = {"kdialog", save ? "--getsavefilename" : folder ? "--getexistingdirectory" : "--getopenfilename",
+                       name.empty() ? "." : name};
+            if (!filters.empty() && !folder) command.push_back(filters);
+            if (several) command.insert(command.end(), {"--multiple", "--separate-output"});
             if (!dialog.title.empty()) command.insert(command.begin() + 1, {"--title", std::string(dialog.title)});
         } else {
             command = {"zenity", "--file-selection"};
             // (zenity 3 replaces a file without asking otherwise; 4 always asks.)
-            if (dialog.save) command.insert(command.end(), {"--save", "--confirm-overwrite"});
+            if (folder) command.push_back("--directory");
+            if (several) command.insert(command.end(), {"--multiple", "--separator=\n"});
+            if (save) command.insert(command.end(), {"--save", "--confirm-overwrite"});
             if (!dialog.title.empty()) command.push_back("--title=" + std::string(dialog.title));
             if (!name.empty()) command.push_back("--filename=" + name);
-            for (const FileFilter &f : dialog.filters)
-                command.push_back("--file-filter=" + std::string(f.name) + " | " + spaced(f.patterns));
+            if (!folder)
+                for (const FileFilter &f : dialog.filters)
+                    command.push_back("--file-filter=" + std::string(f.name) + " | " + spaced(f.patterns));
         }
         std::optional<std::string> answer = answer_of(command);
-        if (!answer || answer->empty()) return std::nullopt;
+        if (!answer || answer->empty()) return {};
+        if (several) {
+            Vector<std::string> all;
+            for (std::size_t at = 0; at < answer->size();) {
+                const std::size_t end = std::min(answer->find('\n', at), answer->size());
+                if (end > at) all.push_back(answer->substr(at, end - at));
+                at = end + 1;
+            }
+            return all;
+        }
         const std::size_t slash = answer->rfind('/');
-        if (!dialog.save || dialog.extension.empty() ||
+        if (!save || dialog.extension.empty() ||
             answer->find('.', slash == std::string::npos ? 0 : slash) != std::string::npos)
-            return answer;
+            return {*answer};
         *answer += "." + std::string(dialog.extension);
-        if (access(answer->c_str(), F_OK) != 0) return answer;
+        if (access(answer->c_str(), F_OK) != 0) return {*answer};
         // The dialog did not know this name, so nobody has asked yet.
         const std::string ask = "\"" + answer->substr(answer->rfind('/') + 1) + "\" exists already. Replace it?";
         if (kde) command = {"kdialog", "--warningyesno", ask};
         else command = {"zenity", "--question", "--no-markup", "--text=" + ask};
-        if (answer_of(command)) return answer;
+        if (answer_of(command)) return {*answer};
         name = std::move(*answer);
     }
 }
