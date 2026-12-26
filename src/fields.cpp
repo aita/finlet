@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
-#include <cstdio>
 #include <numbers>
 
 #include "finlet/form.hpp"
@@ -89,11 +88,8 @@ double degrees(double radians) noexcept { return radians * (180.0 / std::numbers
 std::string number_text(double value, int digits) {
     digits = std::clamp(digits, 0, 100);
     if (digits == 0) value = std::nearbyint(value) + 0.0;    // (no "-0")
-    const int n = std::snprintf(nullptr, 0, "%.*f", digits, value);
-    std::string out(static_cast<std::size_t>(std::max(n, 0)) + 1, '\0');
-    std::snprintf(out.data(), out.size(), "%.*f", digits, value);
-    out.pop_back();
-    return out;
+    char text[512];    // (the longest double has 309 digits before its point)
+    return {text, std::to_chars(text, text + sizeof text, value, std::chars_format::fixed, digits).ptr};
 }
 
 // ---- TextInput ----
