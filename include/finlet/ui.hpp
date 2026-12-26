@@ -17,6 +17,7 @@
 #ifndef FINLET_UI_HPP
 #define FINLET_UI_HPP
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -35,6 +36,24 @@
 #include "finlet/text.hpp"
 
 namespace finlet {
+
+/* Makes and ends the windows that a Ui opens itself, in place of its Platform: App, whose
+   renderer is told of them. */
+class WindowHost {
+public:
+    virtual ~WindowHost() = default;
+    virtual WindowId open_window(const WindowDesc &desc) = 0;
+    virtual void close_window(WindowId window) = 0;
+};
+
+/* What popups.hpp keeps for a Ui, and is told. */
+class Popups {
+public:
+    virtual ~Popups() = default;
+    virtual void frame() = 0;                          // before the frame is laid out
+    virtual void window_left(WindowId window) = 0;     // the user turned from it
+    virtual void window_closed(WindowId window) = 0;   // it was forgotten
+};
 
 class Ui {
 public:
@@ -64,6 +83,23 @@ public:
     bool has_window(WindowId window) const noexcept { return find(window) != nullptr; }
     Vec2 window_size(WindowId window) const noexcept;
     float window_scale(WindowId window) const noexcept;
+
+    /* A new window with its renderer drawing it, or 0; and its end. For popups. */
+    void set_window_host(WindowHost *host) noexcept { host_ = host; }
+    WindowId open_window(const WindowDesc &desc);
+    void close_window(WindowId window);
+
+    // ---- popups ----
+    Popups *popups() const noexcept { return popups_.get(); }
+    void set_popups(std::unique_ptr<Popups> popups) noexcept { popups_ = std::move(popups); }
+
+    // ---- later ----
+    /* Calls `what` in the first frame that is `seconds` after the next one (or after this one,
+       from inside `frame`). Never 0. */
+    std::uint64_t after(double seconds, std::function<void()> what);
+    void cancel_after(std::uint64_t timer) noexcept;
+    /* When `frame` has something to do though no event came. */
+    std::optional<double> next_timer() const noexcept;
 
     // ---- a frame ----
     /* Input, and a window's changes. Whether the UI took it. */
@@ -129,6 +165,19 @@ private:
     void tell_platform(Window &window);
 
     void end_retired();
+    void start_timers() noexcept;
+    void run_timers();
+
+    struct Timer {
+        std::uint64_t id = 0;
+        double wait = 0.0;
+        std::optional<double> due;
+        std::function<void()> what;
+    };
+    Vector<Timer> timers_;
+    std::uint64_t last_timer_ = 0;
+    WindowHost *host_ = nullptr;
+    std::unique_ptr<Popups> popups_;
 
     Platform *platform_;
     Vector<std::unique_ptr<ControlDelegate>> retired_;

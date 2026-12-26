@@ -70,7 +70,58 @@ void Ui::forget_window(WindowId window) {
         return;
     }
     router_.forget_window(window);
-    std::erase_if(windows_, [window](const auto &w) { return w->id == window; });
+    if (std::erase_if(windows_, [window](const auto &w) { return w->id == window; }) && popups_)
+        popups_->window_closed(window);
+}
+
+WindowId Ui::open_window(const WindowDesc &desc) {
+    if (host_) return host_->open_window(desc);
+    if (!platform_) return 0;
+    const WindowId window = platform_->create_window(desc);
+    if (window != 0) set_window(window, vec2(desc.rect.w, desc.rect.h), window_scale(desc.parent));
+    return window;
+}
+void Ui::close_window(WindowId window) {
+    if (host_) {
+        host_->close_window(window);
+    } else if (has_window(window)) {
+        forget_window(window);
+        if (platform_) platform_->destroy_window(window);
+    }
+}
+
+std::uint64_t Ui::after(double seconds, std::function<void()> what) {
+    timers_.push_back({++last_timer_, seconds, std::nullopt, std::move(what)});
+    return last_timer_;
+}
+void Ui::cancel_after(std::uint64_t timer) noexcept {
+    std::erase_if(timers_, [timer](const Timer &t) { return t.id == timer; });
+}
+std::optional<double> Ui::next_timer() const noexcept {
+    std::optional<double> next;
+    for (const Timer &t : timers_) {
+        const double due = t.due.value_or(0.0);
+        if (!next || due < *next) next = due;
+    }
+    return next;
+}
+void Ui::start_timers() noexcept {
+    for (Timer &t : timers_)
+        if (!t.due) t.due = now_ + t.wait;
+}
+void Ui::run_timers() {
+    start_timers();
+    // (By id: one may add and cancel others.)
+    Vector<std::uint64_t> due;
+    for (const Timer &t : timers_)
+        if (*t.due <= now_) due.push_back(t.id);
+    for (std::uint64_t id : due) {
+        const auto at = std::find_if(timers_.begin(), timers_.end(), [id](const Timer &t) { return t.id == id; });
+        if (at == timers_.end()) continue;
+        const std::function<void()> what = std::move(at->what);
+        timers_.erase(at);
+        if (what) what();
+    }
 }
 Vec2 Ui::window_size(WindowId window) const noexcept {
     const Window *w = find(window);
@@ -104,7 +155,9 @@ bool Ui::handle(const Event &event) {
     case EventType::clipboard_image: image_ = event.text; return true;
     default: break;
     }
-    return router_.handle(event);
+    const bool taken = router_.handle(event);
+    if (event.type == EventType::window_blur && popups_) popups_->window_left(event.window);
+    return taken;
 }
 
 const Frame &Ui::frame(double now) {
@@ -120,6 +173,9 @@ const Frame &Ui::frame(double now) {
         else before_.erase(before_.begin() + static_cast<std::ptrdiff_t>(i));
     }
     if (answer_) handle(*std::exchange(answer_, std::nullopt));
+    run_timers();
+    if (popups_) popups_->frame();
+    start_timers();
     router_.update(now);
     fonts_.begin_frame();
     frame_.textures.clear();

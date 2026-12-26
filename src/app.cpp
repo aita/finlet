@@ -10,6 +10,7 @@ App::~App() { end(); }
 
 void App::end() {
     if (system_) system_->set_frame(nullptr, nullptr);
+    ui_->set_window_host(nullptr);
     renderer_.reset();
 }
 
@@ -29,6 +30,7 @@ bool App::open(const WindowDesc &main, RendererKind renderer, AppDelegate *deleg
         fonts.set_glyph_source(system_glyphs());
     }
     add_window(0, 0);
+    ui_->set_window_host(this);
     system_->set_frame(
         [](void *user) {
             auto *app = static_cast<App *>(user);
@@ -123,7 +125,8 @@ bool App::step(double wait) {
     if (!is_open()) return false;
     if (drawing_) return !ended_;    // (from a draw)
     double until = wait;
-    if (std::optional<double> next = ui_->router().next_update()) {
+    for (const std::optional<double> next : {ui_->router().next_update(), ui_->next_timer()}) {
+        if (!next) continue;
         double left = std::max(0.0, *next - now());
         until = until < 0.0 ? left : std::min(until, left);
     }

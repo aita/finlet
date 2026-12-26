@@ -36,7 +36,7 @@ public:
     virtual void frame(double) {}
 };
 
-class App {
+class App : public WindowHost {
 public:
     App();
     ~App();
@@ -50,9 +50,9 @@ public:
 
     /* Another window, or 0. Its roots are shown with Router::add_root(root, window). One with
        a parent stays above it and is closed with it. */
-    WindowId open_window(const WindowDesc &desc);
+    WindowId open_window(const WindowDesc &desc) override;
     /* Closes a window; the main one ends the App. (At the end of the step.) */
-    void close_window(WindowId window);
+    void close_window(WindowId window) override;
 
     /* Waits for something to happen, at most `wait` seconds (below 0: no limit), handles it and
        draws a frame. False when the App has ended. */
