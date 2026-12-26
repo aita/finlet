@@ -67,7 +67,12 @@ void Widget::paint(Painter &p) {
 void Widget::describe(Fields &f) { f.children(*this); }
 
 bool Widget::event(Control &c, const ControlEvent &e) {
-    if (e.phase == Phase::capture) return on_capture(e);
+    if (e.phase == Phase::capture) {
+        if (on_capture(e)) return true;
+        if (!control_) return true;    // it was destroyed
+        // A scroll takes a finger's drag on the way down.
+        return c.kind() == LayoutKind::scroll && ScrollDelegate::event(c, e);
+    }
     if (on_event(e)) return true;
     if (!control_) return true;    // it was destroyed
     if (on_files && (e.kind == ControlEventKind::files_over || e.kind == ControlEventKind::files_leave ||
