@@ -23,6 +23,7 @@ set(FINLET_SOURCES
     src/layout.cpp
     src/paint.cpp
     src/popups.cpp
+    src/panes.cpp
     src/router.cpp
     src/scroll.cpp
     src/shortcut.cpp
@@ -94,6 +95,7 @@ if(FINLET_TESTS)
         tests/test_text.cpp
         tests/test_tree.cpp
         tests/test_ui.cpp
+        tests/test_panes.cpp
         tests/test_widgets.cpp
     )
     add_executable(finlet_tests ${FINLET_TEST_SOURCES})
