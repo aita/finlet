@@ -98,10 +98,14 @@ In a box that does not stretch it, give it a `min_width`.
 `RichText` has parts that look different, and links. They are written with marks, or given one by one:
 
 ```python
-ui.RichText("Some **bold**, *italic*, __underlined__, ~~old~~ and `code`, and [a link](more)", on_link=show)
+ui.RichText(
+    "Some **bold**, *italic*, __underlined__, ~~old~~ and `code`, and [a link](more)", on_link=show
+)
 
 text = ui.RichText()
-text.set_spans([ui.Span("wrnog", underline="wavy", underline_color=0xFF0000FF), ui.Span(" word", bold=True)])
+text.set_spans(
+    [ui.Span("wrnog", underline="wavy", underline_color=0xFF0000FF), ui.Span(" word", bold=True)]
+)
 ```
 
 A backslash before a mark makes it a character. Without `on_link`, a link opens as a URL.
@@ -126,7 +130,7 @@ row is as high as its text needs, and `follow` keeps the end in view while rows 
 ```python
 log = ui.ListView(lines, wrap=True, follow=True)
 lines.append("A line, which may be long")
-log.refresh(len(lines) - 1)      # from that row on; without a number, all of them
+log.refresh(len(lines) - 1)  # from that row on; without a number, all of them
 ```
 
 A class made from `ListView` shows something else than text: it has `count` and `draw_row`, and with `wrap`
@@ -147,8 +151,8 @@ must be destroyed if the program makes many.
 ## Gradients and shadows
 
 ```python
-card.set_gradient([0x5B8DEFFF, 0x7A4FE0FF])                      # from the top down
-card.set_gradient([0xFF8A5CFF, 0xE0468BFF], end=(1.0, 1.0))      # to the bottom right corner
+card.set_gradient([0x5B8DEFFF, 0x7A4FE0FF])  # from the top down
+card.set_gradient([0xFF8A5CFF, 0xE0468BFF], end=(1.0, 1.0))  # to the bottom right corner
 card.set_shadow(0x00000070, blur=20.0, y=8.0)
 ```
 
@@ -172,7 +176,7 @@ in seconds). A program moves a control with `animate`:
 ```python
 card.animate(opacity=1.0, shift=(0.0, 0.0), seconds=0.3)
 card.animate(scale=1.1, ease="spring", on_done=next_card)
-light.animate(opacity=0.3, seconds=0.8, times=0, back=True)     # to and fro, until another animate
+light.animate(opacity=0.3, seconds=0.8, times=0, back=True)  # to and fro, until another animate
 ```
 
 `opacity`, `scale` and `shift` change how it is drawn and where the pointer finds it, not the layout;

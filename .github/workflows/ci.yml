@@ -1,0 +1,54 @@
+# Finlet's build and tests. By hand only for now: the same jobs run locally before a merge.
+name: ci
+
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Nothing from outside, and one C API
+        run: |
+          python tools/check_independent.py
+          python tools/check_capi.py
+      - name: Vulkan's headers
+        run: git clone -q --depth 1 --branch v1.4.341 https://github.com/KhronosGroup/Vulkan-Headers build/vulkan-headers
+      - name: Build (MSVC)
+        run: |
+          cmake -S . -B build/lib -DFINLET_WERROR=ON -DFINLET_SDL3=ON \
+                -DFINLET_VULKAN_HEADERS="$PWD/build/vulkan-headers/include" -DFINLET_NEED_VULKAN=ON
+          cmake --build build/lib --config Debug --parallel
+      - name: Test
+        run: ctest --test-dir build/lib -C Debug --output-on-failure
+      - name: The Python package on CPython
+        run: |
+          python -m pip install cffi
+          cmake -S . -B build/python -DFINLET_WERROR=ON -DFINLET_PYTHON=ON
+          cmake --build build/python --config Release --parallel --target _finlet
+          ctest --test-dir build/python -C Release -R python --output-on-failure
+
+  linux:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang++, g++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test under ASan and UBSan (${{ matrix.compiler }})
+        run: |
+          git clone -q --depth 1 --branch v1.4.341 https://github.com/KhronosGroup/Vulkan-Headers build/vulkan-headers
+          cmake -S . -B build/lib -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=${{ matrix.compiler }} \
+                -DCMAKE_C_COMPILER=${{ matrix.compiler == 'g++' && 'gcc' || 'clang' }} \
+                -DFINLET_WERROR=ON -DFINLET_SANITIZE=ON -DFINLET_SDL3=ON -DSDL_UNIX_CONSOLE_BUILD=ON \
+                -DFINLET_VULKAN_HEADERS="$PWD/build/vulkan-headers/include" -DFINLET_NEED_VULKAN=ON
+          cmake --build build/lib --parallel
+          ctest --test-dir build/lib --output-on-failure
