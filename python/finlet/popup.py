@@ -817,7 +817,11 @@ def message(
             on_answer(-1)
 
     d = Dialog(title, on_cancel=cancelled)
-    d.body.add_child(Label(text, wrap=True).options(width=320.0))
+    said = Label(text)
+    d.body.add_child(said)
+    whole = said.content_size(-1.0)[0]
+    said.wrap = True
+    said.options(min_width=min(whole + 1.0, 320.0))
     names = buttons if buttons is not None else ["OK"]
     for i in range(len(names)):
         d.add_button(names[i], _answer(on_answer, i), primary=i == len(names) - 1)

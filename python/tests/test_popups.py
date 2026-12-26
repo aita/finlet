@@ -167,6 +167,17 @@ def test_dropdown() -> None:
     app.end()
 
 
+def test_a_long_message_wraps() -> None:
+    app = ui.TestApp()
+    d = ui.message("A long text. " * 30)
+    app.frame()
+    app.frame()
+    said = d.body.children[0]
+    assert said.width == 320.0 and said.height > 60.0
+    d.close()
+    app.end()
+
+
 def test_dialog() -> None:
     app = ui.TestApp()
     heard: list[int] = []
@@ -181,6 +192,8 @@ def test_dialog() -> None:
     app.key("enter")
     assert heard == [1] and not d.alive and behind.focused
     ui.message("Again?", on_answer=lambda i: heard.append(i))
+    app.frame()
+    app.frame()
     app.key("escape")
     assert heard == [1, -1]
     t = ui.toast("Saved", 1.0)
@@ -377,6 +390,7 @@ def main() -> None:
     test_popup_windows()
     test_dropdown()
     test_dialog()
+    test_a_long_message_wraps()
     test_tooltip()
     test_panes()
     test_lists()

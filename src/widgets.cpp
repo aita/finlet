@@ -98,8 +98,12 @@ void Label::set_overflow(TextOverflow v) {
     mark();
 }
 Vec2 Label::measure(std::optional<float> width) {
-    const TextBox how = look();
-    if (wrap_) return text_size(ui().fonts(), text_, how, width ? std::optional(std::max(*width, 1.0f)) : std::nullopt);
+    TextBox how = look();
+    if (wrap_) {
+        // (It asks for no width of its own, or it would never have to wrap.)
+        how.wrap = true;
+        return vec2(0.0f, finlet::as<basic::Vec2>(text_size(ui().fonts(), text_, how, width)).y);
+    }
     const auto s = finlet::as<basic::Vec2>(size_of(*this, text_, how));
     return vec2(overflow_ == TextOverflow::ellipsis ? 0.0f : s.x, s.y);
 }

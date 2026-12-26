@@ -422,3 +422,18 @@ TEST(widgets_one_field) {
     CHECK(set_field(scroll, "horizontal", true));
     CHECK_EQ(scroll.children().size(), std::size_t{1});
 }
+
+TEST(widgets_a_label_wraps_in_a_box_that_fills_the_window) {
+    Program p;
+    auto &box = p.root->add<VBox>();
+    box->set_anchor(Anchor::full());
+    auto &label = box.add<Label>("aaaa bbbb cccc dddd eeee ffff gggg hhhh iiii jjjj kkkk llll mmmm nnnn oooo pppp");
+    label.set_wrap(true);
+    auto &below = box.add<Label>("below");
+    p.frame();
+    const auto window = as<basic::Rect>(p.root->control().rect());
+    const auto r = as<basic::Rect>(label->rect()), next = as<basic::Rect>(below->rect());
+    CHECK_EQ(r.w, window.w);
+    CHECK(r.h > next.h * 1.5f);
+    CHECK(next.y >= r.y + r.h);
+}

@@ -804,8 +804,9 @@ Dialog &message(Ui &ui, std::string_view text, std::string_view title, const Vec
         if (on_answer) on_answer(-1);
     });
     Label &said = d.body().add<Label>(text);
+    const float whole = as<basic::Vec2>(said.measure(std::nullopt)).x;
     said.set_wrap(true);
-    said->set_size(vec2(320.0f, 0.0f));
+    said->set_min_size(vec2(std::min(whole + 1.0f, 320.0f), 0.0f));
     Button *last = nullptr;
     for (std::size_t i = 0; i < buttons.size(); ++i)
         last = &d.add_button(
