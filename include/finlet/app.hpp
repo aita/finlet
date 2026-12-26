@@ -4,7 +4,8 @@
  *
  *     finlet::App app;
  *     if (!app.open({.title = "Hello", .rect = {0, 0, 800, 600}})) return 1;
- *     app.ui().router().add_root(root);
+ *     auto &root = finlet::make<finlet::Root>(app.ui());    // (samples/hello.cpp)
+ *     root.show();
  *     while (app.step()) {}
  *
  * It sleeps while nothing happens. `animate` keeps the frames coming.
@@ -43,7 +44,7 @@ public:
     App(const App &) = delete;
     App &operator=(const App &) = delete;
 
-    /* Opens the main window (0), with a renderer and the system's fonts. False when this system
+    /* Opens the main window (0), with a renderer, the system's fonts and Finlet's theme. False when this system
        has no windows, or no renderer works. The delegate, or null, must outlive the App. */
     bool open(const WindowDesc &main, RendererKind renderer = RendererKind::automatic, AppDelegate *delegate = nullptr);
     bool is_open() const noexcept { return renderer_ != nullptr && !ended_; }
@@ -57,7 +58,9 @@ public:
     /* Waits for something to happen, at most `wait` seconds (below 0: no limit), handles it and
        draws a frame. False when the App has ended. */
     bool step(double wait = -1.0);
-    /* What the windows show where nothing is drawn; black before. (After `open`.) */
+    /* The program's theme (theme.hpp), whose panels' colour is then the background. (After `open`.) */
+    void use_theme(ThemeRef theme);
+    /* What the windows show where nothing is drawn. (After `open`.) */
     void set_background(Color c) noexcept;
     /* The next step does not wait. */
     void animate() noexcept { animating_ = true; }

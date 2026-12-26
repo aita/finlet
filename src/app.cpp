@@ -1,4 +1,6 @@
 #include "finlet/app.hpp"
+#include "finlet/theme.hpp"
+#include "finlet/widget.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -31,6 +33,7 @@ bool App::open(const WindowDesc &main, RendererKind renderer, AppDelegate *deleg
     }
     add_window(0, 0);
     ui_->set_window_host(this);
+    use_theme(default_theme(ui_->tree().styles()));
     system_->set_frame(
         [](void *user) {
             auto *app = static_cast<App *>(user);
@@ -59,6 +62,14 @@ void App::close_window(WindowId window) {
     for (Open &w : windows_)
         if (w.id == window) w.closing = true;
     animating_ = true;
+}
+
+void App::use_theme(ThemeRef theme) {
+    if (!is_open()) return;
+    ui_->tree().set_default_theme(std::move(theme));
+    auto &panel = make<Panel>(*ui_);
+    set_background(panel.color("background"));
+    panel.destroy();
 }
 
 void App::set_background(Color c) noexcept {

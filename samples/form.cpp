@@ -12,7 +12,6 @@
 
 #include "finlet/app.hpp"
 #include "finlet/form.hpp"
-#include "finlet/theme.hpp"
 
 namespace {
 
@@ -49,16 +48,12 @@ int main(int count, char **arguments) {
     finlet::App app;
     if (!app.open({.title = "A form", .rect = {0, 0, 640, 360}})) return 1;
     finlet::Ui &ui = app.ui();
-    ui.tree().set_default_theme(finlet::default_theme(ui.tree().styles()));
 
     finlet::Form form = finlet::load_form(ui, text);
     if (!form) {
         std::fprintf(stderr, "%s\n", form.error.c_str());
         return 1;
     }
-    auto &panel = finlet::make<finlet::Panel>(ui);    // (for the theme's colour)
-    app.set_background(panel.color("background"));
-    panel.destroy();
     auto &root = finlet::make<finlet::Root>(ui);
     root.add_child(*form.root);
     root.show();
