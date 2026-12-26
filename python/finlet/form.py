@@ -1422,7 +1422,7 @@ def _make_collapsing(f: Fields) -> Control:
 
 def _save_collapsing(c: Control, f: Fields) -> None:
     if isinstance(c, Collapsing):
-        f.put("text", c.header.text)
+        f.put("text", c.text)
         f.put("open", c.is_open)
         f.put_controls(c.body.children)
 
@@ -1446,12 +1446,12 @@ def _make_inner(f: Fields) -> Control:
 def _save_inner(c: Control, f: Fields) -> None:
     if isinstance(c, InnerWindow):
         f.put("title", c.title)
-        f.put("resizable", len(c.edges) > 0)
+        f.put("resizable", c.resizable)
         f.put("collapsible", c.collapsible)
         f.put("folded", c.folded)
-        width, height = c._two(lib.FIN_SIZE)
+        width, height = c.open_size
         f.put_number("width", width)
-        f.put_number("height", c._height if c.folded else height)
+        f.put_number("height", height)
         f.put_controls(c.body.children)
 
 

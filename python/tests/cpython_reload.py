@@ -37,6 +37,13 @@ main()
 time = [0.0]
 failed: list[Exception] = []
 steps: list[Generator[None, None, None]] = []
+toasts: list[tuple[str, Control]] = []
+show_toast = reload.toast
+
+
+def heard_toast(text: str, seconds: float) -> Control:
+    toasts.append((text, show_toast(text, seconds)))
+    return toasts[-1][1]
 
 
 def open_test(
@@ -112,7 +119,8 @@ def live(folder: Path) -> Generator[None, None, None]:
     part.write_text("TEXT = \n")
     yield
     yield
-    assert before.alive and any("part.py, line 1" in t for t in texts())
+    assert before.alive and len(toasts) == 1
+    assert toasts[0][0].startswith("part.py, line 1") and toasts[0][1].alive
     # An error while it starts is shown in the window, until the next save.
     part.write_text("TEXT = 1 / 0\n")
     yield
@@ -127,6 +135,7 @@ def live(folder: Path) -> Generator[None, None, None]:
 def main() -> None:
     App.__init__ = open_test  # type: ignore[method-assign]
     App.step = step_test  # type: ignore[method-assign]
+    reload.toast = heard_toast
     with tempfile.TemporaryDirectory() as folder:
         run(Path(folder), live)
     print("reload: ok")

@@ -20,21 +20,20 @@ W *part(Ui &ui, ControlId id) noexcept {
 }
 
 /* A style value of a part, in states of the program's choice. */
-float number_of(const Widget &w, std::string_view value, float fallback, std::string_view part, StateMask states) {
-    Styles &names = w.ui().styles();
-    return w.control().style(names.find(value), names.find(part), states).value_or(fallback);
+float number_of(const Control &c, std::string_view value, float fallback, std::string_view part, StateMask states) {
+    Styles &names = *c.tree().styles();
+    return c.style(names.find(value), names.find(part), states).value_or(fallback);
 }
-Color color_of(const Widget &w, std::string_view value, Color fallback, std::string_view part, StateMask states) {
-    Styles &names = w.ui().styles();
-    return w.control().color_now(names.find(value), names.find(part), states).value_or(fallback);
+Color color_of(const Control &c, std::string_view value, Color fallback, std::string_view part, StateMask states) {
+    Styles &names = *c.tree().styles();
+    return c.color_now(names.find(value), names.find(part), states).value_or(fallback);
 }
 bool nothing(Color c) noexcept {
     const auto b = as<basic::Color>(c);
     return (b.r | b.g | b.b | b.a) == 0;
 }
-TextBox text_look(const Widget &w, std::string_view part, StateMask states) {
-    DrawList none;
-    TextBox t = Painter(none, w.ui().fonts()).text_style(w.control(), w.ui().styles().find(part), states);
+TextBox text_look(Painter &p, const Control &c, std::string_view part, StateMask states) {
+    TextBox t = p.text_style(c, c.tree().styles()->find(part), states);
     t.y = TextAlign::center;
     return t;
 }
@@ -70,14 +69,14 @@ bool Divider::on_event(const ControlEvent &e) {
 void Divider::paint(Painter &p) {
     Widget *up = parent();
     Split *split = up ? up->as<Split>() : nullptr;
-    draw_divider(p, *this, !split || split->direction() == Direction::row);
+    draw_divider(p, control(), !split || split->direction() == Direction::row);
 }
 
-void draw_divider(Painter &p, const Widget &of, bool upright) {
-    const auto r = finlet::as<basic::Rect>(of->rect());
-    p.box(of.control(), rect(0.0f, 0.0f, r.w, r.h), of.ui().styles().find("divider"));
-    const float line = of->states() & (state::hover | state::held) ? 3.0f : 1.0f;
-    const Color c = of.color("border_color", rgba8(0, 0, 0, 0), "divider");
+void draw_divider(Painter &p, const Control &of, bool upright) {
+    const auto r = finlet::as<basic::Rect>(of.rect());
+    p.box(of, rect(0.0f, 0.0f, r.w, r.h), of.tree().styles()->find("divider"));
+    const float line = of.states() & (state::hover | state::held) ? 3.0f : 1.0f;
+    const Color c = color_of(of, "border_color", rgba8(0, 0, 0, 0), "divider", of.states());
     if (upright) p.fill_rect(rect((r.w - line) * 0.5f, 0.0f, line, r.h), c);
     else p.fill_rect(rect(0.0f, (r.h - line) * 0.5f, r.w, line), c);
 }
@@ -85,17 +84,20 @@ void draw_divider(Painter &p, const Widget &of, bool upright) {
 Split::Split(Ui &ui, Direction direction) : Is(ui, LayoutKind::custom, "Split"), direction_(direction) {
     control().set_takes_pointer(false);
 }
-Widget *Split::widget_of(ControlId id) const noexcept { return Widget::of(ui().tree().get(id)); }
-bool Split::add_pane(Widget &pane, double weight, double size) {
-    if (!alive() || !pane.alive()) return false;
+Control *Split::inside(ControlId id) const noexcept {
+    Control *c = ui().tree().get(id);
+    return c && alive() && c->parent() == &control() ? c : nullptr;
+}
+bool Split::add_pane(Control &pane, double weight, double size) {
+    if (!alive()) return false;
     if (!panes_.empty()) {
         Divider &d = make<Divider>(ui(), direction_, dividers_.size());
         dividers_.push_back(d.id());
         add_child(d);
     }
-    if (!add_child(pane)) {
+    if (!ui().tree().add_child(control(), pane)) {
         if (!panes_.empty()) {
-            if (Widget *d = widget_of(dividers_.back())) d->destroy();
+            if (Control *d = inside(dividers_.back())) ui().tree().destroy(*d);
             dividers_.pop_back();
         }
         return false;
@@ -106,19 +108,33 @@ bool Split::add_pane(Widget &pane, double weight, double size) {
 Vector<Widget *> Split::panes() const {
     Vector<Widget *> out;
     for (const Pane &p : panes_)
-        if (Widget *w = widget_of(p.id)) out.push_back(w);
+        if (Widget *w = Widget::of(inside(p.id))) out.push_back(w);
     return out;
 }
 Vector<double> Split::weights() const {
     Vector<double> out;
     for (const Pane &p : panes_)
-        if (widget_of(p.id)) out.push_back(p.weight);
+        if (inside(p.id)) out.push_back(p.weight);
     return out;
 }
+Vector<double> Split::sizes() const {
+    Vector<double> out;
+    for (const Pane &p : panes_)
+        if (inside(p.id)) out.push_back(p.size);
+    return out;
+}
+bool Split::set_pane(std::size_t i, double weight, double size) {
+    prune();
+    if (i >= panes_.size()) return false;
+    panes_[i].weight = weight;
+    panes_[i].size = size;
+    mark();
+    return true;
+}
 void Split::prune() {
-    std::erase_if(panes_, [&](const Pane &p) { return !widget_of(p.id); });
+    std::erase_if(panes_, [&](const Pane &p) { return !inside(p.id); });
     while (!dividers_.empty() && dividers_.size() >= panes_.size()) {
-        if (Widget *d = widget_of(dividers_.back())) d->destroy();
+        if (Control *d = inside(dividers_.back())) ui().tree().destroy(*d);
         dividers_.pop_back();
     }
 }
@@ -127,9 +143,9 @@ Vec2 Split::measure(std::optional<float>) {
     float w = 0.0f, h = 0.0f;
     std::size_t n = 0;
     for (const Pane &pane : panes_) {
-        Widget *c = widget_of(pane.id);
+        Control *c = inside(pane.id);
         if (!c) continue;
-        const auto size = finlet::as<basic::Vec2>(c->control().min_size());
+        const auto size = finlet::as<basic::Vec2>(c->min_size());
         const float between = n++ ? line : 0.0f;
         if (direction_ == Direction::row) {
             w += size.x + between;
@@ -158,7 +174,7 @@ void Split::place(Rect content) {
             weight += pane.weight;
             continue;
         }
-        const auto needs = finlet::as<basic::Vec2>(widget_of(pane.id)->control().min_size());
+        const auto needs = finlet::as<basic::Vec2>(inside(pane.id)->min_size());
         const float size = pane.size >= 0.0 ? static_cast<float>(pane.size) : (row ? needs.x : needs.y);
         shown_[i] = std::min(size, std::max(room - fixed, 0.0f));
         fixed += shown_[i];
@@ -170,11 +186,11 @@ void Split::place(Rect content) {
     float at = row ? in.x : in.y;
     for (std::size_t i = 0; i < n; ++i) {
         if (i > 0) {
-            if (Widget *d = widget_of(dividers_[i - 1]))
-                tree.place_rounded(d->control(), row ? rect(at, in.y, line, in.h) : rect(in.x, at, in.w, line));
+            if (Control *d = inside(dividers_[i - 1]))
+                tree.place_rounded(*d, row ? rect(at, in.y, line, in.h) : rect(in.x, at, in.w, line));
             at += line;
         }
-        tree.place_rounded(widget_of(panes_[i].id)->control(),
+        tree.place_rounded(*inside(panes_[i].id),
                            row ? rect(at, in.y, shown_[i], in.h) : rect(in.x, at, in.w, shown_[i]));
         at += shown_[i];
     }
@@ -195,6 +211,7 @@ void Split::drag(std::size_t i, float by) {
 }
 void Split::describe(Fields &f) {
     f.choice("direction", direction_, direction_names);
+    if (f.single()) return mark();
     Vector<double> weights, sizes;
     Vector<Widget *> list;
     bool weighted = false, sized = false;
@@ -228,6 +245,10 @@ TabPage::TabPage(Ui &ui, std::string_view heading, Widget *content, std::functio
 void TabPage::describe(Fields &f) {
     f.leave_out("visible");    // the Tabs decide it
     f.text("title", title);
+    if (f.single()) {
+        if (Widget *up = parent()) up->control().mark_layout();
+        return;
+    }
     f.children(*this);
 }
 
@@ -250,24 +271,25 @@ int tab_at(const Vector<TabSpot> &spots, float x) noexcept {
         if (x >= spots[i].x && x < spots[i].x + spots[i].width) return static_cast<int>(i);
     return -1;
 }
-void draw_tabs(Painter &p, const Widget &of, const Vector<TabPage *> &pages, const Vector<TabSpot> &spots, int selected,
+void draw_tabs(Painter &p, const Control &of, const Vector<TabPage *> &pages, const Vector<TabSpot> &spots, int selected,
                float top) {
-    Styles &names = of.ui().styles();
-    const float w = static_cast<float>(of->rect().w);
-    p.box(of.control(), rect(0.0f, 0.0f, w, top), names.find("strip"));
-    const Color line = of.color("border_color", rgba8(0, 0, 0, 0), "strip");
+    Styles &names = *of.tree().styles();
+    const StateMask now = of.states();
+    const float w = static_cast<float>(of.rect().w);
+    p.box(of, rect(0.0f, 0.0f, w, top), names.find("strip"));
+    const Color line = color_of(of, "border_color", rgba8(0, 0, 0, 0), "strip", now);
     p.fill_rect(rect(0.0f, top - 1.0f, w, 1.0f), line);
-    const float mark = of.number("tab_line", 2.0f);    // of the chosen one, above or below
-    const bool low = of.number("tab_line_low") > 0.0f;
-    const float gap = of.number("tab_gap", 1.0f);      // a line between them
+    const float mark = number_of(of, "tab_line", 2.0f, {}, now);    // of the chosen one, above or below
+    const bool low = number_of(of, "tab_line_low", 0.0f, {}, now) > 0.0f;
+    const float gap = number_of(of, "tab_gap", 1.0f, {}, now);      // a line between them
     const StateMask chosen = names.declare_state("selected");
     for (std::size_t i = 0; i < spots.size() && i < pages.size(); ++i) {
         const float x = spots[i].x, tw = spots[i].width;
         const bool is_chosen = static_cast<int>(i) == selected;
         const StateMask states = is_chosen ? chosen : state::none;
         // (Their borders lie on each other, not side by side.)
-        p.box(of.control(), rect(x, 0.0f, gap > 0.0f ? tw : tw + 1.0f, top), names.find("tab"), states);
-        TextBox look = shortened(text_look(of, "tab", states));
+        p.box(of, rect(x, 0.0f, gap > 0.0f ? tw : tw + 1.0f, top), names.find("tab"), states);
+        TextBox look = shortened(text_look(p, of, "tab", states));
         look.x = TextAlign::center;
         const float cross = pages[i]->on_close ? 14.0f : 0.0f;
         if (is_chosen) {
@@ -379,12 +401,16 @@ void Tabs::paint(Painter &p) {
     const float w = width();
     p.box(control(), bounds());
     const float top = number("tab_height", 28.0f);
-    draw_tabs(p, *this, pages(), tab_places(), selected_, top);
+    draw_tabs(p, control(), pages(), tab_places(), selected_, top);
     p.focus_ring(control(), rect(0.0f, 0.0f, w, top));
 }
 void Tabs::describe(Fields &f) {
     int selected = selected_;
     f.whole("selected", selected);
+    if (f.single()) {
+        if (selected != selected_) set_selected(selected);
+        return;
+    }
     Vector<Widget *> list;
     if (!f.reading()) list = children();
     f.widgets("children", list);
@@ -467,6 +493,11 @@ void Collapsing::describe(Fields &f) {
     bool open = open_;
     f.text("text", text);
     f.flag("open", open);
+    if (f.single()) {
+        if (text != text_) set_text(text);
+        if (open != open_) set_open(open);
+        return;
+    }
     Vector<Widget *> list;
     VBox *inside = part<VBox>(ui(), body_);
     if (!f.reading() && inside) list = inside->children();
@@ -630,7 +661,7 @@ const FrameButton *InnerWindow::last_button() const noexcept { return part<Frame
 Color InnerWindow::title_color() const {
     if (!alive()) return rgba8(0, 0, 0, 0);
     if (control().z() == front_z()) return look("bar").color;
-    return color_of(*this, "text_color", rgba8(0, 0, 0, 0), "bar", state::disabled);
+    return color_of(control(), "text_color", rgba8(0, 0, 0, 0), "bar", state::disabled);
 }
 float InnerWindow::buttons_width() const {
     const int n = (collapsible_ ? 1 : 0) + (on_close ? 1 : 0);
@@ -781,6 +812,20 @@ void InnerWindow::describe(Fields &f) {
     f.flag("folded", folded);
     f.number("width", size.x);
     f.number("height", size.y);
+    if (f.single()) {
+        if (title != title_) set_title(title);
+        set_resizable(sizable);
+        if (folds != collapsible_) set_collapsible(folds);
+        fold(folded);
+        if (f.reading() && f.has("width") && !control().set_size(vec2(size.x, static_cast<float>(control().size().y))))
+            return f.fail("width", "a control cannot have that");
+        if (f.reading() && f.has("height")) {
+            if (!folded_ && !control().set_size(vec2(static_cast<float>(control().size().x), size.y)))
+                return f.fail("height", "a control cannot have that");
+            height_ = size.y;
+        }
+        return;
+    }
     Vector<Widget *> list;
     if (VBox *inside = part<VBox>(ui(), body_); inside && !f.reading()) list = inside->children();
     f.widgets("children", list);
@@ -806,19 +851,18 @@ ZoomView::ZoomView(Ui &ui, Widget *content, double zoom, double from, double to)
     control().set_clips(true);
     if (content) set_content(*content);
 }
-Widget *ZoomView::content() const {
-    const Vector<Widget *> inside = children();
-    return inside.empty() ? nullptr : inside.front();
+Control *ZoomView::shown() const noexcept {
+    return alive() && !control().children().empty() ? control().children().front() : nullptr;
 }
-void ZoomView::set_content(Widget &content) {
-    Widget *old = this->content();
-    if (old == &content || !add_child(content, 0)) return;
-    if (old) old->destroy();
-    content->set_pivot(vec2(0.0f, 0.0f));
-    content->set_scale(static_cast<float>(zoom_));
+void ZoomView::set_content(Control &content) {
+    Control *old = shown();
+    if (!alive() || old == &content || !ui().tree().add_child(control(), content, 0)) return;
+    if (old) ui().tree().destroy(*old);
+    content.set_pivot(vec2(0.0f, 0.0f));
+    content.set_scale(static_cast<float>(zoom_));
 }
 void ZoomView::moved() {
-    if (Widget *c = content()) c->control().set_scale(static_cast<float>(zoom_));
+    if (Control *c = shown()) c->set_scale(static_cast<float>(zoom_));
     mark();
 }
 void ZoomView::move_view(double x, double y) {
@@ -835,10 +879,10 @@ void ZoomView::zoom_at(double zoom, double x, double y) {
     moved();
 }
 void ZoomView::place(Rect) {
-    Widget *c = content();
+    Control *c = shown();
     if (!c) return;
-    const auto size = finlet::as<basic::Vec2>(c->control().min_size());
-    ui().tree().place_rounded(c->control(),
+    const auto size = finlet::as<basic::Vec2>(c->min_size());
+    ui().tree().place_rounded(*c,
                               rect(static_cast<float>(view_x_), static_cast<float>(view_y_), size.x, size.y));
 }
 bool ZoomView::on_event(const ControlEvent &e) {
@@ -873,8 +917,13 @@ void ZoomView::describe(Fields &f) {
     f.number("most", most);
     f.number("view_x", x);
     f.number("view_y", y);
-    if (!f.reading()) return f.children(*this);
+    if (!f.reading() && !f.single()) return f.children(*this);
     if (!(zoom > 0.0)) return f.fail("zoom", "a zoom is above 0");
+    if (f.single()) {
+        if (!f.reading() || (zoom == zoom_ && x == view_x_ && y == view_y_)) return;
+        zoom_ = zoom;
+        return move_view(x, y);
+    }
     zoom_ = zoom;
     Vector<Widget *> inside;
     f.widgets("children", inside);

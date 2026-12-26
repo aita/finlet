@@ -231,6 +231,20 @@ def test_panes() -> None:
     app.pointer("up", 102.0, 100.0)
     app.frame()
     assert abs(a.width - 100.0) < 0.01 and abs(b.width - 300.0) < 0.01
+    moved: list[int] = []
+    s.on_change = lambda: moved.append(1)
+    c = ui.Panel()
+    s.add_pane(c, 0.0, 53.0)
+    s.set_pane(0, 1.0)
+    s.set_pane(1, 1.0)
+    app.frame()
+    assert s.panes == [a, b, c] and s.shown_sizes == [170.0, 170.0, 53.0] and s.sizes[2] == 53.0
+    s.drag(1, 9.0)
+    app.frame()
+    assert moved == [1] and c.width == 44.0 and s.weights[2] == 0.0
+    b.destroy()
+    app.frame()
+    assert s.panes == [a, c] and c.x == a.width + 7.0
     s.destroy()
     heard: list[int] = []
     tabs = ui.Tabs(lambda i: heard.append(i)).options(anchor="full")
@@ -246,8 +260,17 @@ def test_panes() -> None:
     assert heard == [1] and second.visible and tabs.page is second
     app.click(x + w - 10.0, 10.0)
     assert heard == [1, -1]
+    second.on_close = None
+    app.click(x + w - 20.0, 10.0)
+    assert heard == [1, -1]
+    before = tabs.add_page(ui.TabPage("Before"), 0)
+    assert tabs.pages == [before, first, second] and tabs.page is second and tabs.selected == 2
+    second.title = "A longer title"
+    app.frame()
+    assert tabs.tab_places()[2][1] > w
+    tabs.remove_page(before)
     tabs.remove_page(second)
-    assert tabs.page is first and first.visible
+    assert tabs.page is first and first.visible and tabs.pages == [first]
     app.end()
 
 

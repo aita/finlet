@@ -140,6 +140,10 @@ def test_collapsing() -> None:
     assert fold.is_open and inside.shown and below.y > y and heard == [True]
     app.key("left")
     assert not fold.is_open and heard == [True, False]
+    fold.is_open = True
+    fold.text = "Less"
+    app.frame()
+    assert inside.shown and heard == [True, False] and fold.body.children == [inside]
     app.end()
 
 
@@ -240,6 +244,15 @@ def test_inner_window_stays_inside() -> None:
     w.fold(False)
     app.frame()
     assert w.rect == (0.0, 120.0, 120.0, 80.0)
+    # Folded before anything was laid out, it keeps its width.
+    early = ui.InnerWindow("E", ui.Label("three"), width=110.0, height=70.0)
+    early.fold(True)
+    floor.add(early)
+    app.frame()
+    assert early.width == 110.0 and early.folded and early.open_size == (110.0, 70.0)
+    early.fold(False)
+    app.frame()
+    assert early.height == 70.0
     # In a row it has no place of its own.
     row = ui.HBox().options(min_width=50.0)
     row.add(ui.InnerWindow("R", ui.Label("two"), width=90.0))
@@ -268,6 +281,9 @@ def test_zoom_view() -> None:
     assert (v.view_x, v.view_y) == (110.0, 70.0)
     app.pointer("wheel", 110.0, 70.0, wheel=1.0)
     assert v.zoom > 2.0 and near(v.view_x, 110.0, 0.01)
+    v.most = 3.0
+    v.zoom_at(50.0, 0.0, 0.0)
+    assert v.zoom == 3.0 and v.content is box and box.alive
     app.end()
 
 

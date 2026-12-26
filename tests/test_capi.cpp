@@ -467,12 +467,69 @@ TEST(c_api_menus) {
 
     told.clear();
     const long long asked = fin_widget_new("Dialog", 0, 8);
-    CHECK(fin_dialog_part(asked, FIN_DIALOG_BODY) && !fin_dialog_part(d, FIN_DIALOG_BODY));
+    CHECK(fin_widget_part(asked, FIN_PART_BODY) && !fin_widget_part(d, FIN_PART_BODY));
     CHECK(fin_widget_set_text(asked, "title", "Sure?") && fin_popup_open(asked, 0) && fin_widget_do(asked, "cancel", 0));
     CHECK(told.size() == 1 && !fin_control_exists(asked) && !fin_popup_open(asked, 0));
     const long long said = fin_toast("Saved", 1.0, 0);
     CHECK(fin_control_exists(said) && fin_set_tooltip(d, "tip") && !fin_set_tooltip(0, "tip"));
     fin_menu_callback(nullptr);
+    fin_widget_callback(nullptr);
+}
+
+TEST(c_api_panes) {
+    Program p;
+    told.clear();
+    fin_widget_callback(on_told);
+    const auto panel = [] { return fin_control_new(FIN_LAYOUT_PLACE, 0, 0); };
+    const long long split = fin_widget_new("Split", 0, 1), a = panel(), b = panel();
+    fin_root_add(split, 0);
+    fin_set(split, FIN_SIZE, 207, 100, 0, 0);
+    CHECK(fin_split_add(split, a, 1, -1) && fin_split_add(split, b, 0, 60) && !fin_split_add(split, 0, 1, -1));
+    fin_test_frame(0);
+    CHECK(fin_split_get(split, 1, FIN_PANE_SHOWN) == 60.0 && fin_split_get(split, 1, FIN_PANE_WEIGHT) == 0.0);
+    CHECK(fin_split_drag(split, 0, -10.0f) && told.size() == 1 && fin_split_get(split, 1, FIN_PANE_SIZE) == 70.0);
+    CHECK(fin_split_set(split, 1, 0, 40) && !fin_split_set(split, 2, 1, -1) && !fin_split_drag(split, -1, 1.0f));
+    CHECK(fin_split_get(split, 9, FIN_PANE_SHOWN) == 0.0 && fin_split_get(a, 0, FIN_PANE_SIZE) == 0.0);
+    fin_control_destroy(a);
+    fin_test_frame(0);
+    CHECK(fin_split_get(split, 0, FIN_PANE_SHOWN) == 40.0);
+    // Reading or setting one field leaves the panes alone.
+    CHECK(fin_widget_set_text(split, "direction", "column") && fin_split_get(split, 0, FIN_PANE_SIZE) == 40.0);
+
+    told.clear();
+    const long long tabs = fin_widget_new("Tabs", 0, 2);
+    const long long one = fin_widget_new("TabPage", 0, 3), two = fin_widget_new("TabPage", 0, 4);
+    fin_root_add(tabs, 0);
+    CHECK(fin_widget_set_text(one, "title", "One") && fin_closable(two, 1) && !fin_closable(tabs, 1));
+    CHECK(fin_tabs_add(tabs, two, -1) && fin_tabs_add(tabs, one, 0) && !fin_tabs_add(tabs, b, -1));
+    CHECK(fin_widget_get(tabs, "selected") == 1.0 && fin_widget_do(tabs, "choose", 0) && told.size() == 1);
+    CHECK(fin_tabs_spot(tabs, 1).x == fin_tabs_spot(tabs, 0).y && fin_tabs_spot(tabs, 2).y == 0.0f);
+    fin_set(tabs, FIN_SIZE, 1000, 100, 0, 0);
+    fin_test_frame(0);
+    const long long both[] = {one, two};
+    CHECK(fin_tab_spot(tabs, both, 2, 1000, 1).x == fin_tabs_spot(tabs, 1).x && fin_tab_spot(b, nullptr, 2, 9, 0).y == 0.0f);
+    fin_draw_tabs(tabs, both, 2, 0, 28, 100);    // (nothing is drawn now)
+    fin_draw_divider(tabs, 1);
+    CHECK(fin_tabs_remove(tabs, one) && !fin_control_exists(one) && fin_widget_get(tabs, "selected") == 0.0);
+
+    told.clear();
+    const long long fold = fin_widget_new("Collapsing", 0, 5);
+    CHECK(fin_widget_part(fold, FIN_PART_HEADER) && fin_widget_part(fold, FIN_PART_BODY) && !fin_widget_part(fold, FIN_PART_BUTTONS));
+    CHECK(fin_widget_do(fold, "toggle", 0) && fin_widget_get(fold, "open") == 1.0 && told.size() == 1);
+
+    const long long inner = fin_widget_new("InnerWindow", 0, 6), body = fin_widget_part(inner, FIN_PART_BODY);
+    fin_root_add(inner, 0);
+    fin_set(inner, FIN_SIZE, 150, 100, 0, 0);
+    CHECK(fin_closable(inner, 1) && fin_widget_set(inner, "folded", 1) && fin_widget_get(inner, "height") == 100.0);
+    CHECK(fin_widget_set(inner, "height", 120) && fin_widget_set(inner, "folded", 0) && fin_get(inner, FIN_SIZE).b == 120.0f);
+    CHECK(fin_widget_set_text(inner, "title", "W") && fin_widget_part(inner, FIN_PART_BODY) == body && fin_control_exists(body));
+    CHECK(fin_widget_do(inner, "front", 0) && fin_inner_pull(inner, 1, 0, 10, 0) && !fin_inner_pull(fold, 1, 0, 10, 0));
+
+    const long long zoom = fin_widget_new("ZoomView", 0, 7), first = panel(), then = panel();
+    CHECK(fin_zoom_show(zoom, first) && fin_zoom_show(zoom, then) && !fin_control_exists(first));
+    CHECK(fin_zoom_at(zoom, 2, 10, 0) && fin_widget_get(zoom, "zoom") == 2.0 && fin_widget_get(zoom, "view_x") == -10.0);
+    CHECK(fin_widget_set(zoom, "view_y", 5) && fin_widget_get(zoom, "view_x") == -10.0 && fin_control_exists(then));
+    CHECK(!fin_widget_set(zoom, "zoom", 0) && fin_widget_get(zoom, "zoom") == 2.0);
     fin_widget_callback(nullptr);
 }
 

@@ -233,7 +233,7 @@ class Immediate:
         c = s.control
         if not isinstance(c, Collapsing):
             raise TypeError("not a collapsing")
-        c.header.text = text
+        c.text = text
         c.on_change = _bool_marker(s)
         self._touch(s)
         scope = self._inside(s, c.body)

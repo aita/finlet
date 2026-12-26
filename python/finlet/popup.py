@@ -427,8 +427,8 @@ class Dialog(Control):
         super().__init__(kind="Dialog")
         self.on_cancel = on_cancel
         self.told_late = True
-        self.body = VBox(given=lib.fin_dialog_part(self.id, lib.FIN_DIALOG_BODY))
-        self.buttons = HBox(given=lib.fin_dialog_part(self.id, lib.FIN_DIALOG_BUTTONS))
+        self.body = VBox(given=lib.fin_widget_part(self.id, lib.FIN_PART_BODY))
+        self.buttons = HBox(given=lib.fin_widget_part(self.id, lib.FIN_PART_BUTTONS))
         put_text(self.id, "title", title)
         self.take_part(self.body)
         self.take_part(self.buttons)

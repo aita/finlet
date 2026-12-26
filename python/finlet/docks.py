@@ -22,6 +22,7 @@ from finlet.control import (
     UIEvent,
     adopt,
     give_state,
+    no_calls,
     setup,
 )
 from finlet.panes import TabPage, draw_divider, draw_tabs, tab_at, tab_spots
@@ -80,7 +81,9 @@ class DockPanel(TabPage):
         if "\n" in self.key or "\r" in self.key:
             raise ValueError("a panel's key is one line")
         if closable:
-            self.on_close = self.close
+            self.on_close = lambda: self.close()
+        if type(self) is DockPanel:
+            no_calls(self.id)
 
     def close(self) -> None:
         """Hides it, as its cross does."""
@@ -219,7 +222,7 @@ class DockStack(Control):
 
     def tab_places(self) -> list[tuple[float, float]]:
         """Each tab's x and width."""
-        return tab_spots(self.text_look("tab"), self.pages, max(self.width - 22.0, 0.0))
+        return tab_spots(self, self.pages, max(self.width - 22.0, 0.0))
 
     def stretch(self, by_x: float, by_y: float) -> None:
         x, y, w, h = self.box
@@ -313,7 +316,7 @@ class DockStack(Control):
         w = self.width
         top = self.top
         p.box(self, "", 0.0, 0.0, w, self.height)
-        draw_tabs(p, self, self.pages, self.tab_places(), self.selected, top)
+        draw_tabs(self, self.pages, self.selected, top, max(self.width - 22.0, 0.0))
         ink = self.text_look("tab").color
         x = w - 13.0
         y = top * 0.5
@@ -352,7 +355,7 @@ class DockLine(Control):
         return e.kind == "drag_start" or e.kind == "click"
 
     def draw(self, p: Painter) -> None:
-        draw_divider(p, self, self.upright)
+        draw_divider(self, self.upright)
 
 
 class DockTarget(Control):

@@ -67,9 +67,8 @@ def give_view(c: Control, v: object, old: object) -> None:
         elif v[3] != old[3]:
             c.options(height=v[3])
     elif isinstance(c, Split) and isinstance(v, tuple) and len(v[0]) == len(c.weights):
-        c.weights[:] = v[0]
-        c.sizes[:] = v[1]
-        c.mark_layout()
+        for i in range(len(v[0])):
+            c.set_pane(i, v[0][i], v[1][i])
     elif isinstance(c, DockSpace) and isinstance(v, str):
         c.load_layout(v)
 

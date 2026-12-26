@@ -32,7 +32,7 @@ private:
 };
 
 /* A thin line along the middle, thicker under the pointer. */
-void draw_divider(Painter &p, const Widget &of, bool upright);
+void draw_divider(Painter &p, const Control &of, bool upright);
 
 /* Panes side by side (a row) or one above the other (a column), by their weights: a pane of
    weight 0 keeps its own size, and the others share the rest. */
@@ -44,9 +44,16 @@ public:
     std::function<void()> on_change;    // the user moved a line
     Direction direction() const noexcept { return direction_; }
     /* `size`: of a pane of weight 0; below 0: as it needs. False as add_child. */
-    bool add_pane(Widget &pane, double weight = 1.0, double size = -1.0);
+    bool add_pane(Control &pane, double weight = 1.0, double size = -1.0);
+    bool add_pane(Widget &pane, double weight = 1.0, double size = -1.0) {
+        return pane.alive() && add_pane(pane.control(), weight, size);
+    }
     Vector<Widget *> panes() const;
     Vector<double> weights() const;
+    /* The size that was given, or that the user made. */
+    Vector<double> sizes() const;
+    /* Another weight and size for one. False: there is no such pane. */
+    bool set_pane(std::size_t index, double weight, double size = -1.0);
     /* What each pane got at the last layout. */
     const Vector<float> &shown_sizes() const noexcept { return shown_; }
     /* Moves the line after pane `index`, as the user does it. */
@@ -62,7 +69,8 @@ private:
         double weight = 1.0;
         double size = -1.0;
     };
-    Widget *widget_of(ControlId id) const noexcept;
+    /* The control, while it is in here. */
+    Control *inside(ControlId id) const noexcept;
     /* Forgets the panes that the program destroyed, and the lines that are then too many. */
     void prune();
 
@@ -93,7 +101,7 @@ Vector<TabSpot> tab_spots(const Fonts &fonts, const TextBox &look, const Vector<
 /* The tab there; -1: none. */
 int tab_at(const Vector<TabSpot> &spots, float x) noexcept;
 /* The strip `top` high along the top of a widget, with a tab for each page. */
-void draw_tabs(Painter &p, const Widget &of, const Vector<TabPage *> &pages, const Vector<TabSpot> &spots, int selected,
+void draw_tabs(Painter &p, const Control &of, const Vector<TabPage *> &pages, const Vector<TabSpot> &spots, int selected,
                float top);
 
 /* Pages, one shown at a time, by the tabs on top. */
@@ -272,9 +280,10 @@ public:
     /* Where the content's corner is. */
     double view_x() const noexcept { return view_x_; }
     double view_y() const noexcept { return view_y_; }
-    Widget *content() const;
+    Widget *content() const { return Widget::of(shown()); }
     /* In place of what is in it, which is destroyed. */
-    void set_content(Widget &content);
+    void set_content(Control &content);
+    void set_content(Widget &content) { set_content(content.control()); }
     void move_view(double x, double y);
     /* Another zoom; what is at a place of the view stays there. */
     void zoom_at(double zoom, double x, double y);
@@ -284,6 +293,7 @@ public:
     void describe(Fields &f) override;
 
 private:
+    Control *shown() const noexcept;
     void moved();
     double zoom_, view_x_ = 0.0, view_y_ = 0.0;
     basic::Vec2 last_;

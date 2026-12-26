@@ -185,8 +185,8 @@ int fin_widget_choose(long long control, const char *value);
 /* Does as the user would: "press", "toggle", "choose" (a number); in a field "submit", "undo", "redo",
  * "copy", "cut", "step" (so many steps) and "type" (into a number that is dragged); in a list "activate" (a
  * row), "up", "down", "page_up", "page_down", "home" and "end"; in a "Dropdown" or "ComboBox" "choose" and "open";
- * in a "MenuBar" "open" (a title) and "next" (1 or -1); a "Layer" or "Dialog" "close", and that one "cancel". 0: it did
- * not. */
+ * in a "MenuBar" "open" (a title) and "next" (1 or -1); a "Layer" or "Dialog" "close", and that one "cancel";
+ * a "Tabs" "choose", a "Collapsing" "toggle", and an "InnerWindow" "front". 0: it did not. */
 int fin_widget_do(long long control, const char *what, double value);
 /* What a widget tells: it was pressed; an edit begins and ends; its value is another, in `a` (and `b`)
  * or `text`; a field's text was entered; a link was followed. Of a list: the choice is another (CHANGE, the
@@ -194,7 +194,8 @@ int fin_widget_do(long long control, const char *what, double value);
  * a click on it (PICK), and it was dragged to the place `b` (MOVE). Of a tree: the user opened or closed the
  * node `a` (OPEN). Of a "Dropdown" or "ComboBox": another is chosen (CHANGE; -1: a text of the user's own), and it
  * is about to open (OPEN), as the title `a` of a "MenuBar" is. A "Layer" was closed, or a "Dialog" by Escape or with
- * its window (CLOSED). */
+ * its window, or the cross of a "TabPage" or an "InnerWindow" was pressed (CLOSED). A line of a "Split" was moved,
+ * another page of a "Tabs" is chosen, and a "Collapsing" was opened or closed (CHANGE). */
 enum { FIN_TOLD_PRESS, FIN_TOLD_EDIT_BEGIN, FIN_TOLD_EDIT_END, FIN_TOLD_CHANGE, FIN_TOLD_SUBMIT, FIN_TOLD_LINK,
        FIN_TOLD_ACTIVATE, FIN_TOLD_PICK, FIN_TOLD_MOVE, FIN_TOLD_OPEN, FIN_TOLD_CLOSED };
 void fin_widget_callback(void (*told)(long long control, long long user, int what, double a, double b,
@@ -281,12 +282,36 @@ int fin_layer_window(long long layer, int i);    /* its own window, or 0 */
 fin_vec2 fin_layer_place(long long layer, int i);    /* and where that is, in the layer's window */
 long long fin_layer_line(long long layer, int i, int line);    /* an item of a menu, lines between not counted */
 int fin_layer_active(long long layer);    /* the menu that has the keys, or -1 */
-/* Where a dialog's content and its buttons go: controls to add to. Its "title" is a field. */
-enum { FIN_DIALOG_BODY, FIN_DIALOG_BUTTONS };
-long long fin_dialog_part(long long dialog, int part);
+/* A control inside a widget: where the content of a "Dialog", a "Collapsing" or an "InnerWindow" goes, and
+ * the buttons of the first; and the line that opens the second. 0: it has none. */
+enum { FIN_PART_BODY, FIN_PART_BUTTONS, FIN_PART_HEADER };
+long long fin_widget_part(long long control, int part);
 /* A line at the bottom of a window that goes by itself; and what shows when the mouse rests on a control. */
 long long fin_toast(const char *text, double seconds, int window);
 int fin_set_tooltip(long long control, const char *text);
+
+/* ---- panes ---- */
+
+/* The panes of a "Split": see Split::add_pane. */
+int fin_split_add(long long split, long long pane, double weight, double size);
+int fin_split_set(long long split, int i, double weight, double size);
+enum { FIN_PANE_WEIGHT, FIN_PANE_SIZE, FIN_PANE_SHOWN };    /* the last: what it got at the last layout */
+double fin_split_get(long long split, int i, int what);
+int fin_split_drag(long long split, int i, float by);    /* the line after a pane, as the user does it */
+/* The pages of a "Tabs", each a "TabPage": before the one at `index`, or last (-1). To remove one destroys it. */
+int fin_tabs_add(long long tabs, long long page, int index);
+int fin_tabs_remove(long long tabs, long long page);
+fin_vec2 fin_tabs_spot(long long tabs, int i);    /* a tab's x and its width */
+/* Whether a "TabPage" or an "InnerWindow" has a cross: it tells, and the program closes it. */
+int fin_closable(long long control, int on);
+int fin_inner_pull(long long control, int dx, int dy, float x, float y);    /* InnerWindow::pull */
+/* What a "ZoomView" shows, in place of what it had; and another zoom, with a place of it left where it is. */
+int fin_zoom_show(long long control, long long content);
+int fin_zoom_at(long long control, double zoom, double x, double y);
+/* For a container of the program's own, while it draws: a line between panes, and a strip of tabs. */
+void fin_draw_divider(long long control, int upright);
+void fin_draw_tabs(long long control, const long long *pages, int count, int selected, float top, float room);
+fin_vec2 fin_tab_spot(long long control, const long long *pages, int count, float room, int i);
 
 /* ---- motion ---- */
 

@@ -21,6 +21,7 @@
 #include "finlet/form.hpp"
 #include "finlet/inspect.hpp"
 #include "finlet/lists.hpp"
+#include "finlet/panes.hpp"
 #include "finlet/popups.hpp"
 #include "finlet/rich.hpp"
 #include "finlet/scroll.hpp"
@@ -217,6 +218,7 @@ public:
     void picked(int row) const { tell(FIN_TOLD_PICK, row); }
     void moved_row(int from, int to) const { tell(FIN_TOLD_MOVE, from, to); }
     void opens(int which) const { tell(FIN_TOLD_OPEN, which); }
+    void closes() const { tell(FIN_TOLD_CLOSED); }
     void followed(const std::string &link) const { tell(FIN_TOLD_LINK, 0.0, 0.0, link.c_str()); }
 
 protected:
@@ -335,6 +337,9 @@ public:
             this->on_change = [this](int i) { tell(FIN_TOLD_CHANGE, i); };
             this->before_open = [this] { tell(FIN_TOLD_OPEN); };
         }
+        if constexpr (std::is_base_of_v<Split, W>) this->on_change = [this] { tell(FIN_TOLD_CHANGE); };
+        if constexpr (std::is_base_of_v<Tabs, W>) this->on_change = [this](int i) { tell(FIN_TOLD_CHANGE, i); };
+        if constexpr (std::is_base_of_v<Collapsing, W>) this->on_change = [this](bool on) { tell(FIN_TOLD_CHANGE, on ? 1.0 : 0.0); };
         if constexpr (std::is_base_of_v<Layer, W>) this->on_closed = [this] { tell(FIN_TOLD_CLOSED); };
         if constexpr (std::is_base_of_v<Dialog, W>) this->on_cancel = [this] { tell(FIN_TOLD_CLOSED); };
         if constexpr (std::is_base_of_v<NumberField, W>) this->on_value = [this](double v) { tell(FIN_TOLD_CHANGE, v); };
@@ -743,6 +748,24 @@ void finlet::frame_for_c(double now) {
 void finlet::window_closed_for_c(WindowId window) {
     if (context) call_app(FIN_APP_CLOSED, static_cast<int>(window));
 }
+
+namespace {
+template <class W>
+W *as_a(Id id) {
+    Widget *w = widget_of(id);
+    return w ? w->as<W>() : nullptr;
+}
+Vector<TabPage *> pages_of(const Id *pages, int count) {
+    Vector<TabPage *> out;
+    for (int i = 0; pages && i < count; ++i)
+        if (TabPage *page = as_a<TabPage>(pages[i])) out.push_back(page);
+    return out;
+}
+Vector<TabSpot> spots_of(const Control &c, const Vector<TabPage *> &pages, float room) {
+    DrawList none;
+    return tab_spots(ui()->fonts(), Painter(none, ui()->fonts()).text_style(c, ui()->styles().find("tab")), pages, room);
+}
+}  // namespace
 
 extern "C" {
 
@@ -1201,7 +1224,8 @@ Id fin_widget_new(const char *kind, int flags, Id user) {
     return make_script<Label, Bullet, Button, Link, Selectable, ArrowButton, PictureButton, Checkbox, Toggle, RadioButton,
                        Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture, RichText, TextInput, NumberField, SpinBox,
                        DragNumber, AngleField, ListScript<ListView>, TreeScript, Layer, MenuButton, MenuBar,
-                       ChoiceScript<Dropdown>, ChoiceScript<ComboBox>, Dialog>(view(kind), flags, user);
+                       ChoiceScript<Dropdown>, ChoiceScript<ComboBox>, Dialog, Split, TabPage, Tabs, Collapsing,
+                       InnerWindow, ZoomView>(view(kind), flags, user);
 }
 int fin_widget_calls(Id control, int flags) {
     Script *s = script_of(control);
@@ -1357,10 +1381,15 @@ int fin_layer_active(Id layer) {
         if (panel_of(layer, i) == l->active()) return i;
     return -1;
 }
-Id fin_dialog_part(Id dialog, int part) {
-    Widget *w = widget_of(dialog);
-    const Dialog *d = w ? w->as<Dialog>() : nullptr;
-    return !d ? 0 : part == FIN_DIALOG_BUTTONS ? number(d->buttons().id()) : number(d->body().id());
+Id fin_widget_part(Id control, int part) {
+    Widget *w = widget_of(control);
+    if (!w) return 0;
+    if (const Dialog *d = w->as<Dialog>(); d && part != FIN_PART_HEADER)
+        return number(part == FIN_PART_BUTTONS ? d->buttons().id() : d->body().id());
+    if (const Collapsing *c = w->as<Collapsing>(); c && part != FIN_PART_BUTTONS)
+        return number(part == FIN_PART_HEADER ? c->header().id() : c->body().id());
+    const InnerWindow *i = w->as<InnerWindow>();
+    return i && part == FIN_PART_BODY ? number(i->body().id()) : 0;
 }
 Id fin_toast(const char *text, double seconds, int window) {
     return ui() ? number(toast(*ui(), view(text), seconds, window_of(window)).id()) : 0;
@@ -1369,6 +1398,100 @@ int fin_set_tooltip(Id control, const char *text) {
     Control *c = get(control);
     if (c) set_tooltip(*ui(), *c, view(text));
     return c != nullptr;
+}
+
+// ---- panes ----
+
+int fin_split_add(Id split, Id pane, double weight, double size) {
+    Split *s = as_a<Split>(split);
+    Control *c = get(pane);
+    return s && c && s->add_pane(*c, weight, size);
+}
+int fin_split_set(Id split, int i, double weight, double size) {
+    Split *s = as_a<Split>(split);
+    return s && i >= 0 && s->set_pane(static_cast<std::size_t>(i), weight, size);
+}
+double fin_split_get(Id split, int i, int what) {
+    const Split *s = as_a<Split>(split);
+    if (!s || i < 0) return 0.0;
+    const auto at = static_cast<std::size_t>(i);
+    if (what == FIN_PANE_SHOWN) return at < s->shown_sizes().size() ? static_cast<double>(s->shown_sizes()[at]) : 0.0;
+    const Vector<double> all = what == FIN_PANE_SIZE ? s->sizes() : s->weights();
+    return at < all.size() ? all[at] : 0.0;
+}
+int fin_split_drag(Id split, int i, float by) {
+    Split *s = as_a<Split>(split);
+    if (s && i >= 0) s->drag(static_cast<std::size_t>(i), by);
+    return s && i >= 0;
+}
+int fin_tabs_add(Id tabs, Id page, int index) {
+    Tabs *t = as_a<Tabs>(tabs);
+    TabPage *p = as_a<TabPage>(page);
+    return t && p && t->add_page(*p, index);
+}
+int fin_tabs_remove(Id tabs, Id page) {
+    Tabs *t = as_a<Tabs>(tabs);
+    TabPage *p = as_a<TabPage>(page);
+    if (t && p) t->remove_page(*p);
+    return t && p && !get(page);
+}
+fin_vec2 fin_tabs_spot(Id tabs, int i) {
+    const Tabs *t = as_a<Tabs>(tabs);
+    const Vector<TabSpot> all = t ? t->tab_places() : Vector<TabSpot>();
+    if (i < 0 || static_cast<std::size_t>(i) >= all.size()) return {};
+    return {all[static_cast<std::size_t>(i)].x, all[static_cast<std::size_t>(i)].width};
+}
+int fin_closable(Id control, int on) {
+    Widget *w = widget_of(control);
+    if (!w) return 0;
+    std::function<void()> close;
+    if (on)
+        close = [control] {
+            if (const Script *s = script_of(control)) s->closes();
+        };
+    if (TabPage *p = w->as<TabPage>()) {
+        p->on_close = std::move(close);
+        if (Control *up = p->control().parent()) up->mark_layout();
+    } else if (InnerWindow *i = w->as<InnerWindow>()) {
+        i->on_close = std::move(close);
+        i->control().mark_layout();
+    } else {
+        return 0;
+    }
+    return 1;
+}
+int fin_inner_pull(Id control, int dx, int dy, float x, float y) {
+    InnerWindow *i = as_a<InnerWindow>(control);
+    if (i) i->pull(std::clamp(dx, -1, 1), std::clamp(dy, -1, 1), x, y);
+    return i != nullptr;
+}
+int fin_zoom_show(Id control, Id content) {
+    ZoomView *z = as_a<ZoomView>(control);
+    Control *c = get(content);
+    if (z && c) z->set_content(*c);
+    return z && c && c->parent() == &z->control();
+}
+int fin_zoom_at(Id control, double zoom, double x, double y) {
+    ZoomView *z = as_a<ZoomView>(control);
+    if (z) z->zoom_at(zoom, x, y);
+    return z != nullptr;
+}
+void fin_draw_divider(Id control, int upright) {
+    const Control *c = get(control);
+    if (c && painter) draw_divider(*painter, *c, upright != 0);
+}
+void fin_draw_tabs(Id control, const Id *pages, int count, int selected, float top, float room) {
+    const Control *c = get(control);
+    if (!c || !painter) return;
+    const Vector<TabPage *> all = pages_of(pages, count);
+    draw_tabs(*painter, *c, all, spots_of(*c, all, room), selected, top);
+}
+fin_vec2 fin_tab_spot(Id control, const Id *pages, int count, float room, int i) {
+    const Control *c = get(control);
+    if (!c) return {};
+    const Vector<TabSpot> all = spots_of(*c, pages_of(pages, count), room);
+    if (i < 0 || static_cast<std::size_t>(i) >= all.size()) return {};
+    return {all[static_cast<std::size_t>(i)].x, all[static_cast<std::size_t>(i)].width};
 }
 
 // ---- lists ----
@@ -1634,6 +1757,9 @@ int fin_widget_do(Id control, const char *what, double value) {
         if (act == "choose") return d->choose(static_cast<int>(value)), 1;
         if (act == "open") return d->open(), 1;
     }
+    if (Tabs *t = w->as<Tabs>(); t && act == "choose") return t->choose(static_cast<int>(value)), 1;
+    if (Collapsing *c = w->as<Collapsing>(); c && act == "toggle") return c->toggle(), 1;
+    if (InnerWindow *i = w->as<InnerWindow>(); i && act == "front") return i->bring_to_front(), 1;
     if (Layer *l = w->as<Layer>(); l && act == "close") return l->close(), 1;
     if (Dialog *d = w->as<Dialog>()) {
         if (act == "close") return d->close(), 1;
