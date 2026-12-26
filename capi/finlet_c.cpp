@@ -570,6 +570,13 @@ int fin_can_popup(void) {
 #endif
     return context->own && context->screen;
 }
+int fin_can_open(void) {
+    if (!ui()) return 0;
+#if defined(FINLET_C_APP)
+    if (context->app) return context->app->system()->capabilities().windows;
+#endif
+    return context->own && context->screen;
+}
 int fin_can_place(void) {
     if (!ui()) return 0;
 #if defined(FINLET_C_APP)

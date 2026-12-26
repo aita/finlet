@@ -185,7 +185,7 @@ class App:
     @property
     def can_open_windows(self) -> bool:
         """Whether `open_window` can work: a browser has the page and nothing else."""
-        can: int = lib.fin_can_place()
+        can: int = lib.fin_can_open()
         return can != 0
 
     def open_window(

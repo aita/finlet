@@ -105,6 +105,8 @@ void fin_window_place(int window, float x, float y, float width, float height);
 void fin_window_focus(int window);
 fin_vec2 fin_window_size(int window);
 int fin_can_popup(void);
+/* Whether there can be windows beside the main one. */
+int fin_can_open(void);
 /* Whether windows can be put anywhere, and fin_window_map knows where they are. */
 int fin_can_place(void);
 /* Turns a point of one window into the same place of the screen in another's. 0: nobody knows. */

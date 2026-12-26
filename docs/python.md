@@ -30,6 +30,10 @@ import finlet as ui
 - `copy_text`, `open_url`, `load_font`, `decode_font`, `message`, `toast`.
   Load only fonts that you trust: a font file is not checked against a harmful one.
 
+On Linux a program uses X11 where it is, which Wayland's desktops have too. `FINLET_WINDOWS=wayland` in the
+environment has it use Wayland itself. There no program can place its windows: `open_window` works, but
+docks and the inspector stay inside.
+
 In a browser (`tools/build_web.py`) a program has one window, the page's canvas:
 
 - `app.run()` does not return, so nothing that the program needs may be after it.

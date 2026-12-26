@@ -8,7 +8,7 @@ window gets one of its own, where the system has such windows; the root stays, a
 from collections.abc import Callable
 from typing import Final
 
-from _finlet import lib
+from _finlet import ffi, lib
 
 from finlet.app import Timer, Window, after, closed_hooks, end_hooks, hooks, left_hooks
 from finlet.control import (
@@ -106,7 +106,10 @@ class Layer(Control):
         panel.set_number("radius", 0.0)  # (the window has corners)
         panel.show_in(n)
         self.popups[-1] = n
-        self.places[-1] = (px, py)
+        # (Wayland's compositor may have moved it, to keep it on the screen.)
+        at = ffi.new("fin_vec2 *")
+        moved = lib.fin_window_map(n, self.window, at) != 0
+        self.places[-1] = (at.x, at.y) if moved else (px, py)
 
     def place_of(self, level: int, inside: Control) -> tuple[float, float, float, float]:
         """Where something in a popup is, in the layer's window."""
