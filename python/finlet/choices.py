@@ -64,7 +64,7 @@ class ComboSearch(TextInput):
 
     def ui_event(self, e: UIEvent) -> bool:
         if e.kind == "key" and e.key in ("up", "down", "page_up", "page_down"):
-            return self.list.ui_event(e)
+            return self.list.step(e.key)
         return super().ui_event(e)
 
 

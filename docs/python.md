@@ -120,6 +120,18 @@ files = ui.Table(
 )
 ```
 
+Of a `ListView` or `TreeView` only the rows in view are drawn, so there may be very many. With `wrap` each
+row is as high as its text needs, and `follow` keeps the end in view while rows come there:
+
+```python
+log = ui.ListView(lines, wrap=True, follow=True)
+lines.append("A line, which may be long")
+log.refresh(len(lines) - 1)      # from that row on; without a number, all of them
+```
+
+A class made from `ListView` shows something else than text: it has `count` and `draw_row`, and with `wrap`
+`height_of`, which is asked for once for each row and width.
+
 `Plot` shows lines, points, bars and histograms: `plot.line(ys, name="speed")`. The wheel zooms it, a
 drag moves it and a double click shows all again.
 

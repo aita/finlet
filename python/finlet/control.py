@@ -581,6 +581,7 @@ class Control:
         layout: int = 0,
         calls: int = 19,
         kind: str = "",
+        given: int = 0,  # a control of a widget in C++, instead of a new one
     ) -> None:
         self.id = 0
         self.children: list[Control] = []
@@ -590,11 +591,13 @@ class Control:
         self.on_files: Callable[[list[str]], None] | None = None
         """Files that the user drops on it or on what is inside, from outside the program. While
         they are over it, it has the state "files" for a theme."""
-        made: int = (
-            lib.fin_widget_new(kind.encode(), calls, 0)
-            if kind
-            else lib.fin_control_new(layout, calls, 0)
-        )
+        made: int = given
+        if made == 0:
+            made = (
+                lib.fin_widget_new(kind.encode(), calls, 0)
+                if kind
+                else lib.fin_control_new(layout, calls, 0)
+            )
         if made == 0:
             raise RuntimeError("make the App before its controls")
         self.id = made
@@ -1339,9 +1342,14 @@ class Scroll(Control):
     """A view of a control that may be bigger. The wheel, its bars, a drag and the keys move it."""
 
     def __init__(
-        self, content: Control | None = None, *, horizontal: bool = False, vertical: bool = True
+        self,
+        content: Control | None = None,
+        *,
+        horizontal: bool = False,
+        vertical: bool = True,
+        kind: str = "",
     ) -> None:
-        super().__init__(type_name="Scroll", layout=SCROLL)
+        super().__init__(type_name="" if kind else "Scroll", layout=SCROLL, kind=kind)
         setup(self.id, lib.FIN_SCROLL_AXES, 1.0 if horizontal else 0.0, 1.0 if vertical else 0.0)
         if content is not None:
             adopt(self.id, self.children, content)
@@ -1362,9 +1370,34 @@ class Scroll(Control):
     def scroll_to(self, x: float, y: float) -> None:
         lib.fin_set(self.id, lib.FIN_SCROLL, x, y, 0.0, 0.0)
 
+    def scroll_to_end(self) -> None:
+        """To the bottom, as it will be after the next layout."""
+        lib.fin_scroll_to_end(self.id)
+
     def reveal(self, inside: Control) -> None:
         """Scrolls so that a control inside it shows."""
         lib.fin_reveal(self.id, inside.id)
+
+
+class RowsControl(Scroll):
+    """What Finlet asks about the rows of a list (ListView)."""
+
+    def count(self) -> int:
+        return 0
+
+    def row_width(self) -> float:
+        """The least width that a row needs."""
+        return 0.0
+
+    def height_of(self, i: int, width: float) -> float:
+        """With `wrap`: how high row `i` is in this width."""
+        h: float = lib.fin_list_own_height(self.id, i, width)
+        return h
+
+    def draw_row(
+        self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int
+    ) -> None:
+        lib.fin_list_own_row(self.id, i, x, y, width, height, states)
 
 
 # ---- what Finlet calls ----
@@ -1483,6 +1516,32 @@ def finlet_told(
     c = controls.get(control)
     if c is not None:
         c.told(what, a, b, ffi.string(text).decode())
+
+
+@ffi.def_extern(error=0.0)
+def finlet_ask_row(control: int, user: int, what: int, row: int, width: float) -> float:
+    c = controls.get(control)
+    if not isinstance(c, RowsControl):
+        return 0.0
+    if what == lib.FIN_ROWS_COUNT:
+        return float(c.count())
+    return c.row_width() if what == lib.FIN_ROWS_WIDTH else c.height_of(row, width)
+
+
+@ffi.def_extern()
+def finlet_draw_row(
+    control: int,
+    user: int,
+    row: int,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+    states: int,
+) -> None:
+    c = controls.get(control)
+    if isinstance(c, RowsControl):
+        c.draw_row(painter, row, x, y, width, height, states)
 
 
 @ffi.def_extern()

@@ -350,6 +350,8 @@ public:
     /* Moves the contents (clamped; a NaN leaves its axis alone), without a layout.
        Whether they moved. */
     bool scroll_to(Vec2 v);
+    /* To the bottom, as it will be after the next layout. */
+    void scroll_to_end();
     /* Scrolls so that a control inside is in view. Whether the contents moved. */
     bool reveal(const Control &inside);
 
@@ -508,6 +510,7 @@ private:
     basic::Vec2 view_;
     basic::Vec2 contents_;
     basic::Vec2 scroll_;
+    bool to_end_ = false;
     basic::Vec2 design_;            // 0, 0: none
     basic::Vec2 canvas_{-1.0f, -1.0f};   // a root's, at its last layout
 

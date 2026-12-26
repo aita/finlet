@@ -173,6 +173,7 @@ int fin_place(long long control, float x, float y, float width, float height);  
 fin_vec2 fin_to_window(long long control, float x, float y);
 fin_vec2 fin_from_window(long long control, float x, float y);
 int fin_reveal(long long scroll, long long inside);
+int fin_scroll_to_end(long long scroll);     /* as it is after the next layout */
 int fin_root_add(long long control, int window);
 int fin_root_remove(long long control);
 int fin_window_of(long long control);     /* below 0: it is not shown */
@@ -199,11 +200,16 @@ int fin_widget_set_bitmap(long long control, int bitmap);
 /* The choice of a "RadioButton"'s group, which it has alone: the program keeps those of several the same. */
 int fin_widget_choose(long long control, const char *value);
 /* Does as the user would: "press", "toggle", "choose" (a number); in a field "submit", "undo", "redo",
- * "copy", "cut", "step" (so many steps) and "type" (into a number that is dragged). 0: it did not. */
+ * "copy", "cut", "step" (so many steps) and "type" (into a number that is dragged); in a list "activate" (a
+ * row), "up", "down", "page_up", "page_down", "home" and "end". 0: it did not. */
 int fin_widget_do(long long control, const char *what, double value);
 /* What a widget tells: it was pressed; an edit begins and ends; its value is another, in `a` (and `b`)
- * or `text`; a field's text was entered; a link was followed. */
-enum { FIN_TOLD_PRESS, FIN_TOLD_EDIT_BEGIN, FIN_TOLD_EDIT_END, FIN_TOLD_CHANGE, FIN_TOLD_SUBMIT, FIN_TOLD_LINK };
+ * or `text`; a field's text was entered; a link was followed. Of a list: the choice is another (CHANGE, the
+ * row in `a`), a double click or Enter on the row `a` (ACTIVATE; `b`: where the click was in it, else below 0),
+ * a click on it (PICK), and it was dragged to the place `b` (MOVE). Of a tree: the user opened or closed the
+ * node `a` (OPEN). */
+enum { FIN_TOLD_PRESS, FIN_TOLD_EDIT_BEGIN, FIN_TOLD_EDIT_END, FIN_TOLD_CHANGE, FIN_TOLD_SUBMIT, FIN_TOLD_LINK,
+       FIN_TOLD_ACTIVATE, FIN_TOLD_PICK, FIN_TOLD_MOVE, FIN_TOLD_OPEN };
 void fin_widget_callback(void (*told)(long long control, long long user, int what, double a, double b,
                                       const char *text));
 
@@ -227,6 +233,39 @@ int fin_rich_add(long long control, const char *text, int look, unsigned int col
                  unsigned int underline_color, float size, const char *family, const char *link);
 int fin_rich_links(long long control, int links);
 const char *fin_rich_text(long long control);    /* all of it, without how it looks; until the next call */
+
+/* The rows of a "ListView" or a "TreeView" (its fields: "multiple", "row_height", "wrap", "follow"). First what
+ * they are, from the row `first` on (0: all): fin_list_cut takes those out, then each is added, and
+ * fin_list_changed says that this is done. The nodes of a tree come in the order in which an open tree
+ * shows them, each `depth` deep, and have their number from that; a change is all of them again. */
+int fin_list_cut(long long control, int first);
+int fin_list_add(long long control, const char *text);
+int fin_tree_add(long long control, const char *text, int depth, int open);    /* its number, or -1 */
+int fin_list_changed(long long control, int first);
+/* Or the program has the rows: it is asked how many there are, how wide they are at least and, with "wrap", how
+ * high each is in this width; and draws them. `fin_list_own_row` and `fin_list_own_height` are what the
+ * list itself does. */
+enum { FIN_ROWS_COUNT, FIN_ROWS_WIDTH, FIN_ROWS_HEIGHT };
+void fin_list_callback(double (*ask)(long long control, long long user, int what, int row, double width),
+                       void (*draw)(long long control, long long user, int row, float x, float y, float width,
+                                    float height, long long states));
+int fin_list_by_program(long long control, int on);
+void fin_list_own_row(long long control, int row, float x, float y, float width, float height, long long states);
+float fin_list_own_height(long long control, int row, float width);
+/* Whether the user may drag rows to other places, and whether a click picks one (then nothing is activated). */
+int fin_list_allow(long long control, int moves, int picks);
+/* The rows chosen, in order; and the one that the keys go on from, or -1. */
+int fin_list_count(long long control);
+int fin_list_chosen(long long control, int n);    /* the nth of them; -1: so many are not chosen */
+int fin_list_current(long long control);
+int fin_list_set_chosen(long long control, const int *rows, int count, int current);
+int fin_list_choose(long long control, int row, int keep, int extend);    /* as the user does it */
+int fin_list_reveal(long long control, int row);
+int fin_list_row_at(long long control, float y);    /* -1 above the first, the count or more below the last */
+float fin_list_row_top(long long control, int row);
+long long fin_list_rows(long long control);    /* the control that all the rows are drawn on */
+int fin_tree_node(long long control, int row);    /* the number of the one in a row, or -1 */
+int fin_tree_open(long long control, int node, int open);
 
 /* ---- motion ---- */
 

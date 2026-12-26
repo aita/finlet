@@ -245,6 +245,10 @@ basic::Vec2 Control::scroll_limit() const noexcept {
             scrolls_y_ ? std::max(0.0f, contents_.y - view_.y) : 0.0f};
 }
 
+void Control::scroll_to_end() {
+    to_end_ = true;
+    mark_layout();
+}
 bool Control::scroll_to(Vec2 v) {
     auto to = as<basic::Vec2>(v);
     const basic::Vec2 most = scroll_limit();

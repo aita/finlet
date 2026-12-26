@@ -1,61 +1,29 @@
-"""Rows, of which only the ones in view are drawn: ListView and TreeView."""
+"""Rows, of which only the ones in view are drawn: ListView and TreeView. Finlet's own in C++."""
 
 from collections.abc import Callable
 from typing import Any
 
-from _finlet import lib
+from _finlet import ffi, lib
 
-from finlet.control import Control, Painter, Scroll, UIEvent, adopt, give_type, setup, state_mask
-
-
-class Rows(Control):
-    """All the rows of a ListView, as high as they are together."""
-
-    def __init__(self) -> None:
-        super().__init__(type_name="ListRow")
-        self.view: ListView | None = None
-
-    def content_size(self, width: float) -> tuple[float, float]:
-        v = self.view
-        if v is None:
-            return 0.0, 0.0
-        return v.row_width(), float(v.count()) * v.row_height
-
-    def ui_event(self, e: UIEvent) -> bool:
-        v = self.view
-        return v.rows_event(e) if v is not None else False
-
-    def draw(self, p: Painter) -> None:
-        v = self.view
-        if v is None:
-            return
-        top = v.scroll[1]
-        first = max(int(top // v.row_height), 0)
-        last = min(int((top + v.view_size[1]) // v.row_height) + 1, v.count())
-        for i in range(first, last):
-            states = 0
-            if i in v.selection:
-                states |= state_mask("selected")
-            if i == v.current and v.focused:
-                states |= state_mask("current")
-            y = float(i) * v.row_height
-            p.box(self, "", 0.0, y, self.width, v.row_height, states)
-            v.draw_row(p, i, 0.0, y, self.width, v.row_height, states)
-        if v.drop_at >= 0:
-            p.rect(
-                0.0,
-                float(v.drop_at) * v.row_height - 1.0,
-                self.width,
-                2.0,
-                self.style_color("text_color", 0xFFFFFFFF),
-            )
+from finlet.control import (
+    Control,
+    RowsControl,
+    controls,
+    get_flag,
+    get_number,
+    no_calls,
+    put_number,
+)
 
 
-class ListView(Scroll):
+class ListView(RowsControl):
     """Rows of text to choose from. For more than text, override `count` and `draw_row`.
 
     `on_select` hears that the choice changed; `on_activate` a double click or Enter, on a row.
     With `on_move` the user may drag a row to another place: it gets where from and where to.
+
+    With `wrap` a row is as high as it needs: a text goes on in more lines, and a view of its own
+    tells by `height_of`. `follow` keeps the end in view when rows come there, as in a log.
     """
 
     def __init__(
@@ -67,161 +35,210 @@ class ListView(Scroll):
         on_move: Callable[[int, int], None] | None = None,
         multiple: bool = False,
         row_height: float = 24.0,
+        wrap: bool = False,
+        follow: bool = False,
+        kind: str = "ListView",
     ) -> None:
-        super().__init__()
-        self.items: list[str] = items if items is not None else []
+        super().__init__(kind=kind)
+        self._items: list[str] = items if items is not None else []
         self.on_select = on_select
         self.on_activate = on_activate
-        self.on_move = on_move
-        self.on_pick: Callable[[int], None] | None = None  # a click on a row, chosen or not
-        self.multiple = multiple
-        self.row_height = row_height
-        self.selection: set[int] = set()
-        self.current = -1
-        self.drop_at = -1
-        self._mark = -1  # where a selection by Shift begins
-        self._dragged = -1
-        rows = Rows()
-        self.rows = rows
-        rows.view = self
-        give_type(self.id, "ListView")
-        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
-        adopt(self.id, self.children, self.rows)
+        self._on_move = on_move
+        self._on_pick: Callable[[int], None] | None = None
+        self.clicked_x = -1.0
+        """In `on_activate`, by a double click: where in the row it was; else below 0."""
+        self.rows = Control(given=lib.fin_list_rows(self.id))
+        """What the rows are drawn on: `rows.text_look("", states)` in a `draw_row`."""
+        self.children.append(self.rows)
+        controls[self.rows.id] = self.rows
+        put_number(self.id, "row_height", row_height)
+        put_number(self.id, "multiple", 1.0 if multiple else 0.0)
+        put_number(self.id, "wrap", 1.0 if wrap else 0.0)
+        if follow:
+            put_number(self.id, "follow", 1.0)
+        self._allow()
+        self._send(0)
+        if type(self) is ListView:
+            no_calls(self.id)
+        elif kind == "ListView":
+            lib.fin_list_by_program(self.id, 1)
 
-    # ---- for a view of something else to override ----
-
-    def count(self) -> int:
-        return len(self.items)
-
-    def draw_row(
-        self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int
-    ) -> None:
-        look = self.rows.text_look("", states)
-        p.text_box(
-            self.items[i], x + 6.0, y, max(width - 12.0, 0.0), height, look, overflow="ellipsis"
+    def _allow(self) -> None:
+        lib.fin_list_allow(
+            self.id,
+            1 if self._on_move is not None else 0,
+            1 if self._on_pick is not None else 0,
         )
 
-    def row_width(self) -> float:
-        """The least width that a row needs."""
-        return 0.0
+    def _send(self, first: int) -> None:
+        lib.fin_list_cut(self.id, first)
+        for i in range(first, len(self._items)):
+            lib.fin_list_add(self.id, self._items[i].encode())
+
+    @property
+    def items(self) -> list[str]:
+        """Call `refresh` after a change in it; not after giving it another list."""
+        return self._items
+
+    @items.setter
+    def items(self, value: list[str]) -> None:
+        self._items = value
+        self.refresh()
+
+    @property
+    def on_move(self) -> Callable[[int, int], None] | None:
+        return self._on_move
+
+    @on_move.setter
+    def on_move(self, value: Callable[[int, int], None] | None) -> None:
+        self._on_move = value
+        self._allow()
+
+    @property
+    def on_pick(self) -> Callable[[int], None] | None:
+        """A click on a row, chosen or not. With it, none is activated by a double click."""
+        return self._on_pick
+
+    @on_pick.setter
+    def on_pick(self, value: Callable[[int], None] | None) -> None:
+        self._on_pick = value
+        self._allow()
+
+    @property
+    def multiple(self) -> bool:
+        return get_flag(self.id, "multiple")
+
+    @multiple.setter
+    def multiple(self, value: bool) -> None:
+        put_number(self.id, "multiple", 1.0 if value else 0.0)
+
+    @property
+    def row_height(self) -> float:
+        """With `wrap`: of a row with one line."""
+        return get_number(self.id, "row_height")
+
+    @row_height.setter
+    def row_height(self, value: float) -> None:
+        put_number(self.id, "row_height", value)
+
+    @property
+    def wrap(self) -> bool:
+        return get_flag(self.id, "wrap")
+
+    @wrap.setter
+    def wrap(self, value: bool) -> None:
+        put_number(self.id, "wrap", 1.0 if value else 0.0)
+
+    @property
+    def follow(self) -> bool:
+        return get_flag(self.id, "follow")
+
+    @follow.setter
+    def follow(self, value: bool) -> None:
+        put_number(self.id, "follow", 1.0 if value else 0.0)
+
+    # ---- for a view of something else to override: these, `row_width` and `height_of` ----
+
+    def count(self) -> int:
+        return len(self._items)
 
     # ---- the choice ----
 
-    def refresh(self) -> None:
-        """The rows changed."""
-        n = self.count()
-        self.selection = {i for i in sorted(self.selection) if i < n}
-        self.current = min(self.current, n - 1)
-        self.rows.mark_layout()
+    def refresh(self, first: int = 0) -> None:
+        """The rows changed, from `first` on: say so for many rows with others at their end."""
+        controls[self.id] = self  # (it may be asked for its rows)
+        self._send(first)
+        lib.fin_list_changed(self.id, first)
+
+    @property
+    def selection(self) -> set[int]:
+        """The rows that are chosen. The program may give others: `on_select` does not hear it."""
+        out: set[int] = set()
+        i: int = lib.fin_list_chosen(self.id, 0)
+        while i >= 0:
+            out.add(i)
+            i = lib.fin_list_chosen(self.id, len(out))
+        return out
+
+    @selection.setter
+    def selection(self, value: set[int]) -> None:
+        self._choose(sorted(value), self.current)
+
+    @property
+    def current(self) -> int:
+        """The row that the keys go on from; -1: none."""
+        i: int = lib.fin_list_current(self.id)
+        return i
+
+    @current.setter
+    def current(self, i: int) -> None:
+        self._choose(sorted(self.selection), i)
+
+    def _choose(self, rows: list[int], current: int) -> None:
+        controls[self.id] = self
+        lib.fin_list_set_chosen(self.id, ffi.new("int[]", rows), len(rows), current)
 
     @property
     def selected(self) -> int:
         """The row that is chosen; -1: none."""
-        return sorted(self.selection)[0] if self.selection else -1
+        i: int = lib.fin_list_chosen(self.id, 0)
+        return i
 
     @selected.setter
     def selected(self, i: int) -> None:
         """The program's: `on_select` does not hear it."""
-        self.selection = {i} if 0 <= i < self.count() else set()
-        self.current = i
-        self._mark = i
+        rows = [i] if i >= 0 else []
+        self._choose(rows, i)
 
     def choose(self, i: int, keep: bool = False, extend: bool = False) -> None:
         """As the user does it: `keep` the others (Ctrl), or `extend` to it (Shift)."""
-        if i < 0 or i >= self.count():
-            return
-        chosen: set[int] = set()
-        if extend and self.multiple and self._mark >= 0:
-            for k in range(min(i, self._mark), max(i, self._mark) + 1):
-                chosen.add(k)
-        elif keep and self.multiple:
-            chosen = set(self.selection)
-            if i in chosen:
-                chosen.remove(i)
-            else:
-                chosen.add(i)
-            self._mark = i
-        else:
-            chosen.add(i)
-            self._mark = i
-        self.current = i
-        self.reveal_row(i)
-        if chosen != self.selection:
-            self.selection = chosen
+        controls[self.id] = self
+        lib.fin_list_choose(self.id, i, 1 if keep else 0, 1 if extend else 0)
+
+    def step(self, key: str) -> bool:
+        """As the key does: "up", "down", "page_up", "page_down", "home", "end"."""
+        return self.act(key, 0.0)
+
+    def reveal_row(self, i: int) -> None:
+        lib.fin_list_reveal(self.id, i)
+
+    def row_at(self, y: float) -> int:
+        """The row at a height in `rows`: -1 above the first, `count()` or more under the last."""
+        i: int = lib.fin_list_row_at(self.id, y)
+        return i
+
+    def row_top(self, i: int) -> float:
+        """Where a row begins in `rows`. (With `wrap`: as of the last layout.)"""
+        y: float = lib.fin_list_row_top(self.id, i)
+        return y
+
+    def activate(self, i: int) -> None:
+        self.act("activate", float(i))
+
+    def activated(self, i: int) -> None:
+        """The user did it. Override it to do something else first."""
+        on_activate = self.on_activate
+        if on_activate is not None:
+            on_activate(i)
+
+    def told(self, what: int, a: float, b: float, text: str) -> None:
+        i = int(a)
+        if what == lib.FIN_TOLD_CHANGE:
             on_select = self.on_select
             if on_select is not None:
                 on_select(i)
-
-    def reveal_row(self, i: int) -> None:
-        x, y = self.scroll
-        h = self.view_size[1]
-        top = float(i) * self.row_height
-        if top < y:
-            self.scroll_to(x, top)
-        elif top + self.row_height > y + h:
-            self.scroll_to(x, top + self.row_height - h)
-
-    def activate(self, i: int) -> None:
-        on_activate = self.on_activate
-        if on_activate is not None and 0 <= i < self.count():
-            on_activate(i)
-
-    def press_row(self, i: int, x: float, e: UIEvent) -> None:
-        self.choose(i, e.primary, e.shift)
-
-    def rows_event(self, e: UIEvent) -> bool:
-        i = int(e.y // self.row_height) if e.y >= 0.0 else -1
-        if e.kind == "down" and (e.button == "left" or e.button == "right"):
-            self.grab_focus()
-            if e.button == "left" or i not in self.selection:
-                self.press_row(i, e.x, e)
-            self._dragged = i if e.button == "left" and i < self.count() else -1
-            return e.button == "left"
-        if e.kind == "click" and e.button == "left":
-            on_pick = self.on_pick
-            if on_pick is not None and 0 <= i < self.count():
+        elif what == lib.FIN_TOLD_ACTIVATE:
+            self.clicked_x = b
+            self.activated(i)
+            self.clicked_x = -1.0
+        elif what == lib.FIN_TOLD_PICK:
+            on_pick = self._on_pick
+            if on_pick is not None:
                 on_pick(i)
-            elif e.clicks == 2 and i < self.count():
-                self.activate(i)
-            return True
-        if e.kind == "drag" and self.on_move is not None and self._dragged >= 0:
-            if abs(e.y - e.start_y) > 4.0:
-                self.drop_at = min(
-                    max(int((e.y + self.row_height * 0.5) // self.row_height), 0), self.count()
-                )
-            return True
-        if e.kind == "drag_start" and self.on_move is not None:
-            return True
-        if e.kind == "up" or e.kind == "cancel":
-            to = self.drop_at
-            before = self._dragged
-            self.drop_at = -1
-            self._dragged = -1
-            on_move = self.on_move
-            if e.kind == "up" and to >= 0 and on_move is not None:
-                if to > before:
-                    to -= 1
-                if to != before:
-                    on_move(before, to)
-            return True
-        return False
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "confirm":
-            self.activate(self.current)
-            return True
-        if e.kind == "key":
-            page = max(int(self.view_size[1] // self.row_height) - 1, 1)
-            n = self.count()
-            if e.key == "a" and e.primary and self.multiple:
-                self.selection = set(range(n))
-                return True
-            steps = {"up": -1, "down": 1, "page_up": -page, "page_down": page, "home": -n, "end": n}
-            by = steps.get(e.key, 0)
-            if by != 0 and n > 0:
-                self.choose(min(max(self.current + by, 0), n - 1), False, e.shift)
-                return True
-        return super().ui_event(e)
+        elif what == lib.FIN_TOLD_MOVE:
+            on_move = self._on_move
+            if on_move is not None:
+                on_move(i, int(b))
 
 
 class TreeNode:
@@ -251,106 +268,91 @@ class TreeView(ListView):
         on_select: Callable[[int], None] | None = None,
         on_activate: Callable[[int], None] | None = None,
         row_height: float = 24.0,
+        wrap: bool = False,
     ) -> None:
-        super().__init__(on_select=on_select, on_activate=on_activate, row_height=row_height)
+        super().__init__(
+            on_select=on_select,
+            on_activate=on_activate,
+            row_height=row_height,
+            wrap=wrap,
+            kind="TreeView",
+        )
         self.nodes: list[TreeNode] = nodes if nodes is not None else []
-        self.shown_nodes: list[TreeNode] = []
-        self.depths: list[int] = []
-        give_type(self.id, "TreeView")
-        self._collect(self.nodes, 0)
+        self._all: list[TreeNode] = []  # by the numbers that they have in C++
+        self._deep: list[int] = []
+        self._send_nodes()
+        if type(self) is TreeView:
+            no_calls(self.id)
+        else:
+            lib.fin_list_by_program(self.id, 1)
 
-    def _collect(self, nodes: list[TreeNode], depth: int) -> None:
+    def _send_nodes(self) -> None:
+        lib.fin_list_cut(self.id, 0)
+        self._all.clear()
+        self._deep.clear()
+        self._add_nodes(self.nodes, 0)
+        lib.fin_list_changed(self.id, 0)
+
+    def _add_nodes(self, nodes: list[TreeNode], depth: int) -> None:
         for n in nodes:
-            self.shown_nodes.append(n)
-            self.depths.append(depth)
-            if n.open:
-                self._collect(n.children, depth + 1)
+            lib.fin_tree_add(self.id, n.text.encode(), depth, 1 if n.open else 0)
+            self._all.append(n)
+            self._deep.append(depth)
+            self._add_nodes(n.children, depth + 1)
 
-    def refresh(self) -> None:
+    def refresh(self, first: int = 0) -> None:
         """The nodes changed, or were opened or closed. The chosen node stays chosen."""
+        controls[self.id] = self
         chosen = self.selected_node
-        self.shown_nodes.clear()
-        self.depths.clear()
-        self._collect(self.nodes, 0)
+        self._send_nodes()
         self.selected_node = chosen
-        super().refresh()
+
+    @property
+    def shown_nodes(self) -> list[TreeNode]:
+        """The ones that show, a row each."""
+        return [self._all[self._node(i)] for i in range(self.shown_count())]
+
+    @property
+    def depths(self) -> list[int]:
+        return [self._deep[self._node(i)] for i in range(self.shown_count())]
+
+    def shown_count(self) -> int:
+        n = 0
+        while self._node(n) >= 0:
+            n += 1
+        return n
+
+    def _node(self, row: int) -> int:
+        n: int = lib.fin_tree_node(self.id, row)
+        return n
 
     def count(self) -> int:
-        return len(self.shown_nodes)
+        return self.shown_count()
 
     @property
     def selected_node(self) -> TreeNode | None:
         i = self.selected
-        return self.shown_nodes[i] if 0 <= i < len(self.shown_nodes) else None
+        n = self._node(i) if i >= 0 else -1
+        return self._all[n] if n >= 0 else None
 
     @selected_node.setter
     def selected_node(self, node: TreeNode | None) -> None:
         self.selected = -1
-        for i in range(len(self.shown_nodes)):
-            if self.shown_nodes[i] is node:
+        i = 0
+        for n in self.shown_nodes:
+            if n is node:
                 self.selected = i
+            i += 1
 
     def set_open(self, node: TreeNode, on: bool) -> None:
-        if node.open != on:
-            node.open = on
-            self.refresh()
+        node.open = on
+        for i in range(len(self._all)):
+            if self._all[i] is node:
+                controls[self.id] = self
+                lib.fin_tree_open(self.id, i, 1 if on else 0)
 
-    def _indent(self) -> float:
-        return self.style_number("indent", 16.0)
-
-    def press_row(self, i: int, x: float, e: UIEvent) -> None:
-        if 0 <= i < len(self.shown_nodes):
-            node = self.shown_nodes[i]
-            left = float(self.depths[i]) * self._indent()
-            if node.children and left <= x < left + 20.0:
-                self.set_open(node, not node.open)
-                return
-        super().press_row(i, x, e)
-
-    def activate(self, i: int) -> None:
-        if 0 <= i < len(self.shown_nodes):
-            node = self.shown_nodes[i]
-            if node.children:
-                self.set_open(node, not node.open)
-        super().activate(i)
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if (
-            e.kind == "key"
-            and (e.key == "left" or e.key == "right")
-            and 0 <= self.current < len(self.shown_nodes)
-        ):
-            i = self.current
-            node = self.shown_nodes[i]
-            if e.key == "right":
-                if node.children and not node.open:
-                    self.set_open(node, True)
-                elif node.children:
-                    self.choose(i + 1)
-            elif node.open and node.children:
-                self.set_open(node, False)
-            else:
-                depth = self.depths[i]
-                while i > 0 and self.depths[i] >= depth:
-                    i -= 1
-                if self.depths[i] < depth:
-                    self.choose(i)
-            return True
-        return super().ui_event(e)
-
-    def draw_row(
-        self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int
-    ) -> None:
-        node = self.shown_nodes[i]
-        look = self.rows.text_look("", states)
-        x += float(self.depths[i]) * self._indent()
-        if node.children:
-            cx = x + 10.0
-            cy = y + height * 0.5
-            if node.open:
-                p.shape([(cx - 4.0, cy - 2.0), (cx + 4.0, cy - 2.0), (cx, cy + 3.0)], look.color)
-            else:
-                p.shape([(cx - 2.0, cy - 4.0), (cx + 3.0, cy), (cx - 2.0, cy + 4.0)], look.color)
-        p.text_box(
-            node.text, x + 20.0, y, max(width - x - 24.0, 0.0), height, look, overflow="ellipsis"
-        )
+    def told(self, what: int, a: float, b: float, text: str) -> None:
+        if what == lib.FIN_TOLD_OPEN:
+            self._all[int(a)].open = b != 0.0
+        else:
+            super().told(what, a, b, text)

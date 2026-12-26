@@ -1212,7 +1212,11 @@ def _save_color(c: Control, f: Fields) -> None:
 
 def _make_list(f: Fields) -> Control:
     c = ListView(
-        f.texts("items"), multiple=f.flag("multiple"), row_height=f.number("row_height", 24.0)
+        f.texts("items"),
+        multiple=f.flag("multiple"),
+        row_height=f.number("row_height", 24.0),
+        wrap=f.flag("wrap"),
+        follow=f.flag("follow"),
     )
     c.selected = f.whole("selected", -1)
     return c
@@ -1221,16 +1225,22 @@ def _make_list(f: Fields) -> Control:
 def _save_list(c: Control, f: Fields) -> None:
     if isinstance(c, TreeView):
         _put_nodes(f, "nodes", c.nodes)
+        f.put("multiple", c.multiple)
         f.put_number("row_height", c.row_height)
+        f.put("wrap", c.wrap)
     elif isinstance(c, ListView):
         f.put_texts("items", c.items)
         f.put_number("selected", float(c.selected))
         f.put("multiple", c.multiple)
         f.put_number("row_height", c.row_height)
+        f.put("wrap", c.wrap)
+        f.put("follow", c.follow)
 
 
 def _make_tree(f: Fields) -> Control:
-    return TreeView(_nodes(f, "nodes"), row_height=f.number("row_height", 24.0))
+    c = TreeView(_nodes(f, "nodes"), row_height=f.number("row_height", 24.0), wrap=f.flag("wrap"))
+    c.multiple = f.flag("multiple")
+    return c
 
 
 def _nodes(f: Fields, name: str) -> list[TreeNode]:

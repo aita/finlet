@@ -568,6 +568,7 @@ struct LayoutPass {
             set(k, 0.0f, 0.0f, w, h);   // (margin and all, until the offset is known)
         });
         const V most = c.scroll_limit();
+        if (std::exchange(c.to_end_, false)) c.scroll_.y = most.y;
         c.scroll_ = {std::clamp(c.scroll_.x, 0.0f, most.x), std::clamp(c.scroll_.y, 0.0f, most.y)};
         each(c, [&](Control &k) {
             const basic::Edges &m = k.box().margin;

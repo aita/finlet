@@ -289,6 +289,61 @@ def test_lists() -> None:
     app.end()
 
 
+class Bars(ui.ListView):
+    """Rows of its own, each higher than the one before."""
+
+    def __init__(self) -> None:
+        super().__init__(wrap=True, follow=True)
+        self.there = 4
+        self.drawn: list[int] = []
+
+    def count(self) -> int:
+        return self.there
+
+    def height_of(self, i: int, width: float) -> float:
+        return 10.0 * float(i + 1)
+
+    def draw_row(
+        self, p: ui.Painter, i: int, x: float, y: float, width: float, height: float, states: int
+    ) -> None:
+        self.drawn.append(i)
+        p.rect(x, y, width, height, self.rows.text_look("", states).color)
+
+
+def test_rows_of_different_heights() -> None:
+    app = ui.TestApp(200.0, 100.0)
+    v = Bars()
+    app.root.add(v.options(anchor="full"))
+    app.frame()
+    app.frame()
+    assert v.row_top(3) == 60.0 and v.row_at(59.0) == 2 and v.row_at(60.0) == 3
+    assert v.drawn[:4] == [0, 1, 2, 3]
+    v.selected = 3
+    v.scroll_to(0.0, 1000.0)
+    v.there = 9
+    v.refresh(4)
+    app.frame()
+    assert v.scroll == v.max_scroll and v.scroll[1] > 300.0 and v.selected == 3
+    v.destroy()
+    text = "one two three four five six seven eight nine ten eleven twelve thirteen"
+    log = ui.ListView([text, "b"], wrap=True)
+    app.root.add(log.options(anchor="full"))
+    app.frame()
+    assert log.row_top(1) > 30.0
+    log.scroll_to_end()
+    log.items = [text, text, text]
+    app.frame()
+    assert log.scroll == log.max_scroll and log.scroll[1] > 0.0
+    log.items = ["a", "b", "c"]
+    app.frame()
+    assert log.row_top(1) == 24.0 and log.count() == 3
+    log.multiple = True
+    log.selection = {0, 2}
+    log.row_height = 30.0
+    assert log.selection == {0, 2}
+    app.end()
+
+
 def test_tree() -> None:
     app = ui.TestApp(200.0, 200.0)
     leaf = ui.TreeNode("leaf")

@@ -89,7 +89,16 @@ def lists_page() -> ui.Control:
             ui.TreeNode("Assets", [ui.TreeNode("player.png")]),
         ]
     )
-    return ui.Split("row", rows, tree)
+    said = [f"{i}: " + "a line that may go on " * (i % 4 + 1) for i in range(40)]
+    log = ui.ListView(said, wrap=True, follow=True)
+
+    def say() -> None:
+        said.append(f"{len(said)}: one more")
+        log.refresh(len(said) - 1)
+
+    log.scroll_to_end()
+    side = ui.VBox(gap=8.0).add(log.options(grow=1.0), ui.Button("Say something", say))
+    return ui.Split("row", rows, tree, side)
 
 
 def more_page() -> ui.Control:

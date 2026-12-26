@@ -343,6 +343,66 @@ TEST(c_api_gradients_and_shadows) {
     CHECK(!fin_style_set_json(0, background, "null"));
 }
 
+namespace {
+std::vector<std::string> rows_drawn;
+double ask_row(long long, long long user, int what, int row, double width) {
+    if (what == FIN_ROWS_COUNT) return 5.0 + static_cast<double>(user);
+    if (what == FIN_ROWS_WIDTH) return 0.0;
+    return width > 0.0 ? 10.0 * (row + 1) : 0.0;
+}
+void draw_row(long long control, long long, int row, float x, float y, float w, float h, long long states) {
+    rows_drawn.push_back(std::to_string(row) + " " + std::to_string(static_cast<int>(y)) + " " + std::to_string(static_cast<int>(h)));
+    fin_list_own_row(control, row, x, y, w, h, states);
+}
+}  // namespace
+
+TEST(c_api_lists) {
+    Program p;
+    told.clear();
+    fin_widget_callback(on_told);
+    fin_list_callback(ask_row, draw_row);
+    const long long l = fin_widget_new("ListView", 0, 2);
+    fin_root_add(l, 0);
+    fin_set(l, FIN_SIZE, 100, 100, 0, 0);
+    for (const char *text : {"a", "b", "c"}) CHECK(fin_list_add(l, text));
+    CHECK(fin_list_changed(l, 0) && fin_list_count(l) == 3 && fin_list_chosen(l, 0) == -1);
+    fin_widget_set(l, "multiple", 1);
+    const int two[] = {2, 0};
+    CHECK(fin_list_set_chosen(l, two, 2, 1));
+    CHECK(fin_list_chosen(l, 0) == 0 && fin_list_chosen(l, 1) == 2 && fin_list_chosen(l, 2) == -1 && fin_list_current(l) == 1);
+    fin_widget_set(l, "row_height", 20);
+    CHECK_EQ(fin_list_chosen(l, 1), 2);    // (another field leaves the choice)
+    CHECK(fin_list_cut(l, 1) && fin_list_changed(l, 1) && fin_list_count(l) == 1 && fin_list_chosen(l, 1) == -1);
+    CHECK(fin_list_by_program(l, 1) && fin_list_count(l) == 7);
+    fin_widget_set(l, "wrap", 1);
+    fin_test_frame(1.0);
+    fin_test_frame(1.1);
+    CHECK(!rows_drawn.empty() && rows_drawn[0] == "0 0 10");
+    CHECK(fin_list_row_top(l, 3) == 60.0f && fin_list_row_at(l, 59.0f) == 2);
+    CHECK_EQ(fin_list_own_height(l, 0, 50.0f), 20.0f);
+    told.clear();
+    CHECK(fin_widget_do(l, "end", 0) && fin_widget_do(l, "activate", 6));
+    CHECK_EQ(told.size(), 2);
+    const long long inside = fin_list_rows(l), child = fin_control_new(FIN_LAYOUT_PLACE, 0, 0);
+    CHECK(inside && fin_control_add(inside, child, -1));
+
+    const long long t = fin_widget_new("TreeView", 0, 0);
+    fin_root_add(t, 0);
+    CHECK(fin_tree_add(t, "x", 1, 0) == -1);
+    CHECK(fin_tree_add(t, "top", 0, 0) == 0 && fin_tree_add(t, "in", 1, 1) == 1 && fin_tree_add(t, "deep", 2, 0) == 2);
+    CHECK(fin_tree_add(t, "last", 0, 0) == 3 && !fin_list_add(t, "no"));
+    fin_list_changed(t, 0);
+    CHECK(fin_list_count(t) == 2 && fin_tree_node(t, 1) == 3 && fin_tree_node(t, 2) == -1);
+    CHECK(fin_tree_open(t, 0, 1) && fin_list_count(t) == 4 && fin_tree_node(t, 2) == 2 && !fin_tree_open(t, 9, 1));
+    fin_list_set_chosen(t, two + 1, 1, 0);
+    told.clear();
+    fin_widget_do(t, "activate", 0);    // (opens and closes, too)
+    CHECK(fin_list_count(t) == 2 && told.size() == 2);
+    CHECK(!fin_list_cut(0, 0) && !fin_list_by_program(child, 1) && fin_tree_node(l, 0) == -1);
+    fin_list_callback(nullptr, nullptr);
+    fin_widget_callback(nullptr);
+}
+
 TEST(c_api_widgets) {
     Program p;
     told.clear();

@@ -19,6 +19,7 @@
 #include "finlet/fields.hpp"
 #include "finlet/form.hpp"
 #include "finlet/inspect.hpp"
+#include "finlet/lists.hpp"
 #include "finlet/rich.hpp"
 #include "finlet/scroll.hpp"
 #include "finlet/theme.hpp"
@@ -198,6 +199,8 @@ private:
     int flags_;
 };
 
+class ProgramRows;
+class TreeScript;
 /* A widget whose program answers some of the calls, and hears what it tells. */
 class Script {
 public:
@@ -206,7 +209,11 @@ public:
     virtual bool own_event(const ControlEvent &e) = 0;
     virtual Vec2 own_measure(std::optional<float> width) = 0;
     virtual void own_draw(Painter &p) = 0;
+    virtual ProgramRows *rows_part() noexcept = 0;    // null: it is no list
+    virtual TreeScript *tree_part() noexcept = 0;
     void set_flags(int flags) noexcept { flags_ = flags; }
+    void picked(int row) const { tell(FIN_TOLD_PICK, row); }
+    void moved_row(int from, int to) const { tell(FIN_TOLD_MOVE, from, to); }
     void followed(const std::string &link) const { tell(FIN_TOLD_LINK, 0.0, 0.0, link.c_str()); }
 
 protected:
@@ -229,6 +236,60 @@ struct Telling {
     const ControlEvent *event = nullptr;
 } telling;
 
+double (*ask_rows)(Id, Id, int, int, double) = nullptr;
+void (*draw_row_of)(Id, Id, int, float, float, float, float, long long) = nullptr;
+
+/* A list whose rows the program may have. */
+class ProgramRows {
+public:
+    bool by_program = false;
+    virtual void own_row(Painter &p, int i, Rect r, StateMask states) = 0;
+    virtual float own_height(int i, float width) const = 0;
+
+protected:
+    ~ProgramRows() = default;
+};
+template <class L>
+class ListScript : public L, public ProgramRows {
+public:
+    explicit ListScript(Ui &ui) : L(ui) {}
+    int count() const override {
+        return asks() ? static_cast<int>(std::clamp(ask(FIN_ROWS_COUNT, 0, 0.0f), 0.0, 2.0e9)) : L::count();
+    }
+    float row_width() const override { return asks() ? static_cast<float>(ask(FIN_ROWS_WIDTH, 0, 0.0f)) : L::row_width(); }
+    float height_of(int i, float width) const override {
+        return asks() ? static_cast<float>(ask(FIN_ROWS_HEIGHT, i, width)) : L::height_of(i, width);
+    }
+    void draw_row(Painter &p, int i, Rect r, StateMask states) override {
+        if (!by_program || !draw_row_of || !listening()) return L::draw_row(p, i, r, states);
+        Inside in;
+        Painter *before = std::exchange(painter, &p);
+        const auto b = as<basic::Rect>(r);
+        draw_row_of(number(this->id()), static_cast<Id>(this->control().user()), i, b.x, b.y, b.w, b.h,
+                    static_cast<long long>(states));
+        painter = before;
+    }
+    void own_row(Painter &p, int i, Rect r, StateMask states) override {
+        if (i >= 0 && i < L::count()) L::draw_row(p, i, r, states);
+    }
+    float own_height(int i, float width) const override {
+        return i >= 0 && i < L::count() ? L::height_of(i, width) : this->row_height;
+    }
+
+private:
+    bool asks() const noexcept { return by_program && ask_rows && listening(); }
+    double ask(int what, int row, float width) const {
+        Inside in;
+        return ask_rows(number(this->id()), static_cast<Id>(this->control().user()), what, row, width);
+    }
+};
+class TreeScript : public ListScript<TreeView> {
+public:
+    using ListScript::ListScript;
+    Vector<TreeNodeRef> all;    // by their numbers, which each has in its `data`
+    static int number_of(const TreeNodeRef &n) { return n && n->data ? *std::static_pointer_cast<int>(n->data) : -1; }
+};
+
 template <class W>
 class Scripted final : public W, public Script {
 public:
@@ -247,6 +308,14 @@ public:
             this->on_change = [this](const std::string &v) { tell(FIN_TOLD_CHANGE, 0.0, 0.0, v.c_str()); };
             this->on_submit = [this](const std::string &v) { tell(FIN_TOLD_SUBMIT, 0.0, 0.0, v.c_str()); };
         }
+        if constexpr (std::is_base_of_v<ListView, W>) {
+            this->on_select = [this](int i) { tell(FIN_TOLD_CHANGE, i); };
+            this->on_activate = [this](int i) { tell(FIN_TOLD_ACTIVATE, i, this->clicked_x()); };
+        }
+        if constexpr (std::is_base_of_v<TreeView, W>)
+            this->on_open = [this](const TreeNodeRef &n) {
+                if (const int i = TreeScript::number_of(n); i >= 0) tell(FIN_TOLD_OPEN, i, n->open ? 1.0 : 0.0);
+            };
         if constexpr (std::is_base_of_v<NumberField, W>) this->on_value = [this](double v) { tell(FIN_TOLD_CHANGE, v); };
         if constexpr (std::is_base_of_v<RadioButton, W>)
             this->group()->on_change = [this](const std::string &v) { tell(FIN_TOLD_CHANGE, 0.0, 0.0, v.c_str()); };
@@ -286,6 +355,14 @@ public:
         calls.destroyed(id_, user_);
     }
 
+    ProgramRows *rows_part() noexcept override {
+        if constexpr (std::is_base_of_v<ProgramRows, W>) return this;
+        else return nullptr;
+    }
+    TreeScript *tree_part() noexcept override {
+        if constexpr (std::is_base_of_v<TreeScript, W>) return this;
+        else return nullptr;
+    }
     bool own_event(const ControlEvent &e) override {
         return e.phase == Phase::capture ? W::on_capture(e) : W::on_event(e);
     }
@@ -1035,6 +1112,11 @@ fin_vec2 fin_from_window(Id control, float x, float y) {
     Control *c = get(control);
     return c ? pair(c->from_window(vec2(x, y))) : fin_vec2{};
 }
+int fin_scroll_to_end(Id scroll) {
+    Control *c = get(scroll);
+    if (c) c->scroll_to_end();
+    return c != nullptr;
+}
 int fin_reveal(Id scroll, Id inside) {
     Control *s = get(scroll), *c = get(inside);
     return s && c && s->reveal(*c);
@@ -1059,13 +1141,150 @@ Id fin_widget_new(const char *kind, int flags, Id user) {
     if (!ui()) return 0;
     return make_script<Label, Bullet, Button, Link, Selectable, ArrowButton, PictureButton, Checkbox, Toggle, RadioButton,
                        Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture, RichText, TextInput, NumberField, SpinBox,
-                       DragNumber, AngleField>(view(kind), flags, user);
+                       DragNumber, AngleField, ListScript<ListView>, TreeScript>(view(kind), flags, user);
 }
 int fin_widget_calls(Id control, int flags) {
     Script *s = script_of(control);
     if (s) s->set_flags(flags);
     return s != nullptr;
 }
+// ---- lists ----
+
+namespace {
+ListView *list_of(Id id) {
+    Widget *w = widget_of(id);
+    return w ? w->as<ListView>() : nullptr;
+}
+TreeScript *tree_of(Id id) {
+    Script *s = script_of(id);
+    return s ? s->tree_part() : nullptr;
+}
+ProgramRows *rows_of(Id id) {
+    Script *s = script_of(id);
+    return s ? s->rows_part() : nullptr;
+}
+}  // namespace
+
+int fin_list_cut(Id control, int first) {
+    ListView *l = list_of(control);
+    if (!l || first < 0) return 0;
+    if (TreeScript *t = tree_of(control)) {
+        t->all.clear();
+        t->nodes.clear();
+        return 1;
+    }
+    if (static_cast<std::size_t>(first) < l->items.size()) l->items.resize(static_cast<std::size_t>(first));
+    return 1;
+}
+int fin_list_add(Id control, const char *text) {
+    ListView *l = list_of(control);
+    if (!l || tree_of(control)) return 0;
+    l->items.emplace_back(view(text));
+    return 1;
+}
+int fin_tree_add(Id control, const char *text, int depth, int open) {
+    TreeScript *t = tree_of(control);
+    if (!t) return -1;
+    Vector<TreeNodeRef> *under = &t->nodes;
+    for (; depth > 0; --depth) {
+        if (under->empty()) return -1;
+        under = &under->back()->children;
+    }
+    TreeNodeRef n = tree_node(view(text), {}, open != 0);
+    const int i = static_cast<int>(t->all.size());
+    n->data = std::make_shared<int>(i);
+    under->push_back(n);
+    t->all.push_back(std::move(n));
+    return i;
+}
+int fin_list_changed(Id control, int first) {
+    ListView *l = list_of(control);
+    if (l) l->refresh(first);
+    return l != nullptr;
+}
+void fin_list_callback(double (*ask)(Id, Id, int, int, double), void (*draw)(Id, Id, int, float, float, float, float, long long)) {
+    ask_rows = ask;
+    draw_row_of = draw;
+}
+int fin_list_by_program(Id control, int on) {
+    ProgramRows *r = rows_of(control);
+    if (r) r->by_program = on != 0;
+    return r != nullptr;
+}
+void fin_list_own_row(Id control, int row, float x, float y, float width, float height, long long states) {
+    if (ProgramRows *r = rows_of(control); r && painter)
+        r->own_row(*painter, row, rect(x, y, width, height), static_cast<StateMask>(states));
+}
+float fin_list_own_height(Id control, int row, float width) {
+    ProgramRows *r = rows_of(control);
+    return r ? r->own_height(row, width) : 0.0f;
+}
+int fin_list_allow(Id control, int moves, int picks) {
+    ListView *l = list_of(control);
+    const Script *s = script_of(control);
+    if (!l || !s) return 0;
+    l->on_move = nullptr;
+    l->on_pick = nullptr;
+    if (moves) l->on_move = [s](int from, int to) { s->moved_row(from, to); };
+    if (picks) l->on_pick = [s](int row) { s->picked(row); };
+    return 1;
+}
+int fin_list_count(Id control) {
+    const ListView *l = list_of(control);
+    return l ? l->count() : 0;
+}
+int fin_list_chosen(Id control, int n) {
+    const ListView *l = list_of(control);
+    return l && n >= 0 && static_cast<std::size_t>(n) < l->selection().size() ? l->selection()[static_cast<std::size_t>(n)] : -1;
+}
+int fin_list_current(Id control) {
+    const ListView *l = list_of(control);
+    return l ? l->current() : -1;
+}
+int fin_list_set_chosen(Id control, const int *rows, int count, int current) {
+    ListView *l = list_of(control);
+    if (l) l->set_selection(rows && count > 0 ? Vector<int>(rows, rows + count) : Vector<int>(), current);
+    return l != nullptr;
+}
+int fin_list_choose(Id control, int row, int keep, int extend) {
+    ListView *l = list_of(control);
+    if (l) l->choose(row, keep != 0, extend != 0);
+    return l != nullptr;
+}
+int fin_list_reveal(Id control, int row) {
+    ListView *l = list_of(control);
+    if (l) l->reveal_row(row);
+    return l != nullptr;
+}
+int fin_list_row_at(Id control, float y) {
+    const ListView *l = list_of(control);
+    return l ? l->row_at(y) : -1;
+}
+float fin_list_row_top(Id control, int row) {
+    const ListView *l = list_of(control);
+    return l ? l->row_top(row) : 0.0f;
+}
+Id fin_list_rows(Id control) {
+    const ListView *l = list_of(control);
+    if (!l) return 0;
+    const Id id = number(l->rows().id());
+    context->controls.insert(id);
+    return id;
+}
+int fin_tree_node(Id control, int row) {
+    const TreeScript *t = tree_of(control);
+    return t && row >= 0 && row < static_cast<int>(t->shown_nodes().size())
+               ? TreeScript::number_of(t->shown_nodes()[static_cast<std::size_t>(row)])
+               : -1;
+}
+int fin_tree_open(Id control, int node, int open) {
+    TreeScript *t = tree_of(control);
+    if (!t || node < 0 || static_cast<std::size_t>(node) >= t->all.size()) return 0;
+    const TreeNodeRef n = t->all[static_cast<std::size_t>(node)];
+    t->set_open(n, open != 0);
+    return 1;
+}
+
 // ---- motion ----
 
 long long fin_motion_start(Id control, int what, float a, float b, double seconds, int how, double delay, int times, int back) {
@@ -1173,6 +1392,13 @@ int fin_widget_do(Id control, const char *what, double value) {
     if (Checkbox *c = w->as<Checkbox>(); c && act == "toggle") return c->toggle(), 1;
     if (Slider *s = w->as<Slider>(); s && act == "choose") return s->choose(value), 1;
     if (RangeSlider *s = w->as<RangeSlider>(); s && act == "choose") return s->choose(value), 1;
+    if (ListView *l = w->as<ListView>()) {
+        if (act == "activate") return l->activate(static_cast<int>(value)), 1;
+        for (auto [name, key] : {std::pair{"up", Key::up}, std::pair{"down", Key::down}, std::pair{"page_up", Key::page_up},
+                                 std::pair{"page_down", Key::page_down}, std::pair{"home", Key::home}, std::pair{"end", Key::end}})
+            if (act == name) return l->step(key);
+        return 0;
+    }
     TextInput *t = w->as<TextInput>();
     if (!t) return 0;
     if (act == "submit") return t->submit(), 1;

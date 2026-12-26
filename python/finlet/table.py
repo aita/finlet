@@ -227,15 +227,13 @@ class TableRows(ListView):
         t = self.of
         return len(t.order) if t is not None else 0
 
-    def rows_event(self, e: UIEvent) -> bool:
+    def activated(self, i: int) -> None:
         table = self.table
-        i = int(e.y // self.row_height) if e.y >= 0.0 else -1
-        if e.kind == "click" and e.button == "left" and e.clicks == 2 and 0 <= i < self.count():
-            at = table.place_at_x(e.x)
-            if at >= 0 and table.places()[at][0].on_edit is not None:
-                table.edit(table.order[i], table.places()[at][0])
-                return True
-        return super().rows_event(e)
+        at = table.place_at_x(self.clicked_x) if self.clicked_x >= 0.0 else -1
+        if at >= 0 and table.places()[at][0].on_edit is not None:
+            table.edit(table.order[i], table.places()[at][0])
+        else:
+            super().activated(i)
 
     def draw_row(
         self, p: Painter, i: int, x: float, y: float, width: float, height: float, states: int

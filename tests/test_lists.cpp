@@ -250,3 +250,84 @@ TEST(lists_in_a_file) {
     CHECK(l && l->selected() == 2 && l->multiple && l->items.size() == 3);
     CHECK(t && t->count() == 3 && t->shown_nodes()[2]->text == "Light");
 }
+
+TEST(lists_rows_of_different_heights) {
+    Program p;
+    Vector<std::string> texts = numbered(100);
+    texts[1] = "one two three four five six seven eight nine ten eleven twelve";
+    texts[3] = "a\nb\nc";
+    auto &v = p.root->add<ListView>(texts);
+    v->set_anchor(Anchor::full());
+    v.wrap = true;
+    p.frame();
+    const auto high = [&](int i) { return v.row_bottom(i) - v.row_top(i); };
+    CHECK(high(0) == 24.0f && high(2) == 24.0f && high(1) > 40.0f && high(3) > 40.0f);
+    CHECK_NEAR(as<basic::Rect>(v.rows()->rect()).h, v.row_bottom(99), 0.01);
+    for (int i : {0, 1, 2, 3, 50, 99}) CHECK(v.row_at(v.row_top(i) + 1.0f) == i && v.row_at(v.row_bottom(i) - 1.0f) == i);
+    CHECK(v.row_at(-1.0f) == -1 && v.row_at(v.row_bottom(99) + 1.0f) >= 100);
+    // A click on the last line of the second row is on that row.
+    const float inside = 5.0f;
+    p.click(20, inside + v.row_bottom(1) - 4.0f);
+    CHECK_EQ(v.selected(), 1);
+    p.key(Key::end);
+    p.frame();
+    CHECK(v.selected() == 99);
+    CHECK_NEAR(scrolled(v), as<basic::Vec2>(v->max_scroll()).y, 0.01);
+    p.key(Key::page_up);
+    CHECK(v.selected() < 99 && v.selected() >= 94);
+    p.key(Key::page_down);
+    CHECK_EQ(v.selected(), 99);
+    p.key(Key::home);
+    p.key(Key::down);
+    p.key(Key::down);
+    CHECK_EQ(v.selected(), 2);
+    // Narrower: more lines.
+    const float before = high(1);
+    p.ui.set_window(0, vec2(120, 100), 1);
+    p.frame();
+    CHECK(high(1) > before);
+}
+
+namespace {
+/* Asks for the heights of rows, and counts how often. */
+struct Measured : Is<Measured, ListView> {
+    static constexpr const char *type = "Measured";
+    int rows_there = 10;
+    mutable int asked = 0;
+    explicit Measured(Ui &ui) : Is(ui) { wrap = true; }
+    int count() const override { return rows_there; }
+    float height_of(int i, float) const override {
+        ++asked;
+        return i == 2 ? 0.0f : 10.0f * static_cast<float>(1 + i % 3);
+    }
+    void draw_row(Painter &, int, Rect, StateMask) override {}
+};
+}  // namespace
+
+TEST(lists_ask_for_a_height_once) {
+    Program p;
+    auto &v = p.root->add<Measured>();
+    v->set_anchor(Anchor::full());
+    v.follow = true;
+    p.frame();
+    const int first = v.asked;
+    CHECK(first >= 10 && first <= 20);    // (with and without room for the bar)
+    CHECK(v.row_top(3) == 30.0f && v.row_at(29.0f) == 1 && v.row_at(30.0f) == 3);
+    p.key(Key::down);
+    v->scroll_to(vec2(0, 5));
+    p.root->control().mark_layout();
+    p.frame();
+    CHECK_EQ(v.asked, first);
+    // Rows at the end: only those are asked for. It is not at the end, so it stays where it is.
+    v.rows_there = 12;
+    v.refresh(10);
+    p.frame();
+    CHECK(v.asked - first >= 2 && v.asked - first <= 4 && scrolled(v) == 5.0f);
+    // At the end it follows.
+    v->scroll_to(vec2(0, 1.0e6f));
+    v.rows_there = 20;
+    v.refresh(12);
+    p.frame();
+    CHECK(scrolled(v) > 100.0f);
+    CHECK_EQ(scrolled(v), as<basic::Vec2>(v->max_scroll()).y);
+}
