@@ -158,6 +158,35 @@ int fin_root_add(long long control, int window);
 int fin_root_remove(long long control);
 int fin_window_of(long long control);     /* below 0: it is not shown */
 
+/* ---- widgets ---- */
+
+/* A control that is one of the widgets in C++ (widgets.hpp), by the name it has in a file: "Button". What
+ * `calls` names (FIN_CALL_) the program answers itself, and the widget the rest. In a callback the
+ * three `fin_own_` functions do what the widget itself does there (for any other control: what
+ * Finlet does for it). Files from outside are always told. */
+long long fin_widget_new(const char *kind, int calls, long long user);
+int fin_widget_calls(long long control, int calls);    /* from now on */
+int fin_own_event(long long control);
+fin_vec2 fin_own_measure(long long control, float width);
+void fin_own_draw(long long control);
+/* A field, by its name in a file: a flag (0 or 1) or a number, or a text or a choice's name. To set one
+ * to what it is does nothing. 0: see fin_error. */
+int fin_widget_set(long long control, const char *field, double value);
+int fin_widget_set_text(long long control, const char *field, const char *text);
+double fin_widget_get(long long control, const char *field);
+const char *fin_widget_text(long long control, const char *field);
+/* Of a "Picture" or "PictureButton"; 0: none. */
+int fin_widget_set_bitmap(long long control, int bitmap);
+/* The choice of a "RadioButton"'s group, which it has alone: the program keeps those of several the same. */
+int fin_widget_choose(long long control, const char *value);
+/* Does as the user would: "press", "toggle", "choose" (a number). */
+int fin_widget_do(long long control, const char *what, double value);
+/* What a widget tells: it was pressed; an edit begins and ends; its value is another, in `a` (and `b`)
+ * or `text`. */
+enum { FIN_TOLD_PRESS, FIN_TOLD_EDIT_BEGIN, FIN_TOLD_EDIT_END, FIN_TOLD_CHANGE };
+void fin_widget_callback(void (*told)(long long control, long long user, int what, double a, double b,
+                                      const char *text));
+
 /* ---- styles ---- */
 
 enum { FIN_STYLE_NUMBER, FIN_STYLE_LENGTH, FIN_STYLE_SIDES, FIN_STYLE_PAIR, FIN_STYLE_COLOR,
@@ -320,6 +349,7 @@ extern "Python" {
     void finlet_draw(long long control, long long user, float width, float height, int over);
     int finlet_has_point(long long control, long long user, float x, float y);
     void finlet_destroyed(long long control, long long user);
+    void finlet_told(long long control, long long user, int what, double a, double b, const char *text);
     int finlet_shortcut(long long shortcut, long long user, int window);
     int finlet_app(int what, int window);
 }

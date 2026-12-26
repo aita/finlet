@@ -11,12 +11,17 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
 
 #include "embed.hpp"
+#include "finlet/form.hpp"
 #include "finlet/inspect.hpp"
 #include "finlet/scroll.hpp"
 #include "finlet/theme.hpp"
 #include "finlet/ui.hpp"
+#include "finlet/widgets.hpp"
 #if defined(FINLET_C_APP)
 #include "finlet/app.hpp"
 #endif
@@ -62,6 +67,7 @@ struct Callbacks {
     int (*shortcut)(Id, Id, int) = nullptr;
     int (*app)(int, int) = nullptr;
 };
+void (*told)(Id, Id, int, double, double, const char *) = nullptr;
 Callbacks calls;
 int callbacks_running = 0;
 struct Inside {
@@ -189,6 +195,127 @@ private:
     int flags_;
 };
 
+/* A widget whose program answers some of the calls, and hears what it tells. */
+class Script {
+public:
+    Script(const Script &) = delete;
+    Script &operator=(const Script &) = delete;
+    virtual bool own_event(const ControlEvent &e) = 0;
+    virtual Vec2 own_measure(std::optional<float> width) = 0;
+    virtual void own_draw(Painter &p) = 0;
+    void set_flags(int flags) noexcept { flags_ = flags; }
+
+protected:
+    Script(Id id, int flags, Id user) noexcept : id_(id), user_(user), flags_(flags) {}
+    ~Script() = default;
+    bool has(int flag) const noexcept { return (flags_ & flag) != 0 && listening(); }
+    void tell(int what, double a = 0.0, double b = 0.0, const char *text = "") const {
+        if (!told || !listening()) return;
+        Inside in;
+        told(id_, user_, what, a, b, text);
+    }
+    const Id id_, user_;
+
+private:
+    int flags_;
+};
+/* The event that a script is told of now, for `fin_own_event`. */
+struct Telling {
+    Id control = 0;
+    const ControlEvent *event = nullptr;
+} telling;
+
+template <class W>
+class Scripted final : public W, public Script {
+public:
+    Scripted(Ui &ui, int flags, Id user) : W(ui), Script(number(W::id()), flags, user) {
+        if constexpr (std::is_base_of_v<Button, W>) this->on_press = [this] { tell(FIN_TOLD_PRESS); };
+        if constexpr (std::is_base_of_v<Edited, W>) {
+            this->on_edit_begin = [this] { tell(FIN_TOLD_EDIT_BEGIN); };
+            this->on_edit_end = [this] { tell(FIN_TOLD_EDIT_END); };
+        }
+        if constexpr (std::is_base_of_v<Checkbox, W> || std::is_base_of_v<Selectable, W>)
+            this->on_change = [this](bool on) { tell(FIN_TOLD_CHANGE, on ? 1.0 : 0.0); };
+        if constexpr (std::is_base_of_v<Slider, W>) this->on_change = [this](double v) { tell(FIN_TOLD_CHANGE, v); };
+        if constexpr (std::is_base_of_v<RangeSlider, W>)
+            this->on_change = [this](double low, double high) { tell(FIN_TOLD_CHANGE, low, high); };
+        if constexpr (std::is_base_of_v<RadioButton, W>)
+            this->group()->on_change = [this](const std::string &v) { tell(FIN_TOLD_CHANGE, 0.0, 0.0, v.c_str()); };
+    }
+
+    Vec2 measure(std::optional<float> width) override {
+        if (!has(FIN_CALL_MEASURE) || !calls.measure) return own_measure(width);
+        Inside in;
+        const fin_vec2 v = calls.measure(id_, user_, width.value_or(-1.0f));
+        return vec2(v.x, v.y);
+    }
+    bool wraps() const override { return has(FIN_CALL_WRAPS) || W::wraps(); }
+    bool hit(Vec2 point) override {
+        if (!has(FIN_CALL_HAS_POINT) || !calls.has_point) return W::hit(point);
+        const auto p = as<basic::Vec2>(point);
+        Inside in;
+        return calls.has_point(id_, user_, p.x, p.y) != 0;
+    }
+    bool on_event(const ControlEvent &e) override {
+        const bool files = e.kind == ControlEventKind::files_over || e.kind == ControlEventKind::files_leave ||
+                           e.kind == ControlEventKind::files_drop;
+        return (files && listening()) || has(FIN_CALL_EVENT) ? tell_event(e) : W::on_event(e);
+    }
+    bool on_capture(const ControlEvent &e) override { return has(FIN_CALL_CAPTURE) ? tell_event(e) : W::on_capture(e); }
+    void paint(Painter &p) override {
+        if (!has(FIN_CALL_DRAW) || !draw_by(p, 0)) own_draw(p);
+    }
+    void paint_over(Painter &p) override {
+        W::paint_over(p);
+        if (has(FIN_CALL_DRAW_OVER)) draw_by(p, 1);
+    }
+    void gone() override {
+        W::gone();
+        forget_script(id_);
+        if (!calls.destroyed) return;
+        Inside in;
+        calls.destroyed(id_, user_);
+    }
+
+    bool own_event(const ControlEvent &e) override {
+        return e.phase == Phase::capture ? W::on_capture(e) : W::on_event(e);
+    }
+    Vec2 own_measure(std::optional<float> width) override {
+        see_picture();
+        return W::measure(width);
+    }
+    void own_draw(Painter &p) override {
+        see_picture();
+        W::paint(p);
+    }
+
+private:
+    bool tell_event(const ControlEvent &e) {
+        if (!calls.event) return false;
+        Inside in;
+        std::string text;
+        const fin_event o = event_of(e, text);
+        const Telling before = std::exchange(telling, {id_, &e});
+        const bool done = calls.event(id_, user_, &o) != 0;
+        telling = before;
+        return done;
+    }
+    bool draw_by(Painter &p, int over) {
+        if (!calls.draw) return false;
+        Inside in;
+        Painter *before = std::exchange(painter, &p);
+        calls.draw(id_, user_, this->width(), this->height(), over);
+        painter = before;
+        return true;
+    }
+    /* A bitmap that was freed shows no more. */
+    void see_picture() {
+        if constexpr (std::is_base_of_v<Picture, W> || std::is_base_of_v<PictureButton, W>)
+            if (this->image() && !this->ui().textures().bitmap(this->image()->texture())) this->set_image(nullptr);
+    }
+    static void forget_script(Id control);
+};
+
 struct ShortcutBridge final : ShortcutDelegate {
     bool shortcut(ShortcutId id, const Shortcut &s, WindowId window) override {
         if (!calls.shortcut || !listening()) return false;
@@ -229,6 +356,7 @@ struct Context {
     std::map<WindowId, Vec2> places;      // of a test's windows, from window 0
     // What an engine's Ui must not keep when the scripts end: it calls what is above.
     std::set<Id> controls;
+    std::map<Id, Script *> scripts;
     std::set<ShortcutId> keys;
 
     ~Context() {
@@ -247,6 +375,12 @@ std::unique_ptr<Context> &context = *new std::unique_ptr<Context>;
 void Bridge::forget(Id control) {
     if (context) context->controls.erase(control);
 }
+template <class W>
+void Scripted<W>::forget_script(Id control) {
+    if (!context) return;
+    context->controls.erase(control);
+    context->scripts.erase(control);
+}
 bool listening() noexcept { return !context || !context->ended; }
 /* The end that waited for the callbacks to return. */
 void finish_end() {
@@ -257,6 +391,35 @@ Brush brush;
 
 Ui *ui() noexcept { return context && !context->ended ? context->ui : nullptr; }
 Control *get(Id id) noexcept { return ui() ? ui()->tree().get(id_of(id)) : nullptr; }
+Widget *widget_of(Id id) noexcept { return get(id) ? Widget::of(get(id)) : nullptr; }
+Script *script_of(Id id) noexcept {
+    if (!get(id)) return nullptr;
+    auto it = context->scripts.find(id);
+    return it == context->scripts.end() ? nullptr : it->second;
+}
+/* A new widget of the kinds W that has this name. */
+template <class... W>
+Id make_script(std::string_view kind, int flags, Id user) {
+    Id id = 0;
+    const auto one = [&]<class T>(T *) {
+        if (id || kind != T::type) return;
+        auto *w = new Scripted<T>(*ui(), flags, user);
+        id = number(w->id());
+        w->control().set_user(static_cast<std::uint64_t>(user));
+        context->controls.insert(id);
+        context->scripts[id] = w;
+    };
+    (one(static_cast<W *>(nullptr)), ...);
+    return id;
+}
+bool give(Id control, const char *name, const FieldValue &value) {
+    Widget *w = widget_of(control);
+    if (!w || !name) {
+        error = "no widget";
+        return false;
+    }
+    return field(*w, name) == value || set_field(*w, name, value, &error);
+}
 TextureId texture_of(int bitmap) noexcept { return TextureId::finlet_texture(static_cast<std::uint64_t>(bitmap)); }
 Bitmap *bitmap_of(int bitmap) noexcept { return ui() && bitmap > 0 ? ui()->textures().bitmap(texture_of(bitmap)).get() : nullptr; }
 
@@ -877,6 +1040,83 @@ int fin_window_of(Id control) {
     Control *c = get(control);
     std::optional<WindowId> w = c ? ui()->router().window_of(*c) : std::nullopt;
     return w ? static_cast<int>(*w) : -1;
+}
+
+// ---- widgets ----
+
+Id fin_widget_new(const char *kind, int flags, Id user) {
+    if (!ui()) return 0;
+    return make_script<Label, Bullet, Button, Link, Selectable, ArrowButton, PictureButton, Checkbox, Toggle, RadioButton,
+                       Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture>(view(kind), flags, user);
+}
+int fin_widget_calls(Id control, int flags) {
+    Script *s = script_of(control);
+    if (s) s->set_flags(flags);
+    return s != nullptr;
+}
+void fin_widget_callback(void (*f)(Id, Id, int, double, double, const char *)) { told = f; }
+int fin_own_event(Id control) {
+    Script *s = script_of(control);
+    return s && telling.control == control && s->own_event(*telling.event);
+}
+fin_vec2 fin_own_measure(Id control, float width) {
+    Script *s = script_of(control);
+    return s ? pair(s->own_measure(width < 0.0f ? std::nullopt : std::optional(width))) : fin_vec2{0.0f, 0.0f};
+}
+void fin_own_draw(Id control) {
+    Control *c = get(control);
+    if (!c || !painter) return;
+    if (Script *s = script_of(control)) return s->own_draw(*painter);
+    const auto r = as<basic::Rect>(c->rect());
+    painter->box(*c, rect(0.0f, 0.0f, r.w, r.h));
+    painter->focus_ring(*c, rect(0.0f, 0.0f, r.w, r.h));
+}
+int fin_widget_set(Id control, const char *name, double value) {
+    Widget *w = widget_of(control);
+    // (A flag is a number for C.)
+    const bool flag = w && name && std::holds_alternative<bool>(field(*w, name));
+    return flag ? give(control, name, value != 0.0) : give(control, name, value);
+}
+int fin_widget_set_text(Id control, const char *name, const char *text) { return give(control, name, std::string(view(text))); }
+double fin_widget_get(Id control, const char *name) {
+    Widget *w = widget_of(control);
+    const FieldValue v = w && name ? field(*w, name) : FieldValue();
+    if (const bool *on = std::get_if<bool>(&v)) return *on ? 1.0 : 0.0;
+    const double *n = std::get_if<double>(&v);
+    return n ? *n : 0.0;
+}
+const char *fin_widget_text(Id control, const char *name) {
+    Widget *w = widget_of(control);
+    FieldValue v = w && name ? field(*w, name) : FieldValue();
+    std::string *s = std::get_if<std::string>(&v);
+    answer = s ? std::move(*s) : std::string();
+    return answer.c_str();
+}
+int fin_widget_set_bitmap(Id control, int bitmap) {
+    Widget *w = widget_of(control);
+    ImageRef image;
+    if (Bitmap *b = bitmap_of(bitmap))
+        image = std::make_shared<Image>(texture_of(bitmap), vec2(static_cast<float>(b->width()), static_cast<float>(b->height())));
+    if (Picture *p = w ? w->as<Picture>() : nullptr) p->set_image(std::move(image));
+    else if (PictureButton *b = w ? w->as<PictureButton>() : nullptr) b->set_image(std::move(image));
+    else return 0;
+    return 1;
+}
+int fin_widget_choose(Id control, const char *value) {
+    Widget *w = widget_of(control);
+    RadioButton *b = w ? w->as<RadioButton>() : nullptr;
+    if (b) b->group()->set_value(view(value));
+    return b != nullptr;
+}
+int fin_widget_do(Id control, const char *what, double value) {
+    Widget *w = widget_of(control);
+    if (!w) return 0;
+    const std::string_view act = view(what);
+    if (Button *b = w->as<Button>(); b && act == "press") return b->press(), 1;
+    if (Checkbox *c = w->as<Checkbox>(); c && act == "toggle") return c->toggle(), 1;
+    if (Slider *s = w->as<Slider>(); s && act == "choose") return s->choose(value), 1;
+    if (RangeSlider *s = w->as<RangeSlider>(); s && act == "choose") return s->choose(value), 1;
+    return 0;
 }
 
 // ---- styles ----

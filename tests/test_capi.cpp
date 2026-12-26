@@ -291,3 +291,92 @@ TEST(c_api_an_end_in_a_callback_waits) {
         CHECK(fin_open_test(10, 10, 1));    // another
     }
 }
+
+namespace {
+std::vector<std::string> told;
+void on_told(long long, long long user, int what, double a, double b, const char *text) {
+    told.push_back(std::to_string(user) + " " + std::to_string(what) + " " + std::to_string(std::lround(a * 100.0)) + " " +
+                   std::to_string(std::lround(b)) + " " + text);
+}
+}  // namespace
+
+TEST(c_api_widgets) {
+    Program p;
+    told.clear();
+    fin_widget_callback(on_told);
+    CHECK_EQ(fin_widget_new("Nothing", 0, 1), 0);
+    const long long root = fin_control_new(FIN_LAYOUT_PANEL, 0, 0);
+    fin_root_add(root, 0);
+    auto at = [root](long long c, float y) {
+        fin_set(c, FIN_POSITION, 0, y, 0, 0);
+        fin_set(c, FIN_SIZE, 100, 20, 0, 0);
+        fin_control_add(root, c, -1);
+        return c;
+    };
+    const long long button = at(fin_widget_new("Button", 0, 1), 0);
+    const long long check = at(fin_widget_new("Checkbox", 0, 2), 20);
+    const long long slider = at(fin_widget_new("Slider", 0, 3), 40);
+    const long long radio = at(fin_widget_new("RadioButton", 0, 4), 60);
+
+    CHECK(fin_widget_set_text(button, "text", "OK"));
+    CHECK(std::string(fin_widget_text(button, "text")) == std::string("OK"));
+    CHECK(fin_widget_set(check, "checked", 1));    // (from the program: nothing is told)
+    CHECK_EQ(fin_widget_get(check, "checked"), 1.0);
+    CHECK(!fin_widget_set(button, "volume", 1));
+    CHECK(std::string(fin_error()) == std::string("Button.volume: there is no such field here"));
+    CHECK(!fin_widget_set(root, "text", 1));
+    CHECK(fin_widget_set_text(radio, "text", "a"));
+    CHECK(told.empty());
+
+    fin_test_frame(0);
+    Program::click(10, 10);
+    CHECK((told == std::vector<std::string>{"1 0 0 0 "}));
+    told.clear();
+    Program::click(10, 30);
+    CHECK((told == std::vector<std::string>{"2 1 0 0 ", "2 3 0 0 ", "2 2 0 0 "}));
+    told.clear();
+    Program::click(50, 50);
+    CHECK((told == std::vector<std::string>{"3 1 0 0 ", "3 3 50 0 ", "3 2 0 0 "}));
+    CHECK_EQ(fin_widget_get(slider, "value"), 0.5);
+    told.clear();
+    Program::click(10, 70);
+    CHECK((told == std::vector<std::string>{"4 3 0 0 a"}));
+    CHECK(fin_widget_choose(radio, "b"));
+    CHECK_EQ(fin_widget_get(radio, "checked"), 0.0);
+    told.clear();
+    CHECK(fin_widget_do(check, "toggle", 0));
+    CHECK(!fin_widget_do(check, "press", 0));
+    CHECK_EQ(told.size(), std::size_t{3});
+
+    // One that the program answers for: the widget's own part is there to be called.
+    const int before = host.drawn;
+    const long long mine = at(fin_widget_new("Button", FIN_CALL_EVENT | FIN_CALL_MEASURE | FIN_CALL_DRAW, 9), 80);
+    fin_widget_set_text(mine, "text", "wide enough");
+    CHECK(fin_own_measure(mine, -1).x > 0);
+    fin_test_frame(1);
+    CHECK(host.drawn > before);
+    CHECK_EQ(fin_get(mine, FIN_NEEDED_SIZE).a, 108.0f);    // (80 by on_measure, and the padding)
+    host.heard.clear();
+    told.clear();
+    Program::click(10, 90);
+    CHECK((host.heard == std::vector<std::string>{"click 9"}));
+    CHECK(told.empty());    // (on_event did not ask the widget)
+    CHECK(!fin_own_event(mine));
+    CHECK(fin_widget_calls(mine, 0) && !fin_widget_calls(root, 0));
+    Program::click(10, 90);
+    CHECK((told == std::vector<std::string>{"9 0 0 0 "}));
+
+    // A picture of a bitmap that is freed.
+    const long long picture = at(fin_widget_new("Picture", 0, 10), 90);
+    const int bitmap = fin_bitmap_new(8, 4, 1);
+    CHECK(fin_widget_set_bitmap(picture, bitmap));
+    CHECK_EQ(fin_own_measure(picture, -1).x, 8.0f);
+    fin_bitmap_free(bitmap);
+    fin_test_frame(2);
+    CHECK_EQ(fin_own_measure(picture, -1).x, 0.0f);
+
+    CHECK(fin_control_destroy(button));
+    CHECK_EQ(host.gone[1], 1);
+    CHECK(!fin_widget_set_text(button, "text", "gone"));
+    fin_widget_callback(nullptr);
+}
