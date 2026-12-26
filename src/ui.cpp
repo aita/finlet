@@ -15,6 +15,31 @@ bool is_link(std::string_view url) noexcept {
 }
 
 Ui::Ui(Platform *platform, StylesRef styles) : platform_(platform), tree_(std::move(styles)), router_(tree_) {}
+Ui::~Ui() {
+    // Widgets tell the Ui when they end: while all of it is there.
+    ++busy_;
+    while (Control *any = tree_.any()) {
+        Control &top = any->root();
+        if (!tree_.destroy(top)) break;
+    }
+    busy_ = 0;
+    end_retired();
+}
+
+void Ui::end_retired() {
+    // (One that ends may end others.)
+    while (busy_ == 0 && !retired_.empty()) Vector<std::unique_ptr<ControlDelegate>>().swap(retired_);
+}
+
+namespace {
+struct Busy {
+    explicit Busy(int &n) noexcept : n(n) { ++n; }
+    ~Busy() { --n; }
+    Busy(const Busy &) = delete;
+    Busy &operator=(const Busy &) = delete;
+    int &n;
+};
+}  // namespace
 
 Ui::Window *Ui::find(WindowId window) noexcept {
     for (const auto &w : windows_)
@@ -57,6 +82,8 @@ float Ui::window_scale(WindowId window) const noexcept {
 }
 
 bool Ui::handle(const Event &event) {
+    end_retired();
+    Busy busy(busy_);
     switch (event.type) {
     case EventType::window_resize:
         if (Window *w = find(event.window)) w->size = event.size;
@@ -82,6 +109,10 @@ bool Ui::handle(const Event &event) {
 
 const Frame &Ui::frame(double now) {
     if (framing_) return frame_;    // (from a draw)
+    end_retired();
+    Busy busy(busy_);
+    now_ = now;
+    animating_ = false;
     if (answer_) handle(*std::exchange(answer_, std::nullopt));
     router_.update(now);
     fonts_.begin_frame();
@@ -107,13 +138,13 @@ const Frame &Ui::frame(double now) {
         std::erase_if(frame_.windows, [id](const DrawData &d) { return d.window == id; });
         forget_window(id);
     }
-    textures_.collect(frame_.textures);
+    textures_->collect(frame_.textures);
     fonts_.end_frame(frame_.textures);
     return frame_;
 }
 
 void Ui::forget_textures() noexcept {
-    textures_.forget_textures();
+    textures_->forget_textures();
     fonts_.forget_textures();
 }
 

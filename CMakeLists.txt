@@ -16,7 +16,9 @@ set(FINLET_SOURCES
     src/curve.cpp
     src/draw.cpp
     src/fonts.cpp
+    src/form.cpp
     src/inspect.cpp
+    src/json.cpp
     src/layout.cpp
     src/paint.cpp
     src/router.cpp
@@ -27,6 +29,8 @@ set(FINLET_SOURCES
     src/theme.cpp
     src/tree.cpp
     src/ui.cpp
+    src/widget.cpp
+    src/widgets.cpp
 )
 add_library(finlet STATIC ${FINLET_SOURCES})
 add_library(finlet::finlet ALIAS finlet)
@@ -86,6 +90,7 @@ if(FINLET_TESTS)
         tests/test_text.cpp
         tests/test_tree.cpp
         tests/test_ui.cpp
+        tests/test_widgets.cpp
     )
     add_executable(finlet_tests ${FINLET_TEST_SOURCES})
     target_link_libraries(finlet_tests PRIVATE finlet finlet_flags)
@@ -254,6 +259,11 @@ if(FINLET_RENDERERS AND FINLET_WINDOW)
             ${CMAKE_CURRENT_SOURCE_DIR}/backends)
         target_link_libraries(finlet_app_tests PRIVATE finlet_app finlet_flags ${CMAKE_DL_LIBS})
         add_test(NAME finlet_app_tests COMMAND finlet_app_tests)
+    endif()
+    option(FINLET_SAMPLES "Build the C++ samples" ${PROJECT_IS_TOP_LEVEL})
+    if(FINLET_SAMPLES AND FINLET_HAS_SYSTEM)
+        add_executable(finlet_form samples/form.cpp)
+        target_link_libraries(finlet_form PRIVATE finlet_app finlet_flags)
     endif()
 endif()
 

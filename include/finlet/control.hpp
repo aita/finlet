@@ -44,6 +44,7 @@ namespace finlet {
 
 class Control;
 class Tree;
+class Widget;   // widget.hpp
 
 /* For max_size: no limit. */
 inline constexpr float unlimited = std::numeric_limits<float>::infinity();
@@ -152,6 +153,8 @@ public:
     /* The control is being destroyed: the last call for it. It is out of the
        tree, but still has its children; none of them can be moved or kept. */
     virtual void destroyed(Control &control);
+    /* The widget that it is, if it is one. */
+    virtual Widget *widget() noexcept { return nullptr; }
 };
 
 /* A style value and what gives it. */
@@ -359,6 +362,7 @@ public:
     void clear_style(StyleName name);
     /* Its own value, or null. */
     const StyleValue *own_style(StyleName name) const noexcept;
+    std::span<const std::pair<StyleName, StyleValue>> own_styles() const noexcept { return own_; }
     /* Every value that something gives it as it is now, and what does: its own, the themes' and
        the inherited ones; its parts' after them. For an inspector: it is slow. */
     Vector<StyleSource> explain_style() const;
@@ -534,6 +538,8 @@ public:
     /* The control, or null when it is gone (or `id` is none). */
     Control *get(ControlId id) const noexcept;
     std::size_t size() const noexcept { return count_; }
+    /* One of its controls, or null when there is none: to destroy them all. */
+    Control *any() const noexcept;
 
     const StylesRef &styles() const noexcept { return styles_; }
     /* The theme every lookup ends in, or null. False for one of other Styles. */

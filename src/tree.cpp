@@ -356,6 +356,13 @@ bool Tree::add_child(Control &parent, Control &child, std::size_t index) {
     return true;
 }
 
+Control *Tree::any() const noexcept {
+    if (count_ == 0) return nullptr;
+    for (std::size_t i = slots_.size(); i-- > 1;)
+        if (slots_[i].control) return slots_[i].control;
+    return nullptr;
+}
+
 bool Tree::detach(Control &child) {
     if (!may_change(child)) return false;
     unlink(child);

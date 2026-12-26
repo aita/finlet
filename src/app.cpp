@@ -59,6 +59,13 @@ void App::close_window(WindowId window) {
     animating_ = true;
 }
 
+void App::set_background(Color c) noexcept {
+    if (!renderer_) return;
+    const auto b = as<basic::Color>(c);
+    const std::uint8_t from[] = {b.r, b.g, b.b, b.a};
+    for (int i = 0; i < 4; ++i) renderer_->options.clear_color[i] = static_cast<float>(from[i]) / 255.0f;
+}
+
 void App::close_now(WindowId window) {
     auto it = std::find_if(windows_.begin(), windows_.end(), [window](const Open &w) { return w.id == window; });
     if (it == windows_.end()) return;
@@ -106,6 +113,7 @@ void App::draw() {
     if (renderer_) {
         for (const Open &w : windows_) ui_->set_window_shown(w.id, system_->window_shown(w.id));
         renderer_->render(ui_->frame(now()));
+        if (ui_->animating()) animating_ = true;
         if (renderer_->lost()) animating_ = true;    // (the next frame makes another)
     }
     drawing_ = false;

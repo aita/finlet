@@ -5,125 +5,11 @@
 #include <utility>
 
 #include "finlet/text.hpp"
+#include "json.hpp"
 
 namespace finlet {
 
 namespace {
-
-// ---- JSON, as much as a theme has ----
-
-struct Json {
-    enum class Kind : std::uint8_t { null, boolean, number, string, array, object };
-    Kind kind = Kind::null;
-    double number = 0.0;
-    std::string string;
-    Vector<Json> items;
-    Vector<std::string> keys;    // of an object, one for each item
-
-    const Json *get(std::string_view key) const noexcept {
-        for (std::size_t i = 0; i < keys.size(); ++i)
-            if (keys[i] == key) return &items[i];
-        return nullptr;
-    }
-};
-
-class JsonReader {
-public:
-    JsonReader(std::string_view text, std::string &error) : text_(text), error_(error) {}
-
-    bool read(Json &out) {
-        if (!value(out, 0)) return false;
-        space();
-        return at_ == text_.size() || fail("text after the end");
-    }
-
-private:
-    bool fail(std::string_view what) {
-        std::size_t line = 1;
-        for (std::size_t i = 0; i < at_ && i < text_.size(); ++i) line += text_[i] == '\n';
-        if (error_.empty()) error_ = "line " + std::to_string(line) + ": " + std::string(what);
-        return false;
-    }
-    void space() {
-        while (at_ < text_.size() && std::string_view(" \t\r\n").find(text_[at_]) != std::string_view::npos) ++at_;
-    }
-    bool eat(char c) {
-        space();
-        if (at_ >= text_.size() || text_[at_] != c) return false;
-        ++at_;
-        return true;
-    }
-    bool word(std::string_view w) {
-        if (text_.substr(at_, w.size()) != w) return false;
-        at_ += w.size();
-        return true;
-    }
-    bool value(Json &out, int depth) {
-        if (depth > 16) return fail("nested too deeply");
-        space();
-        if (at_ >= text_.size()) return fail("a value is missing");
-        char c = text_[at_];
-        if (c == '{' || c == '[') {
-            const char end = c == '{' ? '}' : ']';
-            out.kind = c == '{' ? Json::Kind::object : Json::Kind::array;
-            ++at_;
-            if (eat(end)) return true;
-            do {
-                if (end == '}') {
-                    space();
-                    std::string key;
-                    if (!string(key)) return false;
-                    if (!eat(':')) return fail("':' expected");
-                    out.keys.push_back(std::move(key));
-                }
-                if (!value(out.items.emplace_back(), depth + 1)) return false;
-            } while (eat(','));
-            return eat(end) || fail(end == '}' ? "'}' expected" : "']' expected");
-        }
-        if (c == '"') {
-            out.kind = Json::Kind::string;
-            return string(out.string);
-        }
-        if (word("null")) return true;
-        if (word("true") || word("false")) {
-            out.kind = Json::Kind::boolean;
-            out.number = c == 't' ? 1.0 : 0.0;
-            return true;
-        }
-        out.kind = Json::Kind::number;
-        const char *begin = text_.data() + at_, *end = text_.data() + text_.size();
-        auto [stop, problem] = std::from_chars(begin, end, out.number);
-        if (problem != std::errc{} || stop == begin || !std::isfinite(out.number)) return fail("a value expected");
-        at_ += static_cast<std::size_t>(stop - begin);
-        return true;
-    }
-    bool string(std::string &out) {
-        if (at_ >= text_.size() || text_[at_] != '"') return fail("a string expected");
-        for (++at_; at_ < text_.size(); ++at_) {
-            char c = text_[at_];
-            if (c == '"') {
-                ++at_;
-                return true;
-            }
-            if (static_cast<unsigned char>(c) < 0x20) return fail("a line break in a string");
-            if (c == '\\') {
-                if (++at_ >= text_.size()) break;
-                switch (text_[at_]) {
-                case 'n': c = '\n'; break;
-                case 't': c = '\t'; break;
-                case '"': case '\\': case '/': c = text_[at_]; break;
-                default: return fail("an escape that a theme does not have");
-                }
-            }
-            out += c;
-        }
-        return fail("a string without its end");
-    }
-
-    std::string_view text_;
-    std::string &error_;
-    std::size_t at_ = 0;
-};
 
 std::optional<Color> color_of(std::string_view s) {
     if ((s.size() != 7 && s.size() != 9) || s[0] != '#') return std::nullopt;
@@ -572,7 +458,7 @@ ThemeRef parse_theme(const StylesRef &styles, std::string_view json, std::string
                      ThemeImages *images) {
     error.clear();
     Json root;
-    if (!styles || !JsonReader(json, error).read(root)) return nullptr;
+    if (!styles || !read_json(json, root, error)) return nullptr;
     ThemeBuilder builder(styles);
     if (base && !builder.extend(*base)) {
         error = "the base theme is of other styles";

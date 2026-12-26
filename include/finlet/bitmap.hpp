@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "finlet/draw.hpp"
@@ -113,6 +115,11 @@ private:
     Vector<std::uint8_t> pixels_;
     PixelRect changed_;
 };
+
+/* A file's bytes as text, for a place that takes only text. */
+std::string to_base64(std::span<const std::uint8_t> bytes);
+/* False for what is no base64. Spaces and line breaks may be in it. */
+bool from_base64(std::string_view text, Vector<std::uint8_t> &bytes);
 
 class Textures {
 public:

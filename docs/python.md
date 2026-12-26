@@ -214,6 +214,8 @@ The picture of a `Picture`, a `PictureButton` or a `Canvas`'s layer is in the fi
 made = ui.from_json(text, find_image=pictures.get, read_uri=engine_read, folder="ui")
 ```
 
+C++ reads and writes the same files (`finlet/form.hpp`), but only with the widgets that C++ has so far.
+
 The same ID or URI is one bitmap. A bitmap that is painted on is no longer its file: its `uri` is
 emptied. `made.bitmaps` are those that `from_json` made, to `free` with the controls.
 

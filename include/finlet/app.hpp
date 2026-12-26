@@ -57,6 +57,8 @@ public:
     /* Waits for something to happen, at most `wait` seconds (below 0: no limit), handles it and
        draws a frame. False when the App has ended. */
     bool step(double wait = -1.0);
+    /* What the windows show where nothing is drawn; black before. (After `open`.) */
+    void set_background(Color c) noexcept;
     /* The next step does not wait. */
     void animate() noexcept { animating_ = true; }
     /* Ends it: `step` returns false. */

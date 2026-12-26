@@ -42,11 +42,14 @@ public:
     explicit Ui(Platform *platform = nullptr, StylesRef styles = make_styles());
     Ui(const Ui &) = delete;
     Ui &operator=(const Ui &) = delete;
+    ~Ui();
 
     Tree &tree() noexcept { return tree_; }
     Router &router() noexcept { return router_; }
     Fonts &fonts() noexcept { return fonts_; }
-    Textures &textures() noexcept { return textures_; }
+    Textures &textures() noexcept { return *textures_; }
+    /* For what may outlive the Ui, and gives a texture back. */
+    std::weak_ptr<Textures> textures_ref() const noexcept { return textures_; }
     Styles &styles() noexcept { return *tree_.styles(); }
     Platform *platform() const noexcept { return platform_; }
 
@@ -67,6 +70,14 @@ public:
     bool handle(const Event &event);
     /* Lays out and draws every window. What it returns is good until the next call. */
     const Frame &frame(double now);
+    /* The time of the frame, as given to `frame`. */
+    double now() const noexcept { return now_; }
+    /* Something moves by itself: another frame is wanted. `animating` says so after `frame`, until
+       the next one begins. */
+    void animate() noexcept { animating_ = true; }
+    bool animating() const noexcept { return animating_; }
+    /* Keeps a delegate whose control is gone until none of its functions can be running. */
+    void retire(std::unique_ptr<ControlDelegate> delegate) { retired_.push_back(std::move(delegate)); }
     /* A new renderer needs every texture again. */
     void forget_textures() noexcept;
 
@@ -108,11 +119,17 @@ private:
     const Window *find(WindowId window) const noexcept;
     void tell_platform(Window &window);
 
+    void end_retired();
+
     Platform *platform_;
+    Vector<std::unique_ptr<ControlDelegate>> retired_;
+    int busy_ = 0;                               // inside `handle` and `frame`
+    double now_ = 0.0;
+    bool animating_ = false;
     Tree tree_;
     Router router_;
     Fonts fonts_;
-    Textures textures_;
+    std::shared_ptr<Textures> textures_ = std::make_shared<Textures>();
     Vector<std::unique_ptr<Window>> windows_;    // (a frame may add some)
     Vector<WindowId> leaving_;                   // forgotten while `frame` runs
     bool framing_ = false;

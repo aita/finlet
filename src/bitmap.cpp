@@ -370,4 +370,44 @@ void Textures::forget_textures() noexcept {
     for (Entry &e : entries_) e.made = false;
 }
 
+// ---- base64 ----
+
+namespace {
+constexpr std::string_view base64_digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+}
+
+std::string to_base64(std::span<const std::uint8_t> bytes) {
+    std::string text;
+    text.reserve((bytes.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < bytes.size(); i += 3) {
+        const std::size_t n = std::min<std::size_t>(bytes.size() - i, 3);
+        std::uint32_t bits = 0;
+        for (std::size_t k = 0; k < 3; ++k) bits = bits << 8 | (k < n ? bytes[i + k] : 0u);
+        for (std::size_t k = 0; k < 4; ++k) text += k <= n ? base64_digits[bits >> (18 - 6 * k) & 63] : '=';
+    }
+    return text;
+}
+bool from_base64(std::string_view text, Vector<std::uint8_t> &bytes) {
+    std::uint32_t bits = 0;
+    int have = 0, digits = 0, ends = 0;
+    for (char c : text) {
+        if (c == ' ' || c == '\n' || c == '\r' || c == '\t') continue;
+        const std::size_t v = base64_digits.find(c);
+        if (c == '=') {
+            ++ends;
+        } else if (v == std::string_view::npos || ends != 0) {
+            return false;
+        } else {
+            bits = bits << 6 | static_cast<std::uint32_t>(v);
+            have += 6;
+            digits = digits % 4 + 1;
+            if (have >= 8) {
+                have -= 8;
+                bytes.push_back(static_cast<std::uint8_t>(bits >> have & 255u));
+            }
+        }
+    }
+    return digits % 4 != 1 && ends <= 2 && (ends == 0 || (digits + ends) % 4 == 0);
+}
+
 }  // namespace finlet
