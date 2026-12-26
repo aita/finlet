@@ -31,6 +31,7 @@ struct Fixture {
 
     explicit Fixture(bool on_screen = false) {
         x11::clipboard_name = "FINLET_TEST_CLIPBOARD";
+        setenv("FINLET_WINDOWS", "x11", 1);
         system = make_window_system();
         if (!system) {
             std::printf("  no X server here: not tested\n");

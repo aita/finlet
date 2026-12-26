@@ -16,9 +16,10 @@
  * Window 0 is the main one, made by `open`; `create_window` makes the others. All of it
  * runs on the thread that made it, but `wake`, which any thread may call.
  *
- * Systems: Windows (Win32), Linux (X11, which Wayland's desktops have through XWayland), and
- * browsers (one window, a canvas; there a program gives its loop to `run`).
- * `make_window_system` gives null on the others for now, and where no X server is.
+ * Systems: Windows (Win32), Linux (X11 and Wayland), and browsers (one window, a canvas; there a
+ * program gives its loop to `run`). `make_window_system` gives null on the others for now, and
+ * where Linux has neither. It takes X11 where a server answers, which Wayland's desktops have too
+ * (XWayland), else Wayland; the environment variable FINLET_WINDOWS=wayland or =x11 decides it.
  */
 #ifndef FINLET_WINDOW_HPP
 #define FINLET_WINDOW_HPP
@@ -40,10 +41,10 @@ namespace finlet {
 
 /* A window as the system names it. */
 struct NativeWindow {
-    enum class Kind : std::uint8_t { none, win32, x11, canvas };
+    enum class Kind : std::uint8_t { none, win32, x11, canvas, wayland };
     Kind kind = Kind::none;
-    void *window = nullptr;    // win32: HWND; x11: the Window, a number; canvas: null
-    void *display = nullptr;   // win32: HINSTANCE; x11: Display *
+    void *window = nullptr;    // win32: HWND; x11: the Window, a number; wayland: wl_surface *; canvas: null
+    void *display = nullptr;   // win32: HINSTANCE; x11: Display *; wayland: wl_display *
 };
 
 /* The files a file dialog shows: "Images" and "*.png;*.jpg". */
@@ -71,7 +72,7 @@ struct FileDialog {
 class WindowSystem : public Platform {
 public:
     /* Makes the main window and shows it. `desc.rect` without a position (0, 0): where the
-       system wants it. Whether it could. */
+       system wants it, as always on Wayland. Whether it could. */
     virtual bool open(const WindowDesc &desc) = 0;
 
     /* The next event; false when there is none now. */

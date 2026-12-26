@@ -33,6 +33,7 @@ SYSTEM_FILES = {
     "include/finlet/sdl3.hpp",
     "tests/desktop.hpp",
     "tests/test_app.cpp",
+    "tests/test_platform_wayland.cpp",
     "tests/test_platform_win32.cpp",
     "tests/test_platform_x11.cpp",
     "tests/test_renderers.cpp",

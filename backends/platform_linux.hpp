@@ -68,6 +68,7 @@ Vector<SystemFont> ui_fonts(bool all);
 
 /* Null where there is no server of the kind. */
 std::unique_ptr<WindowSystem> make_x11();
+std::unique_ptr<WindowSystem> make_wayland();
 
 }  // namespace finlet::desktop
 

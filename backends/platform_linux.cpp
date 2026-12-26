@@ -1,4 +1,4 @@
-// What the platforms of Linux and the BSDs share.
+// What the platforms of Linux and the BSDs share, and the choice between them.
 #include "platform_linux.hpp"
 
 #include <dlfcn.h>
@@ -403,9 +403,16 @@ Vector<SystemFont> fonts_for(std::span<const char *const> patterns, const char *
 
 }  // namespace
 
+/* X11 where a server answers, as Wayland's desktops have one too (XWayland), else Wayland. The
+   environment variable FINLET_WINDOWS says it otherwise: "wayland" or "x11", and no other. */
 std::unique_ptr<WindowSystem> make_window_system() {
     if (desktop::System::any()) return nullptr;
-    return desktop::make_x11();
+    const char *v = std::getenv("FINLET_WINDOWS");
+    const std::string_view wanted = v ? v : "";
+    if (wanted == "wayland") return desktop::make_wayland();
+    std::unique_ptr<WindowSystem> system = desktop::make_x11();
+    if (system || wanted == "x11") return system;
+    return desktop::make_wayland();
 }
 
 Vector<SystemFont> system_ui_fonts() { return desktop::ui_fonts(true); }
