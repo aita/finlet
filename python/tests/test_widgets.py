@@ -155,8 +155,10 @@ def test_held_spin_box() -> None:
     app = ui.TestApp()
     column = ui.VBox().options(anchor="full")
     s = ui.SpinBox(0.0, 0.0, 100.0)
+    steps: list[float] = []
 
     def heard(v: float) -> None:
+        steps.append(v)
         if v == 5.0:
             column.clear()
         else:
@@ -171,7 +173,7 @@ def test_held_spin_box() -> None:
     app.pointer("down", x + w - 10.0, y + h * 0.5)
     for _i in range(12):
         app.frame(0.1)
-    assert s.value == 5.0 and not s.alive and column.children == []
+    assert steps == [1.0, 2.0, 3.0, 4.0, 5.0] and not s.alive and column.children == []
     app.pointer("up", 0.0, 0.0)
     app.end()
 

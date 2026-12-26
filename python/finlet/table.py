@@ -193,7 +193,7 @@ class CellInput(TextInput):
         self._done = False
         self.finish(False)
 
-    def submit(self) -> None:
+    def submitted(self) -> None:
         self.table.rows.grab_focus()  # (its `blur` finishes it)
         self.finish(True)
 

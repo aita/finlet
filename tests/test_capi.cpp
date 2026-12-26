@@ -366,6 +366,27 @@ TEST(c_api_widgets) {
     Program::click(10, 90);
     CHECK((told == std::vector<std::string>{"9 0 0 0 "}));
 
+    // A field counts in characters.
+    const long long name = at(fin_widget_new("TextInput", 0, 11), 100);
+    CHECK(fin_widget_set_text(name, "text", "\xE6\x97\xA5\xE6\x9C\xAC go"));
+    CHECK(fin_field_select(name, 1, 2));
+    CHECK_EQ(fin_field_get(name, FIN_FIELD_BEGIN), 1);
+    CHECK_EQ(fin_field_get(name, FIN_FIELD_CARET), 2);
+    CHECK(std::string(fin_field_text(name, FIN_FIELD_SELECTED)) == std::string("\xE6\x9C\xAC"));
+    told.clear();
+    CHECK(fin_field_insert(name, "x"));
+    CHECK((told == std::vector<std::string>{"11 1 0 0 ", "11 3 0 0 \xE6\x97\xA5x go"}));
+    CHECK(fin_widget_do(name, "undo", 0) && !fin_widget_do(name, "undo", 0));
+    told.clear();
+    CHECK(fin_widget_do(name, "submit", 0));
+    CHECK((told == std::vector<std::string>{"11 2 0 0 ", "11 4 0 0 \xE6\x97\xA5\xE6\x9C\xAC go"}));
+    const long long turn = at(fin_widget_new("DragNumber", 0, 12), 120);
+    told.clear();
+    CHECK(fin_widget_do(turn, "step", 3));
+    CHECK((told == std::vector<std::string>{"12 1 0 0 ", "12 3 300 0 "}));
+    CHECK(fin_widget_do(turn, "type", 0));
+    CHECK_EQ(fin_field_get(turn, FIN_FIELD_TYPING), 1);
+
     // A picture of a bitmap that is freed.
     const long long picture = at(fin_widget_new("Picture", 0, 10), 90);
     const int bitmap = fin_bitmap_new(8, 4, 1);

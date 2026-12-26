@@ -59,7 +59,7 @@ class ComboSearch(TextInput):
         elif combo.free and text:
             combo.type_in(text)
 
-    def submit(self) -> None:
+    def submitted(self) -> None:
         self.take(self.list.selected)
 
     def ui_event(self, e: UIEvent) -> bool:

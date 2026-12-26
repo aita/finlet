@@ -282,9 +282,11 @@ class NewButton(ui.Button):
         p.circle(self.width - 8.0, 8.0, 3.0, ui.rgb(255, 60, 60))
 ```
 
-The labels, buttons, check boxes, sliders, progress bars and pictures are the widgets of C++. Such a widget
+The labels, buttons, check boxes, sliders, progress bars, pictures and fields are the widgets of C++. Such a widget
 draws and answers the user without calling Python, but a class made from one is called for `draw`,
-`content_size` and `ui_event`. A field that is given what it cannot have raises a `ValueError`.
+`content_size` and `ui_event`. A property that is given what it cannot have raises a `ValueError`.
+What is made from a field may also override `changed` and `submitted`, which call `on_change` and
+`on_submit`.
 
 Events, by `e.kind`: `enter`, `exit`, `down`, `up`, `click`, `drag` (every move while the button is
 held, wherever the pointer is), `cancel` (the press was taken away: no `up` comes), `wheel`,

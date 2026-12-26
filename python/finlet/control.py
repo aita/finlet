@@ -573,10 +573,11 @@ class Control:
         done: int = lib.fin_own_event(self.id)
         return done != 0
 
-    def act(self, what: str, value: float) -> None:
+    def act(self, what: str, value: float) -> bool:
         """Has a widget in C++ do as the user would: "press", "toggle", "choose"."""
         controls[self.id] = self
-        lib.fin_widget_do(self.id, what.encode(), value)
+        done: int = lib.fin_widget_do(self.id, what.encode(), value)
+        return done != 0
 
     def told(self, what: int, a: float, b: float, text: str) -> None:
         """A widget in C++ says what the user did with it (a FIN_TOLD_)."""

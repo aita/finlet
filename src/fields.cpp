@@ -516,18 +516,19 @@ void TextInput::paint(Painter &p) {
 }
 
 void TextInput::describe(Fields &f) {
+    const bool one = f.single();
     f.flag("password", password);
-    std::string text = password ? std::string() : text_;
+    std::string text = password && !one ? std::string() : text_;    // (a file does not have it)
     f.text("text", text);
     f.text("placeholder", placeholder);
     f.flag("multiline", multiline);
     f.whole("max_length", max_length);
-    if (f.reading() || (!password && !multiline)) f.choice("kind", input_kind, input_kind_names);
+    if (f.reading() || one || (!password && !multiline)) f.choice("kind", input_kind, input_kind_names);
     f.whole("rows", rows);
     f.number("columns", columns);
     if (!f.reading()) return;
     set_text(text);
-    caret_ = mark_ = text_.size();
+    if (!one) caret_ = mark_ = text_.size();
     mark();
 }
 
@@ -610,6 +611,7 @@ void NumberField::submit() {
 }
 
 void NumberField::describe_number(Fields &f) {
+    if (f.single()) TextInput::describe(f);    // (a file has only what is a number's)
     f.number("value", value_);
     f.number("min", min);
     f.number("max", max);
@@ -622,7 +624,7 @@ void NumberField::describe(Fields &f) {
     describe_number(f);
     f.number("step", step);
     if (!f.reading()) return;
-    show_value();
+    f.single() ? set_value(value_) : show_value();
     mark();
 }
 
@@ -801,11 +803,12 @@ void DragNumber::paint(Painter &p) {
 void DragNumber::describe(Fields &f) {
     describe_number(f);
     f.number("speed", step);
+    if (f.single()) f.number("step", step);    // (every number field has it)
     f.text("prefix", prefix);
     f.text("suffix", suffix);
     if (typing_) f.leave_out("cursor");    // (the widget's own)
     if (!f.reading()) return;
-    show_value();
+    f.single() ? set_value(value()) : show_value();
     mark();
 }
 
@@ -823,11 +826,13 @@ void AngleField::choose(double value) {
     if (alive() && this->value() != before) call(on_angle, angle());
 }
 void AngleField::describe(Fields &f) {
-    double a = angle();
+    if (f.single()) DragNumber::describe(f);    // (a file has only the angle)
+    const double before = angle();
+    double a = before;
     f.number("angle", a);
     if (typing()) f.leave_out("cursor");
     if (!f.reading()) return;
-    set_angle(a);
+    if (!f.single() || a != before) set_angle(a);
     mark();
 }
 

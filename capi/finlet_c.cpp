@@ -16,6 +16,7 @@
 #include <variant>
 
 #include "embed.hpp"
+#include "finlet/fields.hpp"
 #include "finlet/form.hpp"
 #include "finlet/inspect.hpp"
 #include "finlet/scroll.hpp"
@@ -239,6 +240,11 @@ public:
         if constexpr (std::is_base_of_v<Slider, W>) this->on_change = [this](double v) { tell(FIN_TOLD_CHANGE, v); };
         if constexpr (std::is_base_of_v<RangeSlider, W>)
             this->on_change = [this](double low, double high) { tell(FIN_TOLD_CHANGE, low, high); };
+        if constexpr (std::is_base_of_v<TextInput, W>) {
+            this->on_change = [this](const std::string &v) { tell(FIN_TOLD_CHANGE, 0.0, 0.0, v.c_str()); };
+            this->on_submit = [this](const std::string &v) { tell(FIN_TOLD_SUBMIT, 0.0, 0.0, v.c_str()); };
+        }
+        if constexpr (std::is_base_of_v<NumberField, W>) this->on_value = [this](double v) { tell(FIN_TOLD_CHANGE, v); };
         if constexpr (std::is_base_of_v<RadioButton, W>)
             this->group()->on_change = [this](const std::string &v) { tell(FIN_TOLD_CHANGE, 0.0, 0.0, v.c_str()); };
     }
@@ -1047,7 +1053,8 @@ int fin_window_of(Id control) {
 Id fin_widget_new(const char *kind, int flags, Id user) {
     if (!ui()) return 0;
     return make_script<Label, Bullet, Button, Link, Selectable, ArrowButton, PictureButton, Checkbox, Toggle, RadioButton,
-                       Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture>(view(kind), flags, user);
+                       Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture, TextInput, NumberField, SpinBox,
+                       DragNumber, AngleField>(view(kind), flags, user);
 }
 int fin_widget_calls(Id control, int flags) {
     Script *s = script_of(control);
@@ -1116,7 +1123,62 @@ int fin_widget_do(Id control, const char *what, double value) {
     if (Checkbox *c = w->as<Checkbox>(); c && act == "toggle") return c->toggle(), 1;
     if (Slider *s = w->as<Slider>(); s && act == "choose") return s->choose(value), 1;
     if (RangeSlider *s = w->as<RangeSlider>(); s && act == "choose") return s->choose(value), 1;
+    TextInput *t = w->as<TextInput>();
+    if (!t) return 0;
+    if (act == "submit") return t->submit(), 1;
+    if (act == "undo") return t->undo();
+    if (act == "redo") return t->redo();
+    if (act == "copy") return t->copy(), 1;
+    if (act == "cut") return t->cut(), 1;
+    if (NumberField *n = w->as<NumberField>()) {
+        if (act == "choose") return n->choose(value), 1;
+        if (act == "step") return n->step_by(value), 1;
+    }
+    if (DragNumber *d = w->as<DragNumber>(); d && act == "type") return d->start_typing(), 1;
     return 0;
+}
+int fin_field_get(Id control, int what) {
+    Widget *w = widget_of(control);
+    TextInput *t = w ? w->as<TextInput>() : nullptr;
+    if (!t) return 0;
+    const auto count = [t](std::size_t bytes) {
+        int n = 0;
+        for (std::size_t i = 0; i < bytes; ++n) next_code_point(t->text(), i);
+        return n;
+    };
+    if (what == FIN_FIELD_CARET) return count(t->caret());
+    if (what == FIN_FIELD_BEGIN) return count(t->selection().first);
+    if (what == FIN_FIELD_END) return count(t->selection().second);
+    DragNumber *d = w->as<DragNumber>();
+    return what == FIN_FIELD_TYPING && d && d->typing();
+}
+const char *fin_field_text(Id control, int what) {
+    Widget *w = widget_of(control);
+    TextInput *t = w ? w->as<TextInput>() : nullptr;
+    answer.clear();
+    if (t && what == FIN_FIELD_SELECTED) answer = t->selected_text();
+    if (t && what == FIN_FIELD_COMPOSITION) answer = t->composition();
+    DragNumber *d = t ? w->as<DragNumber>() : nullptr;
+    if (d && what == FIN_FIELD_SHOWN) answer = d->shown_text();
+    return answer.c_str();
+}
+int fin_field_select(Id control, int begin, int end) {
+    Widget *w = widget_of(control);
+    TextInput *t = w ? w->as<TextInput>() : nullptr;
+    if (!t) return 0;
+    const auto place = [t](int characters) {
+        std::size_t i = 0;
+        while (characters-- > 0 && i < t->text().size()) next_code_point(t->text(), i);
+        return i;
+    };
+    t->select(place(begin), place(end));
+    return 1;
+}
+int fin_field_insert(Id control, const char *text) {
+    Widget *w = widget_of(control);
+    TextInput *t = w ? w->as<TextInput>() : nullptr;
+    if (t) t->insert(view(text));
+    return t != nullptr;
 }
 
 // ---- styles ----

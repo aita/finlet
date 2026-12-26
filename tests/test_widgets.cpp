@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "controls.hpp"
+#include "finlet/fields.hpp"
 #include "finlet/form.hpp"
 #include "finlet/theme.hpp"
 #include "finlet/widgets.hpp"
@@ -391,6 +392,24 @@ TEST(widgets_one_field) {
     CHECK(set_field(l, "align", std::string("right")));
     CHECK(l.align == TextAlign::end);
     CHECK(!set_field(l, "align", std::string("up")));
+
+    auto &t = p.root->add<TextInput>("abc");
+    t.select(1, 2);
+    CHECK(set_field(t, "placeholder", std::string("type here")));
+    CHECK_EQ(t.caret(), std::size_t{2});
+    t.password = true;
+    CHECK(set_field(t, "rows", 2.0));
+    CHECK(field(t, "text") == FieldValue(std::string("abc")));
+    auto &d = p.root->add<DragNumber>(1.25, 0.0, 10.0, 0.5);
+    CHECK(set_field(d, "digits", 2.0));
+    CHECK(d.text() == std::string("1.25"));
+    CHECK(field(d, "step") == FieldValue(0.5));
+    CHECK(field(d, "text") == FieldValue(std::string("1.25")));
+    auto &angle = p.root->add<AngleField>(1.0);
+    CHECK(set_field(angle, "value", 90.0));
+    CHECK(angle.angle() > 1.57 && angle.angle() < 1.58);
+    CHECK(set_field(angle, "angle", 0.0));
+    CHECK_EQ(angle.value(), 0.0);
 
     // (What a whole file would change: the group, what is inside.)
     auto group = std::make_shared<RadioGroup>("b");
