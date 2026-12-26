@@ -7,7 +7,19 @@ from typing import Final
 from _finlet import ffi, lib
 
 from finlet.app import Window, animate, end_hooks, hooks
-from finlet.control import CALL_DRAW_OVER, CALL_USUAL, Control, Painter, UIEvent, name_index, setup
+from finlet.control import (
+    CALL_DRAW_OVER,
+    CALL_USUAL,
+    Control,
+    Painter,
+    UIEvent,
+    color,
+    get_text,
+    name_index,
+    no_calls,
+    put_text,
+    setup,
+)
 
 BLENDS: Final = ("normal", "erase", "multiply", "screen", "add", "replace")
 
@@ -304,35 +316,44 @@ class Picture(Control):
     def __init__(
         self, bitmap: Bitmap | None = None, fit: str = "contain", tint: int = 0xFFFFFFFF
     ) -> None:
-        super().__init__(type_name="Picture")
-        self.bitmap = bitmap
-        self.fit = fit
-        self.tint = tint
+        super().__init__(kind="Picture")
+        self._bitmap = bitmap
+        give_bitmap(self.id, bitmap)
+        put_text(self.id, "fit", fit)
+        put_text(self.id, "tint", f"#{tint:08x}")
+        if type(self) is Picture:
+            no_calls(self.id)
 
-    def content_size(self, width: float) -> tuple[float, float]:
-        b = self.bitmap
-        return (float(b.width), float(b.height)) if b is not None else (0.0, 0.0)
+    @property
+    def bitmap(self) -> Bitmap | None:
+        return self._bitmap
 
-    def draw(self, p: Painter) -> None:
-        super().draw(p)
-        b = self.bitmap
-        if b is None or b.width == 0:
-            return
-        x, y, w, h = self.content_rect
-        bw = float(b.width)
-        bh = float(b.height)
-        if self.fit == "stretch":
-            bw = w
-            bh = h
-        elif self.fit != "none":
-            sx = w / bw
-            sy = h / bh
-            s = max(sx, sy) if self.fit == "cover" else min(sx, sy)
-            bw *= s
-            bh *= s
-        p.clip(x, y, w, h)
-        p.bitmap(b.id, x + (w - bw) * 0.5, y + (h - bh) * 0.5, bw, bh, self.tint)
-        p.unclip()
+    @bitmap.setter
+    def bitmap(self, bitmap: Bitmap | None) -> None:
+        if bitmap is not self._bitmap:
+            self._bitmap = bitmap
+            give_bitmap(self.id, bitmap)
+
+    @property
+    def fit(self) -> str:
+        return get_text(self.id, "fit")
+
+    @fit.setter
+    def fit(self, value: str) -> None:
+        put_text(self.id, "fit", value)
+
+    @property
+    def tint(self) -> int:
+        return color(get_text(self.id, "tint"))
+
+    @tint.setter
+    def tint(self, value: int) -> None:
+        put_text(self.id, "tint", f"#{value:08x}")
+
+
+def give_bitmap(control: int, bitmap: Bitmap | None) -> None:
+    """The picture of a Picture or a PictureButton."""
+    lib.fin_widget_set_bitmap(control, bitmap.id if bitmap is not None else 0)
 
 
 class CanvasLayer:

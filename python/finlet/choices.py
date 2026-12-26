@@ -6,8 +6,19 @@ from typing import Final
 
 from _finlet import lib
 
-from finlet.bitmap import Bitmap
-from finlet.control import CALL_USUAL, Control, Painter, UIEvent, VBox, setup, state_mask
+from finlet.bitmap import Bitmap, give_bitmap
+from finlet.control import (
+    CALL_USUAL,
+    Control,
+    Painter,
+    UIEvent,
+    VBox,
+    get_number,
+    no_calls,
+    put_number,
+    setup,
+    state_mask,
+)
 from finlet.field import TextInput
 from finlet.lists import ListView
 from finlet.popup import Dropdown, Layer, MenuItem, open_menu
@@ -143,36 +154,30 @@ class PictureButton(Button):
         text: str = "",
         size: float = 0.0,
     ) -> None:
-        super().__init__(text, on_press, classes="picture")
-        self.bitmap = bitmap
-        self.size = size
+        super().__init__(text, on_press, classes="picture", kind="PictureButton")
+        self._bitmap = bitmap
+        give_bitmap(self.id, bitmap)
+        put_number(self.id, "size", size)
+        if type(self) is PictureButton:
+            no_calls(self.id)
 
-    def _picture(self) -> tuple[float, float]:
-        w = float(self.bitmap.width)
-        h = float(self.bitmap.height)
-        if self.size > 0.0 and h > 0.0:
-            return w * self.size / h, self.size
-        return w, h
+    @property
+    def bitmap(self) -> Bitmap:
+        return self._bitmap
 
-    def content_size(self, width: float) -> tuple[float, float]:
-        w, h = self._picture()
-        if self.text:
-            tw, th = self.text_look().measure(self.text)
-            return w + 6.0 + tw, max(h, th)
-        return w, h
+    @bitmap.setter
+    def bitmap(self, bitmap: Bitmap) -> None:
+        if bitmap is not self._bitmap:
+            self._bitmap = bitmap
+            give_bitmap(self.id, bitmap)
 
-    def draw(self, p: Painter) -> None:
-        w, h = self.width, self.height
-        p.box(self, "", 0.0, 0.0, w, h)
-        p.focus_ring(self, 0.0, 0.0, w, h)
-        x, y, cw, ch = self.content_rect
-        pw, ph = self._picture()
-        look = self.text_look()
-        room = pw + (6.0 + look.width(self.text) if self.text else 0.0)
-        x += max((cw - room) * 0.5, 0.0)
-        p.bitmap(self.bitmap.id, x, y + (ch - ph) * 0.5, pw, ph, 0xFFFFFF00 | (look.color & 255))
-        if self.text:
-            p.text_box(self.text, x + pw + 6.0, y, max(cw - pw - 6.0, 0.0), ch, look)
+    @property
+    def size(self) -> float:
+        return get_number(self.id, "size")
+
+    @size.setter
+    def size(self, value: float) -> None:
+        put_number(self.id, "size", value)
 
 
 # ---- dates ----

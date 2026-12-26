@@ -20,7 +20,7 @@ from finlet.app import FrameCall, animate, before_frames
 from finlet.bitmap import Bitmap, Picture
 from finlet.choices import ComboBox, DateField, MenuButton, PictureButton
 from finlet.colors import ColorField
-from finlet.control import Control, Grid, HBox, Painter, Panel, Scroll, VBox, give_type
+from finlet.control import Control, Grid, HBox, Panel, Scroll, VBox
 from finlet.field import AngleField, DragNumber, SpinBox, TextInput, VectorField
 from finlet.lists import ListView
 from finlet.panes import Collapsing, InnerWindow, TabPage, Tabs
@@ -35,13 +35,14 @@ from finlet.widgets import (
     Label,
     Link,
     ProgressBar,
+    RadioButton,
+    RadioGroup,
     RangeSlider,
     Selectable,
     Separator,
     Slider,
     Spinner,
     Toggle,
-    draw_choice,
 )
 
 
@@ -410,9 +411,9 @@ class Immediate:
         c = s.control
         if isinstance(c, _Choice):
             c.text = text
-            c.on_edit_end = _marker(s)
+            c.group.on_change = _str_marker(s)
             chosen = self._touch(s)
-            c.checked = chosen or value == current
+            c.group.value = "on" if chosen or value == current else ""
             if chosen:
                 return value
         return current
@@ -686,15 +687,11 @@ class Immediate:
             c.busy = busy
 
 
-class _Choice(Checkbox):
-    """A radio button without a group: the calls keep the choice."""
+class _Choice(RadioButton):
+    """A radio button of a group of its own: the calls keep the choice."""
 
     def __init__(self) -> None:
-        super().__init__()
-        give_type(self.id, "RadioButton")
-
-    def draw_mark(self, p: Painter, x: float, y: float, box: float) -> None:
-        draw_choice(self, p, x, y, box, self.checked)
+        super().__init__("", RadioGroup(), "on")
 
 
 class _Rows:

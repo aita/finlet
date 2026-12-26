@@ -404,6 +404,7 @@ def connect() -> None:
         lib.finlet_shortcut,
         lib.finlet_app,
     )
+    lib.fin_widget_callback(lib.finlet_told)
 
 
 @ffi.def_extern()

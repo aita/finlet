@@ -35,6 +35,64 @@ class LoudButton(ui.Button):
         super().press()
 
 
+class DottedButton(ui.Button):
+    """What it has of its own is beside what a button does."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.drawn = 0
+        self.kinds: list[str] = []
+
+    def content_size(self, width: float) -> tuple[float, float]:
+        w, h = super().content_size(width)
+        return w + 30.0, h
+
+    def draw(self, p: ui.Painter) -> None:
+        self.drawn += 1
+        super().draw(p)
+        p.circle(self.width - 12.0, self.height * 0.5, 4.0, ui.rgb(255, 0, 0))
+
+    def ui_event(self, e: ui.UIEvent) -> bool:
+        self.kinds.append(e.kind)
+        return super().ui_event(e)
+
+
+def test_over_a_widget() -> None:
+    app = ui.TestApp()
+    pressed: list[str] = []
+    plain = ui.Button("Button")
+    mine = DottedButton("Button")
+    mine.on_press = lambda: pressed.append("mine")
+    app.root.add(ui.VBox(align="start").options(anchor="full").add(plain, mine))
+    app.frame()
+    assert mine.width == plain.width + 30.0 and mine.height == plain.height
+    assert mine.drawn == 1
+    app.click_on(mine)
+    assert pressed == ["mine"] and "click" in mine.kinds
+
+    # Without a place in a window the user's part can be played, too.
+    on: list[bool] = []
+    s = ui.Selectable("line", on_change=lambda v: on.append(v))
+    s.press()
+    c = ui.Checkbox("box", on_change=lambda v: on.append(v))
+    c.mixed = True
+    c.toggle()
+    assert on == [True, True] and s.checked and c.checked and not c.mixed
+
+    # What is gone takes nothing, and says so to nobody.
+    plain.destroy()
+    plain.text = "gone"
+    assert plain.text == ""
+    label = ui.Label("text", align="right")
+    try:
+        label.align = "up"
+        raise AssertionError("no error")
+    except ValueError as e:
+        assert "Label.align" in str(e), str(e)
+    assert label.align == "right"
+    app.end()
+
+
 def test_custom() -> None:
     app = ui.TestApp()
     m = Meter(0.5)
@@ -166,6 +224,7 @@ def main() -> None:
     test_files()
     test_no_changes_in_draw()
     test_custom()
+    test_over_a_widget()
     test_theme()
     test_timers()
     print("custom: ok")

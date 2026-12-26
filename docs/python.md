@@ -273,6 +273,19 @@ class Meter(ui.Control):
 
 Set the fields of its own before calling methods of `self` in the constructor.
 
+A class may also extend a widget. What `super()` does is then the widget's own part, which may be in C++:
+
+```python
+class NewButton(ui.Button):
+    def draw(self, p: ui.Painter) -> None:
+        super().draw(p)
+        p.circle(self.width - 8.0, 8.0, 3.0, ui.rgb(255, 60, 60))
+```
+
+The labels, buttons, check boxes, sliders, progress bars and pictures are the widgets of C++. Such a widget
+draws and answers the user without calling Python, but a class made from one is called for `draw`,
+`content_size` and `ui_event`. A field that is given what it cannot have raises a `ValueError`.
+
 Events, by `e.kind`: `enter`, `exit`, `down`, `up`, `click`, `drag` (every move while the button is
 held, wherever the pointer is), `cancel` (the press was taken away: no `up` comes), `wheel`,
 `long_press`, `drag_start` (answer it with `start_drag(payload)`, or True to keep the drag), `drag_enter`, `drag_over`,

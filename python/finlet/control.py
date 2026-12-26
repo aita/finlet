@@ -456,6 +456,43 @@ def give_state(control: int, name: str, on: bool) -> None:
     lib.fin_set_state(control, state_mask(name), 1 if on else 0)
 
 
+def no_calls(control: int) -> None:
+    """Of a widget in C++ whose class has nothing in Python: it does all itself. (A class made from it
+    is called, for what it may override.)"""
+    lib.fin_widget_calls(control, 0)
+
+
+def put_number(control: int, field: str, value: float) -> None:
+    """Sets a number or a flag of a widget in C++, by the field's name in a file; `put_text` a text
+    or a choice. One that is gone takes nothing."""
+    if lib.fin_widget_set(control, field.encode(), value) == 0:
+        _refused(control)
+
+
+def put_text(control: int, field: str, value: str) -> None:
+    if lib.fin_widget_set_text(control, field.encode(), value.encode()) == 0:
+        _refused(control)
+
+
+def _refused(control: int) -> None:
+    if lib.fin_control_exists(control) != 0:
+        raise ValueError(ffi.string(lib.fin_error()).decode())
+
+
+def get_number(control: int, field: str) -> float:
+    v: float = lib.fin_widget_get(control, field.encode())
+    return v
+
+
+def get_flag(control: int, field: str) -> bool:
+    return get_number(control, field) != 0.0
+
+
+def get_text(control: int, field: str) -> str:
+    text: str = ffi.string(lib.fin_widget_text(control, field.encode())).decode()
+    return text
+
+
 def adopt(control: int, children: "list[Control]", child: "Control") -> None:
     """Puts a first child in."""
     lib.fin_control_add(control, child.id, -1)
@@ -468,6 +505,10 @@ class Control:
 
     `x`, `y`, `width` and `height` are what is asked for; a container and an anchor decide in
     the end, and `rect` tells what came of it.
+
+    With a `kind` it is a widget in C++, by its name in a file ("Button"), and `calls` says what of
+    it comes here: a class with an override needs that. What `draw`, `content_size` and `ui_event`
+    are here is the widget's own, so an override can call `super()`.
     """
 
     def __init__(
@@ -480,6 +521,7 @@ class Control:
         type_name: str = "",
         layout: int = 0,
         calls: int = 19,
+        kind: str = "",
     ) -> None:
         self.id = 0
         self.children: list[Control] = []
@@ -489,7 +531,11 @@ class Control:
         self.on_files: Callable[[list[str]], None] | None = None
         """Files that the user drops on it or on what is inside, from outside the program. While
         they are over it, it has the state "files" for a theme."""
-        made: int = lib.fin_control_new(layout, calls, 0)
+        made: int = (
+            lib.fin_widget_new(kind.encode(), calls, 0)
+            if kind
+            else lib.fin_control_new(layout, calls, 0)
+        )
         if made == 0:
             raise RuntimeError("make the App before its controls")
         self.id = made
@@ -505,24 +551,35 @@ class Control:
     def content_size(self, width: float) -> tuple[float, float]:
         """The room its content needs, inside the padding; at that width, or its narrowest
         when `width` is below 0 (only a control that has CALL_WRAPS is asked with one)."""
-        return 0.0, 0.0
+        s = lib.fin_own_measure(self.id, width)
+        w: float = s.x
+        h: float = s.y
+        return w, h
 
     def draw(self, p: Painter) -> None:
         """Draws it, before the controls inside it. By default its style's box."""
-        w, h = self.width, self.height
-        p.box(self, "", 0.0, 0.0, w, h)
-        p.focus_ring(self, 0.0, 0.0, w, h)
+        lib.fin_own_draw(self.id)
 
     def draw_over(self, p: Painter) -> None:
         """Draws over the controls inside it (CALL_DRAW_OVER)."""
 
     def ui_event(self, e: UIEvent) -> bool:
         """An event for it or for one inside it. True: it is dealt with."""
-        return False
+        done: int = lib.fin_own_event(self.id)
+        return done != 0
 
     def ui_event_capture(self, e: UIEvent) -> bool:
         """The same, before the one inside it sees it (CALL_CAPTURE)."""
-        return False
+        done: int = lib.fin_own_event(self.id)
+        return done != 0
+
+    def act(self, what: str, value: float) -> None:
+        """Has a widget in C++ do as the user would: "press", "toggle", "choose"."""
+        controls[self.id] = self
+        lib.fin_widget_do(self.id, what.encode(), value)
+
+    def told(self, what: int, a: float, b: float, text: str) -> None:
+        """A widget in C++ says what the user did with it (a FIN_TOLD_)."""
 
     def arrange(self, x: float, y: float, width: float, height: float) -> None:
         """Places the controls inside it, with `place_at` (CUSTOM and CALL_ARRANGE)."""
@@ -1247,6 +1304,20 @@ def finlet_draw(control: int, user: int, width: float, height: float, over: int)
 def finlet_has_point(control: int, user: int, x: float, y: float) -> int:
     c = controls.get(control)
     return 1 if c is not None and c.has_point(x, y) else 0
+
+
+@ffi.def_extern()
+def finlet_told(
+    control: int,
+    user: int,
+    what: int,
+    a: float,
+    b: float,
+    text: Annotated[ffi.CData, "const char *"],
+) -> None:
+    c = controls.get(control)
+    if c is not None:
+        c.told(what, a, b, ffi.string(text).decode())
 
 
 @ffi.def_extern()
