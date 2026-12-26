@@ -15,6 +15,7 @@ set(FINLET_SOURCES
     src/bitmap.cpp
     src/curve.cpp
     src/draw.cpp
+    src/fields.cpp
     src/fonts.cpp
     src/form.cpp
     src/inspect.cpp
@@ -75,6 +76,7 @@ if(FINLET_TESTS)
         tests/test_bitmap.cpp
         tests/test_curve.cpp
         tests/test_draw.cpp
+        tests/test_fields.cpp
         tests/test_paint.cpp
         tests/test_theme.cpp
         tests/test_backend.cpp
