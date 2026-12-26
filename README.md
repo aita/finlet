@@ -10,6 +10,8 @@ number of windows) and renderers for OpenGL 3.3, Direct3D 11 and Vulkan. Its own
 optional SDL3 backend is there for programs that have SDL (`-DFINLET_SDL3=ON`). An engine can give it its own
 vector, rectangle and colour types and allocator at build time (`FINLET_CONFIG_DIR`).
 
+The same small program in the three languages. In Python:
+
 ```python
 import finlet as ui
 
@@ -33,6 +35,73 @@ if __name__ == "__main__":
     main()
 ```
 
+In C++ (`samples/hello.cpp`; link `finlet::app`):
+
+```cpp
+#include "finlet/app.hpp"
+#include "finlet/widgets.hpp"
+
+int main() {
+    finlet::App app;
+    if (!app.open({.title = "Hello", .rect = {0, 0, 400, 200}})) return 1;
+
+    auto &root = finlet::make<finlet::Root>(app.ui());
+    auto &center = root.add<finlet::Center>();
+    center->set_anchor(finlet::Anchor::full());
+    auto &box = center.add<finlet::VBox>(finlet::FlexOptions{.gap = 8.0f});
+    auto &label = box.add<finlet::Label>("Nothing yet");
+    box.add<finlet::Button>("Press", [&label] { label.set_text("Pressed"); });
+    root.show();
+
+    while (app.step()) {}
+}
+```
+
+In C (`samples/hello.c`; link `finlet_c`):
+
+```c
+#include <stdio.h>
+
+#include "finlet.h"
+
+static long long label;
+
+/* What the user did with a widget. */
+static void told(long long control, long long user, int what, double a, double b, const char *text) {
+    (void)control, (void)user, (void)a, (void)b, (void)text;
+    if (what == FIN_TOLD_PRESS) fin_widget_set_text(label, "text", "Pressed");
+}
+
+int main(void) {
+    if (!fin_open("Hello", 400, 200, FIN_RENDERER_AUTO)) {
+        fprintf(stderr, "%s\n", fin_error());
+        return 1;
+    }
+    fin_widget_callback(told);
+
+    long long center = fin_control_new(FIN_LAYOUT_CENTER, 0, 0);
+    long long box = fin_control_new(FIN_LAYOUT_FLEX, 0, 0);
+    long long button = fin_widget_new("Button", 0, 0);
+    label = fin_widget_new("Label", 0, 0);
+    fin_widget_set_text(label, "text", "Nothing yet");
+    fin_widget_set_text(button, "text", "Press");
+    fin_set(box, FIN_DIRECTION, 1, 0, 0, 0);    /* a column */
+    fin_style_set_number(box, fin_name("gap"), 8);
+    fin_control_add(box, label, -1);
+    fin_control_add(box, button, -1);
+    fin_control_add(center, box, -1);
+    fin_set(center, FIN_ANCHOR, 0, 0, 1, 1);    /* all of the window */
+    fin_root_add(center, 0);
+
+    while (fin_step(-1)) {}
+    fin_end();
+    return 0;
+}
+```
+
+`samples/form.cpp` reads its window from a JSON file, which the Python widgets can write.
+The build below makes the samples too: `finlet_hello`, `finlet_hello_c` and `finlet_form`.
+
 [docs/python.md](docs/python.md) is the guide for programs, and `python/samples` has a gallery of the
 widgets and a sketch pad (layers, a pen's pressure, undo, files, a second window). The
 [design](docs/design.md) says how it is made, and what is left.
@@ -46,6 +115,7 @@ widgets and a sketch pad (layers, a pen's pressure, undo, files, a second window
 | `backends` | what works on a system or a graphics API: `platform_*.cpp` for windows and input, `renderer_*.cpp` for drawing |
 | `capi` | the C API, and `embed.hpp` for an engine that has a `Ui` of its own |
 | `python` | the widgets in typed Python, their samples and tests |
+| `samples` | small programs in C++ and C |
 | `tests` | all C++ tests |
 
 The core needs nothing but `finlet::finlet`. These headers need more:

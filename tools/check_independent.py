@@ -75,10 +75,12 @@ FOREIGN = ("snakehead/",)
 
 def quoted_dirs(path: Path) -> list[Path]:
     """Where a quoted include of `path` may be: beside it, in include/ and in stb; for a test also
-    in backends/ and capi/."""
+    in backends/ and capi/, for a sample in capi/."""
     dirs = [path.parent, ROOT / "include", ROOT / "third_party" / "stb"]
     if path.relative_to(ROOT).parts[0] == "tests":
         dirs += [ROOT / "tests", ROOT / "backends", ROOT / "capi"]
+    if (ROOT / "samples") in path.parents:
+        dirs.append(ROOT / "capi")
     return dirs
 
 
