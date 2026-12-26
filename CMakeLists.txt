@@ -21,6 +21,7 @@ set(FINLET_SOURCES
     src/inspect.cpp
     src/json.cpp
     src/layout.cpp
+    src/lists.cpp
     src/paint.cpp
     src/popups.cpp
     src/panes.cpp
@@ -95,6 +96,7 @@ if(FINLET_TESTS)
         tests/test_text.cpp
         tests/test_tree.cpp
         tests/test_ui.cpp
+        tests/test_lists.cpp
         tests/test_panes.cpp
         tests/test_widgets.cpp
     )
