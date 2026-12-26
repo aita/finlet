@@ -150,9 +150,6 @@ public:
     virtual void draw(Control &control, Painter &painter);
     /* Draws what is over the controls inside it, not clipped to it: the bars of a scroll. */
     virtual void draw_over(Control &control, Painter &painter);
-    /* Before a frame is laid out, for a control that Ui::call_before_frames was given: it may
-       change the controls. False: not before the next one. */
-    virtual bool before_frame(Control &) { return false; }
     /* The control is being destroyed: the last call for it. It is out of the
        tree, but still has its children; none of them can be moved or kept. */
     virtual void destroyed(Control &control);

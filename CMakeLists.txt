@@ -22,6 +22,7 @@ set(FINLET_SOURCES
     src/json.cpp
     src/layout.cpp
     src/paint.cpp
+    src/popups.cpp
     src/router.cpp
     src/scroll.cpp
     src/shortcut.cpp
@@ -78,6 +79,7 @@ if(FINLET_TESTS)
         tests/test_draw.cpp
         tests/test_fields.cpp
         tests/test_paint.cpp
+        tests/test_popups.cpp
         tests/test_theme.cpp
         tests/test_backend.cpp
         tests/test_focus.cpp

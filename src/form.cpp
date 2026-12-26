@@ -8,6 +8,7 @@
 #include <map>
 
 #include "finlet/fields.hpp"
+#include "finlet/popups.hpp"
 #include "json.hpp"
 
 namespace finlet {
@@ -30,7 +31,7 @@ Vector<Kind> &kinds() {
         kind_of<Checkbox>(), kind_of<Toggle>(), kind_of<RadioButton>(), kind_of<Slider>(), kind_of<RangeSlider>(),
         kind_of<ProgressBar>(), kind_of<Spinner>(), kind_of<Separator>(), kind_of<Picture>(),
         kind_of<TextInput>(), kind_of<NumberField>(), kind_of<SpinBox>(), kind_of<DragNumber>(), kind_of<AngleField>(),
-        kind_of<VectorField>()};
+        kind_of<VectorField>(), kind_of<Dropdown>(), kind_of<MenuButton>(), kind_of<MenuBar>()};
     return all;
 }
 const Kind *find_kind(std::string_view name) noexcept {

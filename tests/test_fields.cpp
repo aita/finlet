@@ -301,7 +301,7 @@ TEST(fields_spin_box_repeats_and_may_end_while_held) {
     p.send(EventType::pointer_down, r.x + r.w - 10, r.y + r.h * 0.5f);
     CHECK(s.value() == 1.0);
     p.frame(0.1);
-    CHECK(s.value() == 1.0 && p.ui.animating());    // not before the delay
+    CHECK(s.value() == 1.0 && p.ui.next_frame());    // not before the delay
     const ControlId id = s.id();
     for (int i = 0; i < 12; ++i) p.frame(0.1);
     CHECK(!p.ui.tree().get(id) && inside.children().empty() && edits == 1);

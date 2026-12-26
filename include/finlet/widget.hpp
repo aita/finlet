@@ -43,6 +43,11 @@ namespace finlet {
 
 class Fields;   // form.hpp
 
+namespace detail {
+/* What shows tooltips and closes popups with their window (popups.cpp). */
+void use_popups(Ui &ui);
+}  // namespace detail
+
 /* Its address stands for the class. (Not const: equal constants may share one.) */
 template <class W>
 inline char widget_class = 0;

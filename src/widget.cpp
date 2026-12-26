@@ -10,6 +10,7 @@ namespace finlet {
 Widget::Widget(Ui &ui, LayoutKind layout, std::string_view style_type)
     : ui_(ui), control_(&ui.tree().create(layout, this)), id_(control_->id()) {
     if (!style_type.empty()) set_type(style_type);
+    detail::use_popups(ui);
 }
 
 void Widget::set_type(std::string_view style_type) {

@@ -165,11 +165,13 @@ public:
 
     bool on_event(const ControlEvent &e) override;
     void paint(Painter &p) override;
-    bool before_frame(Control &) override;
+    void gone() override;
 
 private:
+    void repeat_after(double seconds);
+    void let_go();
     double side_ = 0.0;    // the button that is held: -1 or 1
-    double next_ = 0.0;
+    std::uint64_t timer_ = 0;
 };
 
 /* A number to drag sideways: `step` (its speed) for each pixel, ten times that with Shift, a

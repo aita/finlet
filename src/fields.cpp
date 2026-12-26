@@ -634,15 +634,19 @@ SpinBox::SpinBox(Ui &ui, double value, double from, double to, double by, int af
     control().set_padding(edges(8.0f, 6.0f, 44.0f, 6.0f));
 }
 
-/* (Not in `paint`: what hears the steps may change the controls.) */
-bool SpinBox::before_frame(Control &) {
-    if (side_ == 0.0 || !alive()) return false;
-    if (ui().now() >= next_) {
-        next_ = ui().now() + static_cast<double>(number("repeat_interval", 0.06f));
+void SpinBox::repeat_after(double seconds) {
+    timer_ = ui().after(seconds, [this] {
+        repeat_after(static_cast<double>(number("repeat_interval", 0.06f)));
         step_by(side_);
-    }
-    ui().animate();
-    return true;
+    });
+}
+void SpinBox::let_go() {
+    side_ = 0.0;
+    ui().cancel_after(std::exchange(timer_, 0));
+}
+void SpinBox::gone() {
+    let_go();
+    NumberField::gone();
 }
 
 bool SpinBox::on_event(const ControlEvent &e) {
@@ -650,10 +654,9 @@ bool SpinBox::on_event(const ControlEvent &e) {
         const float x = static_cast<float>(finlet::as<basic::Vec2>(e.pos).x), w = width();
         const double side = x >= w - 20.0f ? 1.0 : x >= w - 40.0f ? -1.0 : 0.0;
         if (side != 0.0) {
+            let_go();
             side_ = side;
-            next_ = e.time + static_cast<double>(number("repeat_delay", 0.4f));
-            ui().call_before_frames(control());
-            ui().animate();
+            repeat_after(static_cast<double>(number("repeat_delay", 0.4f)));
             step_by(side);
             return true;
         }
@@ -662,7 +665,7 @@ bool SpinBox::on_event(const ControlEvent &e) {
     if (side_ != 0.0 && (moving || e.kind == ControlEventKind::up || e.kind == ControlEventKind::cancel ||
                          e.kind == ControlEventKind::click)) {
         if (!moving) {
-            side_ = 0.0;
+            let_go();
             end_edit();
         }
         return true;

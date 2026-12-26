@@ -125,12 +125,8 @@ bool App::step(double wait) {
     if (!is_open()) return false;
     if (drawing_) return !ended_;    // (from a draw)
     double until = wait;
-    for (const std::optional<double> next : {ui_->router().next_update(), ui_->next_timer()}) {
+    for (const std::optional<double> next : {ui_->router().next_update(), ui_->next_frame()}) {
         if (!next) continue;
-        double left = std::max(0.0, *next - now());
-        until = until < 0.0 ? left : std::min(until, left);
-    }
-    if (std::optional<double> next = ui_->next_frame()) {
         double left = std::max(0.0, *next - now());
         until = until < 0.0 ? left : std::min(until, left);
     }
