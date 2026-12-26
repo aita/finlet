@@ -127,6 +127,10 @@ bool App::step(double wait) {
         double left = std::max(0.0, *next - now());
         until = until < 0.0 ? left : std::min(until, left);
     }
+    if (std::optional<double> next = ui_->next_frame()) {
+        double left = std::max(0.0, *next - now());
+        until = until < 0.0 ? left : std::min(until, left);
+    }
     // (With every window hidden no frame waits for the screen: not faster than 60 a second.)
     bool shown = std::any_of(windows_.begin(), windows_.end(), [this](const Open &w) { return system_->window_shown(w.id); });
     if (std::exchange(animating_, false)) {

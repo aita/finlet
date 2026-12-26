@@ -113,6 +113,12 @@ const Frame &Ui::frame(double now) {
     Busy busy(busy_);
     now_ = now;
     animating_ = false;
+    due_.reset();
+    for (std::size_t i = 0; i < before_.size();) {    // (which may add some)
+        Control *c = tree_.get(before_[i]);
+        if (c && c->delegate() && c->delegate()->before_frame(*c)) ++i;
+        else before_.erase(before_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
     if (answer_) handle(*std::exchange(answer_, std::nullopt));
     router_.update(now);
     fonts_.begin_frame();
@@ -141,6 +147,10 @@ const Frame &Ui::frame(double now) {
     textures_->collect(frame_.textures);
     fonts_.end_frame(frame_.textures);
     return frame_;
+}
+
+void Ui::call_before_frames(Control &control) {
+    if (std::find(before_.begin(), before_.end(), control.id()) == before_.end()) before_.push_back(control.id());
 }
 
 void Ui::forget_textures() noexcept {

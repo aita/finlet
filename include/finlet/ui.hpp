@@ -76,6 +76,15 @@ public:
        the next one begins. */
     void animate() noexcept { animating_ = true; }
     bool animating() const noexcept { return animating_; }
+    /* ... or one in so many seconds. `next_frame` has the time of the first one asked for,
+       after `frame`. */
+    void animate_after(double seconds) noexcept {
+        const double at = now_ + (seconds > 0.0 ? seconds : 0.0);
+        if (!due_ || at < *due_) due_ = at;
+    }
+    std::optional<double> next_frame() const noexcept { return due_; }
+    /* The control's delegate hears `before_frame` from the next frame on, while it says so. */
+    void call_before_frames(Control &control);
     /* Keeps a delegate whose control is gone until none of its functions can be running. */
     void retire(std::unique_ptr<ControlDelegate> delegate) { retired_.push_back(std::move(delegate)); }
     /* A new renderer needs every texture again. */
@@ -126,6 +135,8 @@ private:
     int busy_ = 0;                               // inside `handle` and `frame`
     double now_ = 0.0;
     bool animating_ = false;
+    std::optional<double> due_;
+    Vector<ControlId> before_;                   // hear `before_frame`
     Tree tree_;
     Router router_;
     Fonts fonts_;
