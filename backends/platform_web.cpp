@@ -565,6 +565,7 @@ std::unique_ptr<WindowSystem> make_window_system() {
     return std::make_unique<Web>();
 }
 Vector<SystemFont> system_ui_fonts() { return {}; }
+std::optional<SystemFont> system_styled_font(bool, bool) { return std::nullopt; }
 std::optional<SystemFont> system_monospace_font() { return std::nullopt; }
 GlyphSource *system_glyphs() {
     static CanvasGlyphs glyphs;

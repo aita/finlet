@@ -42,6 +42,10 @@ bool is_blank(char c) noexcept { return c == ' ' || c == '\t'; }
 
 }  // namespace
 
+bool breaks_between(char32_t before, char32_t after) noexcept {
+    return (is_wide(after) || is_wide(before)) && !starts_no_line(after) && !ends_no_line(before);
+}
+
 char32_t next_code_point(std::string_view s, std::size_t &i) noexcept {
     constexpr char32_t bad = 0xFFFD;
     auto first = static_cast<unsigned char>(s[i++]);
@@ -181,8 +185,7 @@ void Fonts::lay_out(FontId font, float size, std::string_view text, const TextLi
                 piece.begin = piece.end = i;
                 continue;
             }
-            if (piece.end > piece.begin && (is_wide(c) || is_wide(last)) && !starts_no_line(c) &&
-                !ends_no_line(last)) {
+            if (piece.end > piece.begin && breaks_between(last, c)) {
                 put(piece);
                 start(at);
             }

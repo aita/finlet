@@ -19,6 +19,7 @@
 #include "finlet/fields.hpp"
 #include "finlet/form.hpp"
 #include "finlet/inspect.hpp"
+#include "finlet/rich.hpp"
 #include "finlet/scroll.hpp"
 #include "finlet/theme.hpp"
 #include "finlet/ui.hpp"
@@ -205,6 +206,7 @@ public:
     virtual Vec2 own_measure(std::optional<float> width) = 0;
     virtual void own_draw(Painter &p) = 0;
     void set_flags(int flags) noexcept { flags_ = flags; }
+    void followed(const std::string &link) const { tell(FIN_TOLD_LINK, 0.0, 0.0, link.c_str()); }
 
 protected:
     Script(Id id, int flags, Id user) noexcept : id_(id), user_(user), flags_(flags) {}
@@ -1053,7 +1055,7 @@ int fin_window_of(Id control) {
 Id fin_widget_new(const char *kind, int flags, Id user) {
     if (!ui()) return 0;
     return make_script<Label, Bullet, Button, Link, Selectable, ArrowButton, PictureButton, Checkbox, Toggle, RadioButton,
-                       Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture, TextInput, NumberField, SpinBox,
+                       Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture, RichText, TextInput, NumberField, SpinBox,
                        DragNumber, AngleField>(view(kind), flags, user);
 }
 int fin_widget_calls(Id control, int flags) {
@@ -1136,6 +1138,49 @@ int fin_widget_do(Id control, const char *what, double value) {
     }
     if (DragNumber *d = w->as<DragNumber>(); d && act == "type") return d->start_typing(), 1;
     return 0;
+}
+int fin_rich_clear(Id control) {
+    Widget *w = widget_of(control);
+    RichText *t = w ? w->as<RichText>() : nullptr;
+    if (t) t->set_spans({});
+    return t != nullptr;
+}
+int fin_rich_add(Id control, const char *text, int how, unsigned int color, unsigned int background,
+                 unsigned int underline_color, float size, const char *family, const char *link) {
+    Widget *w = widget_of(control);
+    RichText *t = w ? w->as<RichText>() : nullptr;
+    if (!t) return 0;
+    TextSpan s;
+    s.text = view(text);
+    s.bold = how & FIN_SPAN_BOLD;
+    s.italic = how & FIN_SPAN_ITALIC;
+    s.code = how & FIN_SPAN_CODE;
+    s.strike = how & FIN_SPAN_STRIKE;
+    s.underline = how & FIN_SPAN_WAVY ? Underline::wavy : how & FIN_SPAN_UNDERLINE ? Underline::line : Underline::none;
+    if (color) s.color = color_of(color);
+    if (background) s.background = color_of(background);
+    if (underline_color) s.underline_color = color_of(underline_color);
+    s.size = size;
+    s.family = view(family);
+    s.link = view(link);
+    Vector<TextSpan> all = t->spans();
+    all.push_back(std::move(s));
+    t->set_spans(std::move(all));
+    return 1;
+}
+const char *fin_rich_text(Id control) {
+    Widget *w = widget_of(control);
+    RichText *t = w ? w->as<RichText>() : nullptr;
+    answer = t ? t->text() : std::string();
+    return answer.c_str();
+}
+int fin_rich_links(Id control, int links) {
+    Widget *w = widget_of(control);
+    RichText *t = w ? w->as<RichText>() : nullptr;
+    Script *s = script_of(control);
+    if (!t || !s) return 0;
+    t->on_link = links ? std::function<void(const std::string &)>([s](const std::string &v) { s->followed(v); }) : nullptr;
+    return 1;
 }
 int fin_field_get(Id control, int what) {
     Widget *w = widget_of(control);

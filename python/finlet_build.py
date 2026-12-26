@@ -183,8 +183,8 @@ int fin_widget_choose(long long control, const char *value);
  * "copy", "cut", "step" (so many steps) and "type" (into a number that is dragged). 0: it did not. */
 int fin_widget_do(long long control, const char *what, double value);
 /* What a widget tells: it was pressed; an edit begins and ends; its value is another, in `a` (and `b`)
- * or `text`; a field's text was entered. */
-enum { FIN_TOLD_PRESS, FIN_TOLD_EDIT_BEGIN, FIN_TOLD_EDIT_END, FIN_TOLD_CHANGE, FIN_TOLD_SUBMIT };
+ * or `text`; a field's text was entered; a link was followed. */
+enum { FIN_TOLD_PRESS, FIN_TOLD_EDIT_BEGIN, FIN_TOLD_EDIT_END, FIN_TOLD_CHANGE, FIN_TOLD_SUBMIT, FIN_TOLD_LINK };
 void fin_widget_callback(void (*told)(long long control, long long user, int what, double a, double b,
                                       const char *text));
 
@@ -196,6 +196,18 @@ int fin_field_get(long long control, int what);
 const char *fin_field_text(long long control, int what);
 int fin_field_select(long long control, int begin, int end);
 int fin_field_insert(long long control, const char *text);    /* as the user types it */
+
+/* The parts of a "RichText", in place of its "markup". `look`: FIN_SPAN_ added up; a colour of 0, a size of
+ * 0 and a null text are the style's. Without a program that takes the links (`links` 0), one opens as a URL. */
+enum {
+    FIN_SPAN_BOLD = 1, FIN_SPAN_ITALIC = 2, FIN_SPAN_CODE = 4, FIN_SPAN_STRIKE = 8, FIN_SPAN_UNDERLINE = 16,
+    FIN_SPAN_WAVY = 32
+};
+int fin_rich_clear(long long control);
+int fin_rich_add(long long control, const char *text, int look, unsigned int color, unsigned int background,
+                 unsigned int underline_color, float size, const char *family, const char *link);
+int fin_rich_links(long long control, int links);
+const char *fin_rich_text(long long control);    /* all of it, without how it looks; until the next call */
 
 /* ---- styles ---- */
 

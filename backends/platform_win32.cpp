@@ -1328,6 +1328,15 @@ Vector<SystemFont> system_ui_fonts() {
 }
 
 GlyphSource *system_glyphs() { return nullptr; }
+std::optional<SystemFont> system_styled_font(bool bold, bool italic) {
+    const wchar_t *segoe = bold ? italic ? L"segoeuiz.ttf" : L"segoeuib.ttf" : L"segoeuii.ttf";
+    const wchar_t *arial = bold ? italic ? L"arialbi.ttf" : L"arialbd.ttf" : L"ariali.ttf";
+    for (const wchar_t *name : {segoe, arial}) {
+        Vector<std::uint8_t> file = read_font(name);
+        if (!file.empty()) return SystemFont{std::move(file), 0};
+    }
+    return std::nullopt;
+}
 std::optional<SystemFont> system_monospace_font() {
     for (const wchar_t *name : {L"consola.ttf", L"cour.ttf"}) {
         Vector<std::uint8_t> file = read_font(name);

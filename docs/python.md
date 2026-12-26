@@ -83,7 +83,7 @@ control:
 Containers: `Panel` (by anchors), `HBox`, `VBox`, `Flex`, `Grid`, `Center`, `Spacer`, `Scroll`,
 `Split` (panes with lines to drag), `Tabs` with `TabPage`s, `DockSpace` with `DockPanel`s (below), `Dialog`.
 
-Widgets: `Label`, `Button`, `Checkbox`, `Toggle`, `RadioButton` with a `RadioGroup`, `Slider`,
+Widgets: `Label`, `RichText` (below), `Button`, `Checkbox`, `Toggle`, `RadioButton` with a `RadioGroup`, `Slider`,
 `RangeSlider`, `ProgressBar`, `Spinner`, `Separator` (with a title or without), `Dropdown`,
 `ComboBox` (with a search field), `TextInput` (one line or several, passwords, input methods, undo),
 `NumberField`, `SpinBox`, `DragNumber`, `VectorField`, `AngleField`, `DateField`, `Calendar`,
@@ -91,6 +91,20 @@ Widgets: `Label`, `Button`, `Checkbox`, `Toggle`, `RadioButton` with a `RadioGro
 `Link`, `Bullet`, `ArrowButton`, `PictureButton`, `MenuButton`, `MenuBar`, `popup_menu`, `Picture`,
 `Canvas`, `Drawing`. `Collapsing` folds what is in it, `InnerWindow` is a window that stays inside a control, in a frame like the system's,
 and `ZoomView` zooms and moves one.
+
+A text that wraps (`Label(..., wrap=True)`, `RichText`) takes the width it is given and asks for none of its own.
+In a box that does not stretch it, give it a `min_width`.
+
+`RichText` has parts that look different, and links. They are written with marks, or given one by one:
+
+```python
+ui.RichText("Some **bold**, *italic*, __underlined__, ~~old~~ and `code`, and [a link](more)", on_link=show)
+
+text = ui.RichText()
+text.set_spans([ui.Span("wrnog", underline="wavy", underline_color=0xFF0000FF), ui.Span(" word", bold=True)])
+```
+
+A backslash before a mark makes it a character. Without `on_link`, a link opens as a URL.
 
 `Table` shows rows by a function for each column, and draws only what shows, so there may be very
 many. The user sorts it by a title, drags the columns' edges and places, hides them by the right

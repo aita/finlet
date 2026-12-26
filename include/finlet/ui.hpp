@@ -66,6 +66,11 @@ public:
     Tree &tree() noexcept { return tree_; }
     Router &router() noexcept { return router_; }
     Fonts &fonts() noexcept { return fonts_; }
+    /* A font by its family's name, or 0. "bold", "italic", "bold italic" and "monospace" are the system's,
+       in an App, unless the program names its own (Fonts::set_family). */
+    FontId font_family(std::string_view name);
+    /* Asked once for each name that is not known: it adds the font, or gives 0. */
+    void set_font_loader(std::function<FontId(std::string_view)> loader) { font_loader_ = std::move(loader); }
     Textures &textures() noexcept { return *textures_; }
     /* For what may outlive the Ui, and gives a texture back. */
     std::weak_ptr<Textures> textures_ref() const noexcept { return textures_; }
@@ -185,6 +190,8 @@ private:
     Tree tree_;
     Router router_;
     Fonts fonts_;
+    std::function<FontId(std::string_view)> font_loader_;
+    Vector<std::string> missing_fonts_;
     std::shared_ptr<Textures> textures_ = std::make_shared<Textures>();
     Vector<std::unique_ptr<Window>> windows_;    // (a frame may add some)
     Vector<WindowId> leaving_;                   // forgotten while `frame` runs

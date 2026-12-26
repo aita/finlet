@@ -111,6 +111,8 @@ from finlet.popup import message as message
 from finlet.popup import popup_menu as popup_menu
 from finlet.popup import separator as separator
 from finlet.popup import toast as toast
+from finlet.rich import RichText as RichText
+from finlet.rich import Span as Span
 from finlet.table import Column as Column
 from finlet.table import Table as Table
 from finlet.widgets import ArrowButton as ArrowButton

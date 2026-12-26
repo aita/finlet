@@ -26,6 +26,7 @@ set(FINLET_SOURCES
     src/paint.cpp
     src/popups.cpp
     src/panes.cpp
+    src/rich.cpp
     src/router.cpp
     src/scroll.cpp
     src/shortcut.cpp
@@ -92,6 +93,7 @@ if(FINLET_TESTS)
         tests/test_config.cpp
         tests/test_layout.cpp
         tests/test_random.cpp
+        tests/test_rich.cpp
         tests/test_router.cpp
         tests/test_scroll.cpp
         tests/test_style.cpp

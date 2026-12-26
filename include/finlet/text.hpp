@@ -44,6 +44,10 @@ std::size_t next_offset(std::string_view s, std::size_t i) noexcept;
 
 // ---- lines ----
 
+/* Whether a line may break between two characters that are no spaces: beside a CJK character, but not before
+   closing punctuation and small kana, nor after an opening bracket. */
+bool breaks_between(char32_t before, char32_t after) noexcept;
+
 /* From one line to the next, in text sizes. */
 inline constexpr float leading = 1.25f;
 
@@ -114,6 +118,10 @@ public:
     void set_fallbacks(std::span<const FontId> fonts);
     /* Names a font: what a FontRef's `family` finds. 0 takes the name away. */
     void set_family(StyleName family, FontId font);
+    /* The font of that name, or 0. */
+    FontId family(StyleName name) const noexcept;
+    /* Whether it has the character itself, without its fallbacks. */
+    bool has(FontId font, char32_t c) const;
     /* FontRef::program is a FontId. */
     FontId find(FontRef ref) const noexcept;
     /* Asked after the fallbacks, and for everything while there is no font; null for none. It must outlive the Fonts. */

@@ -33,6 +33,7 @@ from finlet.field import AngleField, DragNumber, NumberField, SpinBox, TextInput
 from finlet.lists import ListView, TreeNode, TreeView
 from finlet.panes import Collapsing, InnerWindow, Split, TabPage, Tabs, ZoomView
 from finlet.popup import Dropdown, MenuBar, MenuItem
+from finlet.rich import UNDERLINES, RichText, Span
 from finlet.widgets import (
     ArrowButton,
     Bullet,
@@ -804,6 +805,68 @@ def _save_label(c: Control, f: Fields) -> None:
         f.put("overflow", c.overflow)
 
 
+def _make_rich(f: Fields) -> Control:
+    c = RichText(f.text("markup"), align=f.choice("align", ("left", "center", "right"), "left"))
+    spans: list[Span] = []
+    for one in f.inside("spans"):
+        spans.append(
+            Span(
+                one.text("text"),
+                bold=one.flag("bold"),
+                italic=one.flag("italic"),
+                code=one.flag("code"),
+                strike=one.flag("strike"),
+                underline=one.choice("underline", UNDERLINES, "none"),
+                color=one.color("color", 0),
+                background=one.color("background", 0),
+                underline_color=one.color("underline_color", 0),
+                size=one.number("size"),
+                family=one.text("family"),
+                link=one.text("link"),
+            )
+        )
+        one.finish()
+    if len(spans) > 0:
+        c.set_spans(spans)
+    return c
+
+
+def _save_rich(c: Control, f: Fields) -> None:
+    if not isinstance(c, RichText):
+        return
+    f.put("align", c.align)
+    f.put("markup", c.markup)
+    out: list[Any] = []
+    for s in c.spans:
+        one: dict[str, Any] = {"text": s.text}
+        for name, on in (
+            ("bold", s.bold),
+            ("italic", s.italic),
+            ("code", s.code),
+            ("strike", s.strike),
+        ):
+            if on:
+                one[name] = True
+        if s.underline != "none":
+            one["underline"] = s.underline
+        for name, color in (
+            ("color", s.color),
+            ("background", s.background),
+            ("underline_color", s.underline_color),
+        ):
+            if color != 0:
+                one[name] = color_text(color)
+        if s.size > 0.0:
+            one["size"] = tidy(s.size)
+        if s.family:
+            one["family"] = s.family
+        if s.link:
+            one["link"] = s.link
+        out.append(one)
+    if len(out) > 0:
+        f.put("spans", out)
+
+
 def _make_button(f: Fields) -> Control:
     c = Button(f.text("text"))
     c.checked = f.flag("checked")
@@ -1472,6 +1535,7 @@ register("Grid", _make_grid, _save_grid)
 register("Scroll", _make_scroll, _save_scroll)
 register("Label", _make_label, _save_label)
 register("Bullet", _make_bullet, _save_label)
+register("RichText", _make_rich, _save_rich, ("focusable",))
 register("Button", _make_button, _save_button)
 register("Link", _make_link, _save_button)
 register("Selectable", _make_selectable, _save_button)

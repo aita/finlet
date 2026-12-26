@@ -175,6 +175,7 @@ constexpr std::string_view widget_rules = R"({"rules": {
     "Button.arrow": {"padding": [5, 5]},
     "Button.picture": {"padding": [5, 5]},
     "Link": {"background": null, "border_width": 0, "padding": 0, "radius": 2, "text_color": "$link"},
+    "RichText::link": {"text_color": "$link"}, "RichText::code": {"background": "$hover"},
     "Selectable": {"background": null, "border_width": 0, "radius": 4, "padding": [8, 3]},
     "Selectable:hover": {"background": "$hover"},
     "Selectable:checked": {"background": "$selected", "text_color": "$on_accent"},
@@ -435,11 +436,11 @@ void declare_widget_styles(Styles &s) {
         s.declare_value(name, StyleKind::length, false);
     for (std::string_view name : {"box", "mark", "ring", "dot", "track", "knob", "fill", "bar", "placeholder", "selection",
                                   "caret", "button", "sign", "marker", "shortcut", "divider", "strip", "tab", "grid", "tick", "legend",
-                                  "weekday", "day", "shadow"})
+                                  "weekday", "day", "shadow", "link", "code"})
         s.declare_part(name);
     for (std::string_view name : {"checked", "mixed", "selected", "current", "invalid", "floating"}) s.declare_state(name);
     for (std::string_view name :
-         {"Flex", "Grid", "Panel", "Label", "Button", "Checkbox", "RadioButton", "Toggle", "Slider", "ProgressBar", "Scroll",
+         {"Flex", "Grid", "Panel", "Label", "RichText", "Button", "Checkbox", "RadioButton", "Toggle", "Slider", "ProgressBar", "Scroll",
           "ListRow", "TextInput", "SpinBox", "Dropdown", "MenuBar", "MenuTitle", "MenuPanel", "MenuItem", "MenuSeparator",
           "Tooltip", "Split", "Tabs", "TabPage", "DockStack", "DockTarget", "ColorSwatch", "Canvas", "Picture", "Dialog", "Shade", "Spinner", "Collapsing", "InnerWindow", "FrameButton", "ZoomView", "Table",
           "TableHeader", "Plot", "Calendar"})

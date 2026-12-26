@@ -11,6 +11,7 @@
 #include "finlet/fields.hpp"
 #include "finlet/lists.hpp"
 #include "finlet/panes.hpp"
+#include "finlet/rich.hpp"
 #include "json.hpp"
 
 namespace finlet {
@@ -29,7 +30,7 @@ Vector<Kind> &kinds() {
     static Vector<Kind> all{
         kind_of<Widget>(), kind_of<Panel>(), kind_of<Root>(), kind_of<Center>(), kind_of<Spacer>(), kind_of<Flex>(),
         kind_of<HBox>(), kind_of<VBox>(), kind_of<Grid>(), kind_of<Scroll>(), kind_of<Label>(), kind_of<Bullet>(),
-        kind_of<Button>(), kind_of<Link>(), kind_of<Selectable>(), kind_of<ArrowButton>(), kind_of<PictureButton>(),
+        kind_of<RichText>(), kind_of<Button>(), kind_of<Link>(), kind_of<Selectable>(), kind_of<ArrowButton>(), kind_of<PictureButton>(),
         kind_of<Checkbox>(), kind_of<Toggle>(), kind_of<RadioButton>(), kind_of<Slider>(), kind_of<RangeSlider>(),
         kind_of<ProgressBar>(), kind_of<Spinner>(), kind_of<Separator>(), kind_of<Picture>(),
         kind_of<TextInput>(), kind_of<NumberField>(), kind_of<SpinBox>(), kind_of<DragNumber>(), kind_of<AngleField>(),

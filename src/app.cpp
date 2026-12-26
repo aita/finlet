@@ -31,6 +31,13 @@ bool App::open(const WindowDesc &main, RendererKind renderer, AppDelegate *deleg
         fonts.set_fallbacks(fallbacks);
         fonts.set_glyph_source(system_glyphs());
     }
+    ui_->set_font_loader([&fonts](std::string_view name) {
+        const bool bold = name.starts_with("bold"), italic = name.ends_with("italic");
+        std::optional<SystemFont> f;
+        if (name == "monospace") f = system_monospace_font();
+        else if (name == "bold" || name == "italic" || name == "bold italic") f = system_styled_font(bold, italic);
+        return f ? fonts.add(f->file, f->face) : 0;
+    });
     add_window(0, 0);
     ui_->set_window_host(this);
     use_theme(default_theme(ui_->tree().styles()));

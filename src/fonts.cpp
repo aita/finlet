@@ -115,6 +115,16 @@ void Fonts::set_family(StyleName family, FontId font) {
     if (!family.none() && face(font)) families_.push_back({family, font});
 }
 
+FontId Fonts::family(StyleName name) const noexcept {
+    for (const auto &[known, font] : families_)
+        if (known == name && !name.none()) return font;
+    return 0;
+}
+
+bool Fonts::has(FontId font, char32_t c) const {
+    return face(font) && found(font, c).font == font;
+}
+
 FontId Fonts::find(FontRef ref) const noexcept {
     if (ref.program != 0) {
         if (ref.program <= faces_.size() && face(static_cast<FontId>(ref.program)))

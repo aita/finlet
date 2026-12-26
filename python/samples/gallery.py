@@ -129,6 +129,10 @@ def more_page() -> ui.Control:
             ui.Spinner(),
             ui.Link("A link", lambda: say("Link")),
         ),
+        ui.RichText(
+            "Text with **bold**, *italic*, __underlined__, ~~old~~ and `code` parts, and [a link](Text).",
+            say,
+        ),
         status,
     )
     right = ui.VBox(gap=6.0).add(

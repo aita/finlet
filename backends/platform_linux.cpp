@@ -433,6 +433,15 @@ Vector<SystemFont> desktop::ui_fonts(bool all) {
 }
 
 GlyphSource *system_glyphs() { return nullptr; }
+std::optional<SystemFont> system_styled_font(bool bold, bool italic) {
+    // (Fontconfig answers with the nearest it has, which may be the usual one.)
+    Fontconfig config;
+    const auto f = config.find(bold ? italic ? "sans-serif:lang=en:bold:italic" : "sans-serif:lang=en:bold" : "sans-serif:lang=en:italic");
+    if (f.first.empty() || f == config.find("sans-serif:lang=en")) return std::nullopt;
+    Vector<std::uint8_t> file = read_font(f.first);
+    if (file.empty()) return std::nullopt;
+    return SystemFont{std::move(file), f.second};
+}
 std::optional<SystemFont> system_monospace_font() {
     constexpr const char *pattern[] = {"monospace:lang=en"};
     Vector<SystemFont> found = fonts_for(pattern, "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf");

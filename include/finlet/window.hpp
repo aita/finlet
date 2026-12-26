@@ -145,6 +145,8 @@ struct SystemFont {
     int face = 0;
 };
 Vector<SystemFont> system_ui_fonts();
+/* The system's bold, italic or bold italic font for user interfaces, when it has one. */
+std::optional<SystemFont> system_styled_font(bool bold, bool italic);
 /* The system's font of a kind for code. */
 std::optional<SystemFont> system_monospace_font();
 /* What draws characters where the system gives no font files (a browser); null elsewhere. */

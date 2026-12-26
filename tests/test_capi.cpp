@@ -387,6 +387,23 @@ TEST(c_api_widgets) {
     CHECK(fin_widget_do(turn, "type", 0));
     CHECK_EQ(fin_field_get(turn, FIN_FIELD_TYPING), 1);
 
+    // A text of parts, with a link.
+    const long long rich = at(fin_widget_new("RichText", 0, 13), 140);
+    CHECK(fin_widget_set_text(rich, "markup", "a **b** [c](u)"));
+    CHECK(std::string(fin_rich_text(rich)) == std::string("a b c"));
+    CHECK(fin_rich_clear(rich) && std::string(fin_widget_text(rich, "markup")).empty());
+    CHECK(fin_rich_add(rich, "wrong", FIN_SPAN_WAVY | FIN_SPAN_BOLD, 0, 0, 0xFF0000FF, 0, nullptr, "it"));
+    CHECK(fin_rich_add(rich, " right", 0, 0x00FF00FF, 0, 0, 20, "monospace", nullptr));
+    CHECK(std::string(fin_rich_text(rich)) == std::string("wrong right"));
+    CHECK(fin_rich_links(rich, 1) && !fin_rich_links(name, 1));
+    fin_focus(rich);
+    told.clear();
+    fin_event enter{};
+    enter.kind = FIN_IN_KEY_DOWN;
+    enter.key = fin_key("enter");
+    fin_test_send(&enter);
+    CHECK((told == std::vector<std::string>{"13 5 0 0 it"}));
+
     // A picture of a bitmap that is freed.
     const long long picture = at(fin_widget_new("Picture", 0, 10), 90);
     const int bitmap = fin_bitmap_new(8, 4, 1);

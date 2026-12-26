@@ -90,6 +90,15 @@ void Ui::close_window(WindowId window) {
     }
 }
 
+FontId Ui::font_family(std::string_view name) {
+    if (const FontId known = fonts_.family(styles().find(name))) return known;
+    if (!font_loader_ || std::find(missing_fonts_.begin(), missing_fonts_.end(), name) != missing_fonts_.end()) return 0;
+    const FontId font = font_loader_(name);
+    if (font) fonts_.set_family(styles().name(name), font);
+    else missing_fonts_.emplace_back(name);
+    return font;
+}
+
 std::uint64_t Ui::after(double seconds, std::function<void()> what) {
     timers_.push_back({++last_timer_, seconds, std::nullopt, std::move(what)});
     return last_timer_;
