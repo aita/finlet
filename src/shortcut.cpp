@@ -1,8 +1,66 @@
 #include "finlet/shortcut.hpp"
 
 #include <algorithm>
+#include <iterator>
 
 namespace finlet {
+
+namespace {
+constexpr const char *key_names[] = {
+    "", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w",
+    "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "enter", "escape", "backspace", "tab", "space", "-", "=",
+    "[", "]", "\\", ";", "'", "`", ",", ".", "/", "caps_lock", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10",
+    "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "print_screen",
+    "scroll_lock", "pause", "insert", "home", "page_up", "delete", "end", "page_down", "right", "left", "down", "up"};
+static_assert(std::size(key_names) == static_cast<std::size_t>(Key::up) + 1);
+}  // namespace
+
+const char *key_name(Key key) noexcept {
+    if (key == Key::kp_enter) return "enter";
+    return static_cast<std::size_t>(key) < std::size(key_names) ? key_names[static_cast<std::size_t>(key)] : "";
+}
+Key key_named(std::string_view name) noexcept {
+    for (std::size_t i = 1; i < std::size(key_names); ++i)
+        if (name == key_names[i]) return static_cast<Key>(i);
+    return Key::unknown;
+}
+
+bool parse_shortcut(std::string_view keys, Shortcut &out) noexcept {
+    // The last part is the key: "+" itself in "ctrl++".
+    const std::size_t cut = keys.ends_with('+') ? keys.size() - 1 : keys.rfind('+') + 1;
+    if (cut > 0 && keys[cut - 1] != '+') return false;
+    std::string_view held = keys.substr(0, cut);
+    const std::string_view last = keys.substr(cut);
+    const auto same = [](std::string_view a, std::string_view b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+                   return (x >= 'A' && x <= 'Z' ? static_cast<char>(x + 32) : x) == y;
+               });
+    };
+    out = {};
+    while (!held.empty()) {
+        const std::size_t end = held.find('+');
+        const std::string_view name = held.substr(0, end);
+        held.remove_prefix(end + 1);
+        if (same(name, "ctrl") || same(name, "cmd") || same(name, "primary")) out.mods |= mod_primary;
+        else if (same(name, "shift")) out.mods |= mod_shift;
+        else if (same(name, "alt")) out.mods |= mod_alt;
+        else if (same(name, "super")) out.mods |= mod_super;
+        else return false;
+    }
+    if (last.empty()) return false;
+    // One character, of one to four bytes.
+    const auto first = static_cast<unsigned char>(last[0]);
+    const std::size_t length = first < 0x80 ? 1 : first < 0xC0 ? 0 : first < 0xE0 ? 2 : first < 0xF0 ? 3 : 4;
+    if (length == last.size()) {
+        char32_t c = length == 1 ? first : first & (0x7Fu >> length);
+        for (std::size_t i = 1; i < length; ++i) c = c << 6 | (static_cast<unsigned char>(last[i]) & 0x3Fu);
+        out.character = c >= U'A' && c <= U'Z' ? c + 32 : c;
+        return true;
+    }
+    for (std::size_t i = 1; i < std::size(key_names); ++i)
+        if (same(last, key_names[i])) out.key = static_cast<Key>(i);
+    return out.key != Key::unknown;
+}
 
 namespace {
 

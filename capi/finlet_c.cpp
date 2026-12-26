@@ -313,14 +313,6 @@ bool to_enum(float v, int count, E &out) noexcept {
     return true;
 }
 
-constexpr const char *key_names[] = {
-    "", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w",
-    "x", "y", "z", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "enter", "escape", "backspace", "tab", "space", "-", "=",
-    "[", "]", "\\", ";", "'", "`", ",", ".", "/", "caps_lock", "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10",
-    "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "print_screen",
-    "scroll_lock", "pause", "insert", "home", "page_up", "delete", "end", "page_down", "right", "left", "down", "up"};
-static_assert(std::size(key_names) == static_cast<std::size_t>(Key::up) + 1);
-
 int keep(ThemeRef t) {
     if (!t) return 0;
     context->themes.push_back(std::move(t));
@@ -1083,14 +1075,9 @@ int fin_shortcut_remove(long long shortcut) {
     context->keys.erase(static_cast<ShortcutId>(shortcut));
     return ui()->router().shortcuts().remove(static_cast<ShortcutId>(shortcut));
 }
-int fin_key(const char *name) {
-    for (std::size_t i = 1; i < std::size(key_names); ++i)
-        if (view(name) == key_names[i]) return static_cast<int>(i);
-    return 0;
-}
+int fin_key(const char *name) { return static_cast<int>(key_named(view(name))); }
 const char *fin_key_name(int key) {
-    if (key == static_cast<int>(Key::kp_enter)) return "enter";
-    return key > 0 && static_cast<std::size_t>(key) < std::size(key_names) ? key_names[key] : "";
+    return key > 0 && key < static_cast<int>(Key::count_) ? key_name(static_cast<Key>(key)) : "";
 }
 
 // ---- the system ----

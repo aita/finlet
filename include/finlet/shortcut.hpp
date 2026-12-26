@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "finlet/control.hpp"
 #include "finlet/input.hpp"
@@ -32,6 +33,13 @@ struct Shortcut {
 };
 
 using ShortcutId = std::uint64_t;   // 0: none
+
+/* A key's name ("enter", "a", "page_up"; "" for one without), and the key of a name. */
+const char *key_name(Key key) noexcept;
+Key key_named(std::string_view name) noexcept;
+/* "ctrl+shift+z" into a shortcut's keys; "ctrl", "cmd" and "primary" are mod_primary. False when
+   that names no keys. */
+bool parse_shortcut(std::string_view keys, Shortcut &out) noexcept;
 
 /* What a program does on its shortcuts. It must outlive them. */
 class ShortcutDelegate {
