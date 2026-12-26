@@ -173,6 +173,7 @@ public:
 
 private:
     double place_ = 0.0, last_ = -1.0;    // of the knob, and when it moved
+    bool painted_ = false;
 };
 
 class RadioButton;

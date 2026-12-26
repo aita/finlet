@@ -24,6 +24,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <variant>
 
 #include "finlet/widgets.hpp"
 
@@ -74,6 +75,15 @@ Form load_form(Ui &ui, std::string_view json, const FormOptions &options = {});
    same name. */
 std::string save_form(Widget &root, bool embed = false, std::string *error = nullptr);
 
+/* One field of a widget, by its name in a file: a flag, a number or a text (a choice's name, a colour as
+   "#rrggbbaa"). For scripts and tools, which know a widget only by its names. */
+using FieldValue = std::variant<std::monostate, bool, double, std::string>;
+/* Its value now; std::monostate when the widget's `describe` names no such field, or it is of another
+   kind. What every control has ("width", "grow") is asked of the control. */
+FieldValue field(Widget &widget, std::string_view name);
+/* False, and why in `error`, when there is no such field or it cannot have the value. */
+bool set_field(Widget &widget, std::string_view name, const FieldValue &value, std::string *error = nullptr);
+
 /* Makes a widget class known to `load_form`: it is made with a Ui alone, then its `describe`
    reads its fields. For the whole program, before the first form. */
 void register_widget(std::string_view kind, Widget &(*make)(Ui &));
@@ -100,6 +110,9 @@ void register_widget() {
 class Fields {
 public:
     bool reading() const noexcept { return reading_; }
+    /* Only one field is wanted (`field`, `set_field`): the others are passed over, and what a widget
+       does after a whole file is not to be done. */
+    bool single() const noexcept;
     /* Reading: whether the file has the field. */
     bool has(std::string_view name) const noexcept;
 
@@ -144,9 +157,12 @@ private:
     struct Work;
     friend Form load_form(Ui &, std::string_view, const FormOptions &);
     friend std::string save_form(Widget &, bool, std::string *);
+    friend FieldValue field(Widget &, std::string_view);
+    friend bool set_field(Widget &, std::string_view, const FieldValue &, std::string *);
 
     Fields(Work &work, Json &data, std::string path, bool reading) noexcept
         : work_(work), data_(data), path_(std::move(path)), reading_(reading) {}
+    bool skips(std::string_view name) const noexcept;
     const Json *read(std::string_view name, int kind, std::string_view what);
     void index(std::string_view name, std::size_t &i, const char *const *names, std::size_t count);
     void general(Widget &w);

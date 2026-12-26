@@ -220,7 +220,10 @@ void ArrowButton::paint(Painter &p) {
     const TextBox how = look();
     draw_arrow(p, direction, vec2(in.x + in.w * 0.5f, in.y + in.h * 0.5f), how.size * 0.3f, how.color);
 }
-void ArrowButton::describe(Fields &f) { f.choice("direction", direction, side_names); }
+void ArrowButton::describe(Fields &f) {
+    if (f.single()) Button::describe(f);    // (a file does not have those)
+    f.choice("direction", direction, side_names);
+}
 
 // ---- on or off ----
 
@@ -319,6 +322,7 @@ void Toggle::paint(Painter &p) {
         ui().animate();
     }
     const Rect r = rect(in.x, top, track.x, track.y);
+    painted_ = true;
     p.fill_rect(r, color("background", rgba8(0, 0, 0, 0), "track"), track.y * 0.5f);
     draw_edge(*this, p, "track", r, track.y * 0.5f);
     const float knob = track.y * 0.5f - 2.0f;
@@ -334,7 +338,7 @@ void Toggle::describe(Fields &f) {
     if (!f.reading()) return;
     set_text(t);
     set_checked(on);
-    place_ = on ? 1.0 : 0.0;
+    if (!f.single() || !painted_) place_ = on ? 1.0 : 0.0;    // (else it slides there)
 }
 
 void RadioGroup::set_value(std::string_view value) {

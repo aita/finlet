@@ -115,6 +115,7 @@ struct Fields::Work {
     Form form;
     const FormOptions *options = nullptr;
     bool embed = false;
+    std::optional<std::string_view> only;             // the one field that is wanted
     Vector<ControlId> made;                           // to destroy when it goes wrong
     std::map<std::string, ImageRef, std::less<>> images;    // by way, smoothness and ID or URI
     std::map<std::string, Json, std::less<>> plain;   // each kind's fields, as in a new widget
@@ -141,6 +142,8 @@ bool Fields::failed() const noexcept { return !work_.form.error.empty(); }
 void Fields::fail(std::string_view name, std::string_view what) {
     if (!failed()) work_.form.error = path_ + "." + std::string(name) + ": " + std::string(what);
 }
+bool Fields::single() const noexcept { return work_.only.has_value(); }
+bool Fields::skips(std::string_view name) const noexcept { return work_.only && *work_.only != name; }
 bool Fields::has(std::string_view name) const noexcept { return reading_ && data_.get(name); }
 
 const Json *Fields::read(std::string_view name, int kind, std::string_view what) {
@@ -163,6 +166,7 @@ constexpr int is_flag = static_cast<int>(Json::Kind::boolean), is_number = stati
               is_object = static_cast<int>(Json::Kind::object);
 
 void Fields::number(std::string_view name, double &v) {
+    if (skips(name)) return;
     if (!reading_) return data_.put(name, Json::of(v));
     if (const Json *j = read(name, is_number, "a number is wanted")) v = j->number;
 }
@@ -178,14 +182,17 @@ void Fields::whole(std::string_view name, int &v) {
     v = static_cast<int>(d);
 }
 void Fields::flag(std::string_view name, bool &v) {
+    if (skips(name)) return;
     if (!reading_) return data_.put(name, Json::of(v));
     if (const Json *j = read(name, is_flag, "true or false is wanted")) v = j->number != 0.0;
 }
 void Fields::text(std::string_view name, std::string &v) {
+    if (skips(name)) return;
     if (!reading_) return data_.put(name, Json::of(std::string_view(v)));
     if (const Json *j = read(name, is_text, "a text is wanted")) v = j->string;
 }
 void Fields::color(std::string_view name, Color &v) {
+    if (skips(name)) return;
     if (!reading_) return data_.put(name, Json::of(std::string_view(color_text(v))));
     const Json *j = read(name, is_text, "a text is wanted");
     if (!j) return;
@@ -193,6 +200,7 @@ void Fields::color(std::string_view name, Color &v) {
     else fail(name, "a colour is wanted, as \"#rrggbb\" or \"#rrggbbaa\"");
 }
 void Fields::numbers(std::string_view name, Vector<double> &v) {
+    if (skips(name)) return;
     if (!reading_) {
         Json list = Json::of(Json::Kind::array);
         for (double d : v) list.items.push_back(Json::of(d));
@@ -207,6 +215,7 @@ void Fields::numbers(std::string_view name, Vector<double> &v) {
     }
 }
 void Fields::texts(std::string_view name, Vector<std::string> &v) {
+    if (skips(name)) return;
     if (!reading_) {
         Json list = Json::of(Json::Kind::array);
         for (const std::string &s : v) list.items.push_back(Json::of(std::string_view(s)));
@@ -221,6 +230,7 @@ void Fields::texts(std::string_view name, Vector<std::string> &v) {
     }
 }
 void Fields::sides(std::string_view name, Edges &v) {
+    if (skips(name)) return;
     if (!reading_) return data_.put(name, sides_json(v));
     const Json *j = read(name, -1, {});
     if (!j) return;
@@ -235,6 +245,7 @@ void Fields::sides(std::string_view name, Edges &v) {
     v = edges(static_cast<float>(n[0]), static_cast<float>(n[1]), static_cast<float>(n[2]), static_cast<float>(n[3]));
 }
 void Fields::index(std::string_view name, std::size_t &i, const char *const *names, std::size_t count) {
+    if (skips(name)) return;
     if (!reading_) return data_.put(name, Json::of(names[std::min(i, count - 1)]));
     const Json *j = read(name, is_text, "a text is wanted");
     if (!j) return;
@@ -300,6 +311,7 @@ ImageRef Fields::Work::picture(Fields &f, std::string_view way, const std::strin
     return keep(std::move(i));
 }
 void Fields::image(std::string_view name, ImageRef &v) {
+    if (skips(name)) return;
     if (!reading_) {
         if (!v) return;
         Json out = Json::of(Json::Kind::object);
@@ -340,6 +352,7 @@ void Fields::image(std::string_view name, ImageRef &v) {
 }
 
 void Fields::group(std::string_view name, RadioGroupRef &v) {
+    if (skips(name)) return;
     auto &all = work_.form.groups_;
     if (!reading_) {
         std::size_t at = 0;
@@ -356,6 +369,7 @@ void Fields::group(std::string_view name, RadioGroupRef &v) {
 }
 
 void Fields::objects(std::string_view name, std::size_t count, const std::function<void(std::size_t, Fields &)> &each) {
+    if (skips(name)) return;
     if (!reading_) {
         Json list = Json::of(Json::Kind::array);
         for (std::size_t i = 0; i < count; ++i) {
@@ -377,6 +391,7 @@ void Fields::objects(std::string_view name, std::size_t count, const std::functi
     }
 }
 void Fields::widgets(std::string_view name, Vector<Widget *> &list) {
+    if (skips(name)) return;
     if (!reading_) {
         Json out = Json::of(Json::Kind::array);
         for (Widget *w : list) out.items.push_back(save(work_, *w, path_ + "." + std::string(name) + "[" + std::to_string(out.items.size()) + "]"));
@@ -392,6 +407,7 @@ void Fields::widgets(std::string_view name, Vector<Widget *> &list) {
     }
 }
 void Fields::children(Widget &of, std::string_view name) {
+    if (skips(name)) return;
     Vector<Widget *> list;
     if (!reading_) list = of.children();
     widgets(name, list);
@@ -649,6 +665,32 @@ std::string save_form(Widget &root, bool embed, std::string *error) {
     return write_json(file) + "\n";
 }
 
+FieldValue field(Widget &widget, std::string_view name) {
+    Fields::Work work(widget.ui());
+    work.only = name;
+    Json data = Json::of(Json::Kind::object);
+    Fields f(work, data, widget.kind(), false);
+    widget.describe(f);
+    const Json *v = data.get(name);
+    if (v && v->kind == Json::Kind::boolean) return v->number != 0.0;
+    if (v && v->kind == Json::Kind::number) return v->number;
+    if (v && v->kind == Json::Kind::string) return v->string;
+    return {};
+}
+bool set_field(Widget &widget, std::string_view name, const FieldValue &value, std::string *error) {
+    Fields::Work work(widget.ui());
+    work.only = name;
+    Json data = Json::of(Json::Kind::object);
+    if (const bool *on = std::get_if<bool>(&value)) data.put(name, Json::of(*on));
+    else if (const double *n = std::get_if<double>(&value)) data.put(name, Json::of(*n));
+    else if (const std::string *s = std::get_if<std::string>(&value)) data.put(name, Json::of(std::string_view(*s)));
+    Fields f(work, data, widget.kind(), true);
+    widget.describe(f);
+    f.finish();
+    if (error) *error = work.form.error;
+    return work.form.error.empty();
+}
+
 // ---- the boxes of widget.hpp ----
 
 void Flex::describe(Fields &f) {
@@ -681,6 +723,7 @@ void Scroll::describe(Fields &f) {
     f.flag("vertical", y);
     if (!f.reading()) return f.children(*this);
     control().set_scroll_axes(x, y);
+    if (f.single()) return;
     Vector<Widget *> inside;
     f.widgets("children", inside);
     // One thing scrolls: more of them are in a column.

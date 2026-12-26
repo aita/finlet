@@ -365,3 +365,41 @@ TEST(forms_have_pictures_and_own_widgets) {
     // Without the functions an ID is kept, and a URI is a file.
     CHECK(load_form(p.ui, text).error.find("children[1].image.uri: 'a/hero.png' cannot be read") != std::string::npos);
 }
+
+/* One field by its name, as a script has it: the others stay as they are. */
+TEST(widgets_one_field) {
+    Program p;
+    auto &b = p.root->add<Button>("OK");
+    CHECK(field(b, "text") == FieldValue(std::string("OK")));
+    CHECK(set_field(b, "checked", true));
+    CHECK(b.checked());
+    CHECK(b.text() == std::string("OK"));
+
+    std::string why;
+    CHECK(!set_field(b, "text", 3.0, &why));
+    CHECK(why == std::string("Button.text: a text is wanted"));
+    CHECK(!set_field(b, "volume", 3.0, &why));
+    CHECK(why == std::string("Button.volume: there is no such field here"));
+    CHECK(field(b, "volume") == FieldValue());
+
+    auto &s = p.root->add<Slider>(2.0, 0.0, 10.0);
+    CHECK(set_field(s, "value", 7.5));
+    CHECK_EQ(s.value, 7.5);
+    CHECK_EQ(s.max, 10.0);
+
+    auto &l = p.root->add<Label>("text");
+    CHECK(set_field(l, "align", std::string("right")));
+    CHECK(l.align == TextAlign::end);
+    CHECK(!set_field(l, "align", std::string("up")));
+
+    // (What a whole file would change: the group, what is inside.)
+    auto group = std::make_shared<RadioGroup>("b");
+    auto &a = p.root->add<RadioButton>("a", group);
+    CHECK(set_field(a, "text", std::string("b")));
+    CHECK(a.group() == group);
+    CHECK(a.checked());
+    auto &scroll = p.root->add<Scroll>();
+    scroll.add<Label>("inside");
+    CHECK(set_field(scroll, "horizontal", true));
+    CHECK_EQ(scroll.children().size(), std::size_t{1});
+}
