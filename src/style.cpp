@@ -41,6 +41,90 @@ bool good_color(const C &c) noexcept {
         return true;
 }
 
+bool good_gradient(const Gradient &g) noexcept {
+    const auto from = as<basic::Vec2>(g.from), to = as<basic::Vec2>(g.to);
+    if (!finite(from.x) || !finite(from.y) || !finite(to.x) || !finite(to.y) || equal(from, to)) return false;
+    if (g.count < 2 || g.count > Gradient::most) return false;
+    for (std::size_t i = 0; i < g.count; ++i)
+        if (!good_color(g.colors[i]) || !(g.at[i] >= (i > 0 ? g.at[i - 1] : 0.0f)) || !(g.at[i] <= 1.0f)) return false;
+    return true;
+}
+bool good_shadow(const Shadow &s) noexcept {
+    const auto by = as<basic::Vec2>(s.offset);
+    return finite(by.x) && finite(by.y) && length(s.blur) && finite(s.spread) && good_color(s.color);
+}
+bool same(const Color &a, const Color &b) noexcept { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+bool same(const Gradient &a, const Gradient &b) noexcept {
+    if (a.count != b.count || !equal(a.from, b.from) || !equal(a.to, b.to)) return false;
+    for (std::size_t i = 0; i < a.count; ++i)
+        if (!same(a.colors[i], b.colors[i]) || a.at[i] != b.at[i]) return false;
+    return true;
+}
+bool same(const Shadow &a, const Shadow &b) noexcept {
+    return equal(a.offset, b.offset) && a.blur == b.blur && a.spread == b.spread && same(a.color, b.color);
+}
+
+/* The way from one value to another. (Nothing is the other one, wholly see-through.) */
+float mixed(float a, float b, float k) noexcept { return a + (b - a) * k; }
+Vec2 mixed(Vec2 a_, Vec2 b_, float k) noexcept {
+    const auto a = as<basic::Vec2>(a_), b = as<basic::Vec2>(b_);
+    return vec2(mixed(a.x, b.x, k), mixed(a.y, b.y, k));
+}
+Color mixed(const Color &from, const Color &to, float k) noexcept {
+    auto a = as<basic::Color>(from), b = as<basic::Color>(to);
+    if (a.a == 0) a = {b.r, b.g, b.b, 0};
+    if (b.a == 0) b = {a.r, a.g, a.b, 0};
+    const auto mix = [k](std::uint8_t x, std::uint8_t y) {
+        return static_cast<std::uint8_t>(std::lround(mixed(static_cast<float>(x), static_cast<float>(y), k)));
+    };
+    return rgba8(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), mix(a.a, b.a));
+}
+Color without_alpha(const Color &c) noexcept {
+    const auto b = as<basic::Color>(c);
+    return rgba8(b.r, b.g, b.b, 0);
+}
+StyleValue unseen(const StyleValue &v) noexcept {
+    if (const Color *c = std::get_if<Color>(&v)) return without_alpha(*c);
+    if (const Gradient *g = std::get_if<Gradient>(&v)) {
+        Gradient out = *g;
+        for (Color &c : out.colors) c = without_alpha(c);
+        return out;
+    }
+    if (const Shadow *s = std::get_if<Shadow>(&v)) {
+        Shadow out = *s;
+        out.color = without_alpha(s->color);
+        return out;
+    }
+    return v;
+}
+Gradient evenly(const Color &c, const Gradient &like) noexcept {
+    Gradient out = like;
+    for (Color &one : out.colors) one = c;
+    return out;
+}
+StyleValue mixed(const StyleValue &a, const StyleValue &b, float k) noexcept {
+    if (std::holds_alternative<std::monostate>(a))
+        return std::holds_alternative<std::monostate>(b) ? b : mixed(unseen(b), b, k);
+    if (std::holds_alternative<std::monostate>(b)) return mixed(a, unseen(a), k);
+    if (const float *x = std::get_if<float>(&a), *y = std::get_if<float>(&b); x && y) return mixed(*x, *y, k);
+    if (const Shadow *x = std::get_if<Shadow>(&a), *y = std::get_if<Shadow>(&b); x && y)
+        return Shadow{mixed(x->offset, y->offset, k), mixed(x->blur, y->blur, k), mixed(x->spread, y->spread, k),
+                      mixed(x->color, y->color, k)};
+    const Color *ca = std::get_if<Color>(&a), *cb = std::get_if<Color>(&b);
+    if (ca && cb) return mixed(*ca, *cb, k);
+    const Gradient *ga = std::get_if<Gradient>(&a), *gb = std::get_if<Gradient>(&b);
+    if ((!ca && !ga) || (!cb && !gb) || (ga && gb && ga->count != gb->count)) return b;
+    const Gradient x = ga ? *ga : evenly(*ca, *gb), y = gb ? *gb : evenly(*cb, *ga);
+    Gradient out = y;
+    out.from = mixed(x.from, y.from, k);
+    out.to = mixed(x.to, y.to, k);
+    for (std::size_t i = 0; i < y.count; ++i) {
+        out.colors[i] = mixed(x.colors[i], y.colors[i], k);
+        out.at[i] = mixed(x.at[i], y.at[i], k);
+    }
+    return out;
+}
+
 bool good_slice(const NineSlice &n) noexcept {
     const auto size = as<basic::Vec2>(n.size), uv0 = as<basic::Vec2>(n.uv0), uv1 = as<basic::Vec2>(n.uv1);
     const basic::Edges in = basic_edges(n.insets);
@@ -55,13 +139,24 @@ bool equal(const StyleValue &a, const StyleValue &b) noexcept {
     if (const auto *x = std::get_if<float>(&a)) return *x == *std::get_if<float>(&b);
     if (const auto *x = std::get_if<Vec2>(&a)) return equal(*x, *std::get_if<Vec2>(&b));
     if (const auto *x = std::get_if<Edges>(&a)) return same(*x, *std::get_if<Edges>(&b));
-    if (const auto *x = std::get_if<Color>(&a)) {
-        const Color &y = *std::get_if<Color>(&b);
-        return x->r == y.r && x->g == y.g && x->b == y.b && x->a == y.a;
-    }
+    if (const auto *x = std::get_if<Color>(&a)) return same(*x, *std::get_if<Color>(&b));
+    if (const auto *x = std::get_if<Gradient>(&a)) return same(*x, *std::get_if<Gradient>(&b));
+    if (const auto *x = std::get_if<Shadow>(&a)) return same(*x, *std::get_if<Shadow>(&b));
     if (const auto *x = std::get_if<NineSlice>(&a)) return same(*x, *std::get_if<NineSlice>(&b));
     if (const auto *x = std::get_if<FontRef>(&a)) return *x == *std::get_if<FontRef>(&b);
     return true;
+}
+
+Gradient gradient(std::span<const Color> colors, Vec2 from, Vec2 to, std::span<const float> at) noexcept {
+    Gradient g;
+    g.from = from;
+    g.to = to;
+    g.count = static_cast<std::uint8_t>(std::min(colors.size(), Gradient::most));
+    for (std::size_t i = 0; i < g.count; ++i) {
+        g.colors[i] = colors[i];
+        g.at[i] = i < at.size() ? at[i] : g.count > 1 ? static_cast<float>(i) / static_cast<float>(g.count - 1) : 0.0f;
+    }
+    return g;
 }
 
 // ---- Styles ----
@@ -85,6 +180,7 @@ Styles::Styles() {
     declare_value("bar_gap", StyleKind::length);
     declare_part("focus_ring");
     declare_value("transition", StyleKind::length, false);
+    declare_value("shadow", StyleKind::shadow);
     for (const char *s : {"hover", "held", "focus", "focus_visible", "disabled"}) declare_state(s);
 
     initials_.resize(style::font.id + 1);
@@ -294,6 +390,10 @@ std::optional<StyleValue> Styles::checked(StyleKind kind, const StyleValue &v) {
             good = good_slice(*n);
             break;
         }
+        if (const Gradient *g = std::get_if<Gradient>(&v)) {
+            good = good_gradient(*g);
+            break;
+        }
         [[fallthrough]];
     case StyleKind::color: {
         const Color *c = std::get_if<Color>(&v);
@@ -301,6 +401,11 @@ std::optional<StyleValue> Styles::checked(StyleKind kind, const StyleValue &v) {
         break;
     }
     case StyleKind::font: good = std::holds_alternative<FontRef>(v); break;
+    case StyleKind::shadow: {
+        const Shadow *s = std::get_if<Shadow>(&v);
+        good = std::holds_alternative<std::monostate>(v) || (s && good_shadow(*s));
+        break;
+    }
     }
     if (!good) return std::nullopt;
     return v;
@@ -748,13 +853,12 @@ void Control::being_drawn() noexcept {
     drawn_ = tree_.frame_;
 }
 
-std::optional<Color> Control::color_now(StyleName name, StyleName part, StateMask states) const {
-    const auto color = [&](StateMask in) -> std::optional<Color> {
-        const Color *c = style(name, part, in).get<Color>();
-        return c ? std::optional<Color>(*c) : std::nullopt;
+StyleValue Control::value_now(StyleName name, StyleName part, StateMask states) const {
+    const auto value = [&](StateMask in) {
+        const StyleResult r = style(name, part, in);
+        return r ? *r.value : StyleValue();
     };
-    const std::optional<Color> to = color(states);
-    if (change_ == Change::none || states != this->states()) return to;
+    if (change_ == Change::none || states != this->states()) return value(states);
     const float lasts = style(style::transition).value_or(0.0f);
     if (change_ == Change::asked && changed_in_ != tree_.frame_) {
         change_ = Change::runs;
@@ -763,20 +867,21 @@ std::optional<Color> Control::color_now(StyleName name, StyleName part, StateMas
     const double way = change_ == Change::runs && lasts > 0.0f ? (tree_.now_ - changed_at_) / lasts : 0.0;
     if (!(lasts > 0.0f) || (change_ == Change::runs && !(way < 1.0))) {
         change_ = Change::none;
-        return to;
+        return value(states);
     }
     tree_.moving_ = true;
-    const std::optional<Color> from = color(states_before_);
-    if (!from && !to) return to;
-    // (A colour that is not there is the other one, wholly see-through.)
-    auto a = as<basic::Color>(from ? *from : *to), b = as<basic::Color>(to ? *to : *from);
-    if (!from || a.a == 0) a = {b.r, b.g, b.b, 0};
-    if (!to || b.a == 0) b = {a.r, a.g, a.b, 0};
-    const auto k = static_cast<float>(std::max(way, 0.0));
-    const auto mix = [k](std::uint8_t x, std::uint8_t y) {
-        return static_cast<std::uint8_t>(std::lround(static_cast<float>(x) + (static_cast<float>(y) - static_cast<float>(x)) * k));
-    };
-    return rgba8(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), mix(a.a, b.a));
+    const StyleValue from = value(states_before_), to = value(states);
+    return equal(from, to) ? to : mixed(from, to, static_cast<float>(std::max(way, 0.0)));
+}
+
+std::optional<Color> Control::color_now(StyleName name, StyleName part, StateMask states) const {
+    if (change_ == Change::none) {
+        const Color *c = style(name, part, states).get<Color>();
+        return c ? std::optional<Color>(*c) : std::nullopt;
+    }
+    const StyleValue v = value_now(name, part, states);
+    const Color *c = std::get_if<Color>(&v);
+    return c ? std::optional<Color>(*c) : std::nullopt;
 }
 
 bool Tree::set_default_theme(ThemeRef v) {

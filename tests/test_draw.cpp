@@ -197,3 +197,81 @@ TEST(clear_keeps_nothing) {
     CHECK(dl.commands().empty());
     CHECK(equal(dl.clip(), DrawList::no_clip));
 }
+
+TEST(draw_shade_cuts_at_each_colour) {
+    DrawList l;
+    const DrawList::Mark since = l.mark();
+    l.fill_rect(rect(0, 0, 100, 40), rgba8(255, 255, 255));
+    const Color colors[] = {rgba8(255, 0, 0), rgba8(0, 255, 0), rgba8(0, 0, 255)};
+    const float at[] = {0.0f, 0.25f, 1.0f};
+    l.shade(since, vec2(0, 0), vec2(100, 0), colors, at);
+    double area = 0;
+    bool middle = false;
+    for (std::size_t i = 0; i < l.indices().size(); i += 3) {
+        basic::Vec2 p[3];
+        for (std::size_t j = 0; j < 3; ++j) {
+            const Vertex &v = l.vertices()[l.indices()[i + j]];
+            p[j] = v.pos;
+            if (v.pos.x == 0.0f) CHECK_EQ(v.color, vertex_color(colors[0]));
+            if (v.pos.x == 100.0f) CHECK_EQ(v.color, vertex_color(colors[2]));
+            if (v.pos.x == 25.0f) {
+                CHECK_EQ(v.color, vertex_color(colors[1]));
+                middle = true;
+            }
+        }
+        area += std::fabs((p[1].x - p[0].x) * (p[2].y - p[0].y) - (p[1].y - p[0].y) * (p[2].x - p[0].x)) * 0.5;
+    }
+    CHECK(middle);
+    CHECK_NEAR(area, 4000, 0.01);
+    CHECK_EQ(l.commands().size(), 1);
+    CHECK_EQ(l.commands()[0].index_count, l.indices().size());
+}
+
+TEST(draw_shade_keeps_soft_edges_and_what_was_before) {
+    DrawList l;
+    l.set_feather(1.0f);
+    l.fill_rect(rect(0, 0, 10, 10), rgba8(1, 2, 3));
+    const DrawList::Mark since = l.mark();
+    l.fill_rounded_rect(rect(20, 0, 40, 40), 8, rgba8(255, 255, 255));
+    const Color colors[] = {rgba8(255, 0, 0, 128), rgba8(0, 0, 255, 128)};
+    const float at[] = {0.0f, 1.0f};
+    l.shade(since, vec2(20, 0), vec2(60, 40), colors, at);
+    for (std::size_t i = 0; i < 4; ++i) CHECK_EQ(l.vertices()[i].color, vertex_color(rgba8(1, 2, 3)));
+    bool clear = false, half = false;
+    for (std::size_t i = since.vertex; i < l.vertices().size(); ++i) {
+        const std::uint32_t a = l.vertices()[i].color >> 24;
+        CHECK(a <= 128);
+        clear = clear || a == 0;
+        half = half || a == 128;
+    }
+    CHECK(clear && half);
+    l.shade(l.mark(), vec2(0, 0), vec2(1, 1), colors, at);    // nothing was drawn
+    CHECK_EQ(l.commands().size(), 1);
+}
+
+TEST(draw_shadow_fades_outwards) {
+    DrawList l;
+    l.shadow(rect(0, 0, 100, 100), 10, 16, rgba8(0, 0, 0, 200));
+    float left = 0.0f;
+    std::uint32_t most = 0;
+    for (const Vertex &v : l.vertices()) {
+        left = std::fmin(left, v.pos.x);
+        most = std::max(most, v.color >> 24);
+        if (v.pos.x <= -20.0f) CHECK_EQ(v.color, 0u);
+    }
+    CHECK_NEAR(left, -20, 0.01);
+    CHECK(most >= 195 && most <= 200);
+    // A thing much smaller than the blur has a faint one.
+    l.clear();
+    l.shadow(rect(0, 0, 4, 4), 0, 32, rgba8(0, 0, 0, 200));
+    most = 0;
+    for (const Vertex &v : l.vertices()) most = std::max(most, v.color >> 24);
+    CHECK(most > 0 && most < 20);
+    // Without a blur it is the shape itself.
+    l.clear();
+    l.shadow(rect(0, 0, 10, 10), 0, 0, rgba8(0, 0, 0, 200));
+    CHECK_EQ(l.vertices().size(), 4);
+    l.clear();
+    l.shadow(rect(0, 0, 0, 10), 0, 8, rgba8(0, 0, 0, 200));
+    CHECK(l.vertices().empty());
+}

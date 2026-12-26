@@ -1,5 +1,6 @@
 #include "finlet/theme.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <utility>
@@ -10,14 +11,6 @@
 namespace finlet {
 
 namespace {
-
-std::optional<Color> color_of(std::string_view s) {
-    if ((s.size() != 7 && s.size() != 9) || s[0] != '#') return std::nullopt;
-    std::uint32_t v = 0;
-    auto [stop, problem] = std::from_chars(s.data() + 1, s.data() + s.size(), v, 16);
-    if (problem != std::errc{} || stop != s.data() + s.size()) return std::nullopt;
-    return color_hex(s.size() == 7 ? v << 8 | 0xFF : v);
-}
 
 struct Loader {
     Styles &styles;
@@ -50,7 +43,7 @@ struct Loader {
                 out = FontRef{styles.name(j.string), 0};
                 return true;
             }
-            if (auto c = color_of(j.string)) {
+            if (auto c = color_from(j.string)) {
                 out = *c;
                 return true;
             }
@@ -62,8 +55,11 @@ struct Loader {
             return true;
         case Json::Kind::object: {
             const Json *slice = j.get("nine_slice");
-            const Json *image = slice ? slice->get("image") : nullptr;
-            const Json *insets = slice ? slice->get("insets") : nullptr;
+            if (!slice) {
+                std::string why;
+                return read_style_object(j, out, why) || fail(where, why);
+            }
+            const Json *image = slice->get("image"), *insets = slice->get("insets");
             NineSlice s;
             if (!image || image->kind != Json::Kind::string || !insets) return fail(where, "a nine_slice has an image and insets");
             if (insets->kind == Json::Kind::number) {
@@ -143,7 +139,9 @@ constexpr std::string_view dark_vars = R"({"vars": {
     "track": "#4b5163", "knob": "#f2f4f9", "knob_hover": "#ffffff",
     "input": "#191b21", "input_focus": "#1b1e25", "input_off": "#22242b",
     "good": "#4fb87a", "bad": "#e5686a", "hover": "#ffffff12", "bar": "#ffffff50", "bar_hover": "#ffffff90", "bar_track": "#00000000",
-    "shade": "#00000090"
+    "shade": "#00000090",
+    "popup_shadow": {"color": "#00000070", "offset": [0, 4], "blur": 14},
+    "window_shadow": {"color": "#00000080", "offset": [0, 10], "blur": 30}
 }})";
 constexpr std::string_view light_vars = R"({"vars": {
     "text": "#1f222b", "text_dim": "#8a90a0", "text_off": "#a3a8b5", "text_soft": "#5b6172",
@@ -154,7 +152,9 @@ constexpr std::string_view light_vars = R"({"vars": {
     "track": "#c3c9d6", "knob": "#ffffff", "knob_hover": "#ffffff",
     "input": "#ffffff", "input_focus": "#ffffff", "input_off": "#f0f1f4",
     "good": "#2f9e5e", "bad": "#d23f42", "hover": "#1f222b10", "bar": "#1f222b50", "bar_hover": "#1f222b88", "bar_track": "#00000000",
-    "shade": "#1f222b60"
+    "shade": "#1f222b60",
+    "popup_shadow": {"color": "#1f222b38", "offset": [0, 4], "blur": 14},
+    "window_shadow": {"color": "#1f222b48", "offset": [0, 10], "blur": 30}
 }})";
 constexpr std::string_view widget_rules = R"({"rules": {
     "*": {"text_color": "$text", "text_size": 14, "transition": 0.1},
@@ -251,13 +251,13 @@ constexpr std::string_view widget_rules = R"({"rules": {
     "MenuTitle": {"background": null, "radius": 4, "padding": [10, 4]},
     "MenuTitle:hover": {"background": "$hover"},
     "MenuTitle:checked": {"background": "$fill_hover"},
-    "MenuPanel": {"background": "$popup", "radius": 8, "padding": 5, "border_color": "$edge", "border_width": 1},
+    "MenuPanel": {"shadow": "$popup_shadow", "background": "$popup", "radius": 8, "padding": 5, "border_color": "$edge", "border_width": 1},
     "MenuItem": {"radius": 4, "padding": [10, 5], "text_size": 13, "gap": 8},
     "MenuItem:current": {"background": "$selected", "text_color": "$on_accent"},
     "MenuItem::shortcut": {"text_color": "$text_dim"},
     "MenuItem:current::shortcut": {"text_color": "$on_accent"},
     "MenuSeparator": {"background": "$line", "thickness": 9, "text_size": 12, "text_color": "$text_soft"},
-    "Tooltip": {"background": "$popup", "text_size": 13, "radius": 5, "padding": [9, 6], "border_color": "$edge",
+    "Tooltip": {"shadow": "$popup_shadow", "background": "$popup", "text_size": 13, "radius": 5, "padding": [9, 6], "border_color": "$edge",
                 "border_width": 1, "delay": 0.6},
     "Split": {"thickness": 7},
     "Split::divider": {"background": null, "border_color": "$line"},
@@ -269,7 +269,7 @@ constexpr std::string_view widget_rules = R"({"rules": {
     "Tabs:selected::tab": {"background": "$panel_solid", "text_color": "$text", "border_color": "$accent"},
     "TabPage": {"padding": 12},
     "DockStack": {"background": "$panel_solid", "tab_height": 30},
-    "DockStack:floating": {"radius": 8, "border_color": "$edge", "border_width": 1},
+    "DockStack:floating": {"shadow": "$window_shadow", "radius": 8, "border_color": "$edge", "border_width": 1},
     "DockStack::strip": {"background": "$header", "border_color": "$edge"},
     "DockStack::tab": {"background": "$fill_off", "text_size": 13, "text_color": "$text_soft"},
     "DockStack:selected::tab": {"background": "$panel_solid", "text_color": "$text", "border_color": "$accent"},
@@ -277,7 +277,7 @@ constexpr std::string_view widget_rules = R"({"rules": {
     "Collapsing": {"radius": 5, "padding": [6, 5]},
     "Collapsing:hover": {"background": "$hover"},
     "InnerWindow": {"background": "$panel_solid", "radius": 8.5, "border_color": "$edge", "border_width": 1, "tab_height": 32},
-    "InnerWindow::shadow": {"background": "#00000022"},
+    "InnerWindow::shadow": {"shadow": "$window_shadow", "radius": 8.5},
     "InnerWindow:disabled::bar": {"text_color": "$text_dim"},
     "FrameButton:hover": {"background": "$hover"}, "FrameButton:held": {"background": "$fill_held"},
     "FrameButton.close:hover": {"background": "#c42b1c", "text_color": "#ffffff"},
@@ -297,7 +297,7 @@ constexpr std::string_view widget_rules = R"({"rules": {
     "Calendar:selected::day": {"background": "$selected", "text_color": "$on_accent"},
     "ColorSwatch": {"radius": 5, "border_color": "$edge", "border_width": 1, "thickness": 28},
     "Canvas": {"background": "$header"},
-    "Dialog": {"background": "$panel_solid", "radius": 10, "padding": 20, "gap": 16, "border_color": "$edge", "border_width": 1},
+    "Dialog": {"shadow": "$window_shadow", "background": "$panel_solid", "radius": 10, "padding": 20, "gap": 16, "border_color": "$edge", "border_width": 1},
     "Shade": {"background": "$shade"},
     "Heading": {"text_size": 18}
 }})";
@@ -312,7 +312,9 @@ constexpr std::string_view slate_dark_vars = R"({"vars": {
     "track": "#242424", "knob": "#5e5e5e", "knob_hover": "#6e6e6e",
     "input": "#262626", "input_focus": "#262626", "input_off": "#323232",
     "good": "#3b8fd6", "bad": "#e06c6c", "hover": "#ffffff14", "bar": "#ffffff48", "bar_hover": "#ffffff80", "bar_track": "#00000030",
-    "shade": "#00000080"
+    "shade": "#00000080",
+    "popup_shadow": {"color": "#00000080", "offset": [0, 4], "blur": 10},
+    "window_shadow": {"color": "#00000090", "offset": [0, 10], "blur": 26}
 }})";
 constexpr std::string_view slate_light_vars = R"({"vars": {
     "text": "#1c1c1c", "text_dim": "#8c8c8c", "text_off": "#a0a0a0", "text_soft": "#4c4c4c",
@@ -323,7 +325,9 @@ constexpr std::string_view slate_light_vars = R"({"vars": {
     "track": "#d0d0d0", "knob": "#fbfbfb", "knob_hover": "#ffffff",
     "input": "#ffffff", "input_focus": "#ffffff", "input_off": "#ececec",
     "good": "#2f83c5", "bad": "#c93a3a", "hover": "#00000010", "bar": "#00000048", "bar_hover": "#00000080", "bar_track": "#0000000c",
-    "shade": "#00000050"
+    "shade": "#00000050",
+    "popup_shadow": {"color": "#00000040", "offset": [0, 4], "blur": 10},
+    "window_shadow": {"color": "#00000050", "offset": [0, 10], "blur": 26}
 }})";
 constexpr std::string_view slate_rules = R"({"rules": {
     "*": {"text_size": 13}, "*::focus_ring": {"border_width": 1},
@@ -372,7 +376,9 @@ constexpr std::string_view coral_dark_vars = R"({"vars": {
     "track": "#573a34", "knob": "#ff9d8a", "knob_hover": "#ffb3a3",
     "input": "#1f1817", "input_focus": "#1f1817", "input_off": "#1f1817",
     "good": "#ff9d8a", "bad": "#ff6b93", "hover": "#eee3e014", "bar": "#eee3e048", "bar_hover": "#eee3e080", "bar_track": "#00000000",
-    "shade": "#00000090", "on_selected": "#ffe0d9"
+    "shade": "#00000090", "on_selected": "#ffe0d9",
+    "popup_shadow": {"color": "#00000080", "offset": [0, 4], "blur": 16},
+    "window_shadow": {"color": "#00000090", "offset": [0, 10], "blur": 36}
 }})";
 constexpr std::string_view coral_light_vars = R"({"vars": {
     "text": "#261917", "text_dim": "#836f6a", "text_off": "#ab9c98", "text_soft": "#57443f",
@@ -383,7 +389,9 @@ constexpr std::string_view coral_light_vars = R"({"vars": {
     "track": "#f6d6cf", "knob": "#f07666", "knob_hover": "#ff8b7b",
     "input": "#fffaf8", "input_focus": "#fffaf8", "input_off": "#fffaf8",
     "good": "#ff8b7b", "bad": "#a3123f", "hover": "#26191712", "bar": "#26191748", "bar_hover": "#26191780", "bar_track": "#00000000",
-    "shade": "#00000060", "on_selected": "#3a120b"
+    "shade": "#00000060", "on_selected": "#3a120b",
+    "popup_shadow": {"color": "#26191740", "offset": [0, 4], "blur": 16},
+    "window_shadow": {"color": "#26191748", "offset": [0, 10], "blur": 36}
 }})";
 constexpr std::string_view coral_rules = R"({"rules": {
     "Flex": {"gap": 10}, "Grid": {"gap": 10},
@@ -419,7 +427,7 @@ constexpr std::string_view coral_rules = R"({"rules": {
     "DockStack:selected::tab": {"text_color": "$link"},
     "Collapsing": {"radius": 8, "padding": [8, 8]},
     "InnerWindow": {"background": "$popup", "radius": 12, "tab_height": 36, "border_color": "$line"},
-    "InnerWindow::bar": {"background": "$popup"},
+    "InnerWindow::bar": {"background": "$popup"}, "InnerWindow::shadow": {"radius": 12},
     "Table": {"radius": 12}, "TableHeader": {"background": "$panel", "radius": 11},
     "Plot": {"radius": 12}, "Plot::legend": {"radius": 8},
     "Calendar": {"radius": 16, "padding": 12, "border_width": 0},
@@ -429,6 +437,152 @@ constexpr std::string_view coral_rules = R"({"rules": {
 }})";
 
 }  // namespace
+
+std::optional<Color> color_from(std::string_view s) noexcept {
+    if ((s.size() != 7 && s.size() != 9) || s[0] != '#') return std::nullopt;
+    std::uint32_t v = 0;
+    auto [stop, problem] = std::from_chars(s.data() + 1, s.data() + s.size(), v, 16);
+    if (problem != std::errc{} || stop != s.data() + s.size()) return std::nullopt;
+    return color_hex(s.size() == 7 ? v << 8 | 0xFF : v);
+}
+std::string color_text(Color color) {
+    const auto c = as<basic::Color>(color);
+    std::string out = "#";
+    for (std::uint8_t v : {c.r, c.g, c.b, c.a}) {
+        out += "0123456789abcdef"[v >> 4];
+        out += "0123456789abcdef"[v & 15];
+    }
+    return out;
+}
+
+bool read_style_object(const Json &j, StyleValue &out, std::string &error) {
+    const auto fail = [&error](std::string text) {
+        error = std::move(text);
+        return false;
+    };
+    const auto pair = [&](const char *key, Vec2 &v) {
+        const Json *p = j.get(key);
+        if (!p) return true;
+        if (p->kind != Json::Kind::array || p->items.size() != 2 || p->items[0].kind != Json::Kind::number ||
+            p->items[1].kind != Json::Kind::number)
+            return fail(std::string(key) + " is two numbers");
+        v = vec2(static_cast<float>(p->items[0].number), static_cast<float>(p->items[1].number));
+        return true;
+    };
+    const auto colour = [&](const Json &c, Color &v) {
+        const std::optional<Color> found = c.kind == Json::Kind::string ? color_from(c.string) : std::nullopt;
+        if (found) v = *found;
+        return found || fail(c.kind == Json::Kind::string ? "\"" + c.string + "\" is no colour" : "a colour is wanted, as \"#rrggbb\"");
+    };
+    const auto only = [&](std::initializer_list<std::string_view> names) {
+        for (const std::string &key : j.keys)
+            if (std::find(names.begin(), names.end(), key) == names.end()) return fail("there is no \"" + key + "\" in it");
+        return true;
+    };
+    if (const Json *list = j.get("gradient")) {
+        Gradient g;
+        if (!only({"gradient", "from", "to", "at"}) || !pair("from", g.from) || !pair("to", g.to)) return false;
+        const Json *at = j.get("at");
+        if (list->kind != Json::Kind::array || list->items.size() < 2 || list->items.size() > Gradient::most)
+            return fail("a gradient has 2 to " + std::to_string(Gradient::most) + " colours");
+        if (at && (at->kind != Json::Kind::array || at->items.size() != list->items.size()))
+            return fail("\"at\" has a number for each colour");
+        Color colors[Gradient::most];
+        float places[Gradient::most];
+        for (std::size_t i = 0; i < list->items.size(); ++i) {
+            if (!colour(list->items[i], colors[i])) return false;
+            if (at && at->items[i].kind != Json::Kind::number) return fail("\"at\" has a number for each colour");
+            if (at) places[i] = static_cast<float>(at->items[i].number);
+        }
+        const std::size_t n = list->items.size();
+        out = gradient({colors, n}, g.from, g.to, {places, at ? n : 0});
+        return true;
+    }
+    const Json *color = j.get("color");
+    if (!color) return fail("a gradient or a shadow has \"gradient\" or \"color\"");
+    Shadow s;
+    if (!only({"color", "offset", "blur", "spread"}) || !colour(*color, s.color) || !pair("offset", s.offset)) return false;
+    for (auto [key, v] : {std::pair{"blur", &s.blur}, std::pair{"spread", &s.spread}})
+        if (const Json *n = j.get(key)) {
+            if (n->kind != Json::Kind::number) return fail(std::string(key) + " is a number");
+            *v = static_cast<float>(n->number);
+        }
+    out = s;
+    return true;
+}
+
+Json style_json(const StyleValue &value) {
+    const auto list = [](std::initializer_list<float> all) {
+        Json out = Json::of(Json::Kind::array);
+        for (float v : all) out.items.push_back(Json::of(static_cast<double>(v)));
+        return out;
+    };
+    const auto pair = [&](Vec2 v) {
+        const auto b = as<basic::Vec2>(v);
+        return list({b.x, b.y});
+    };
+    if (const float *n = std::get_if<float>(&value)) return Json::of(static_cast<double>(*n));
+    if (const Vec2 *v = std::get_if<Vec2>(&value)) return pair(*v);
+    if (const Edges *e = std::get_if<Edges>(&value))
+        return list({static_cast<float>(e->left), static_cast<float>(e->top), static_cast<float>(e->right), static_cast<float>(e->bottom)});
+    if (const Color *c = std::get_if<Color>(&value)) return Json::of(std::string_view(color_text(*c)));
+    Json out = Json::of(Json::Kind::object);
+    if (const Gradient *g = std::get_if<Gradient>(&value)) {
+        Json colors = Json::of(Json::Kind::array), at = colors;
+        for (std::size_t i = 0; i < g->count; ++i) {
+            colors.items.push_back(Json::of(std::string_view(color_text(g->colors[i]))));
+            at.items.push_back(Json::of(static_cast<double>(g->at[i])));
+        }
+        out.put("gradient", std::move(colors));
+        out.put("from", pair(g->from));
+        out.put("to", pair(g->to));
+        out.put("at", std::move(at));
+        return out;
+    }
+    if (const Shadow *s = std::get_if<Shadow>(&value)) {
+        out.put("color", Json::of(std::string_view(color_text(s->color))));
+        out.put("offset", pair(s->offset));
+        out.put("blur", Json::of(static_cast<double>(s->blur)));
+        out.put("spread", Json::of(static_cast<double>(s->spread)));
+        return out;
+    }
+    return {};
+}
+
+std::optional<StyleValue> parse_style_value(std::string_view json, std::string &error) {
+    Json j;
+    StyleValue out;
+    if (!read_json(json, j, error)) return std::nullopt;
+    if (j.kind == Json::Kind::object) {
+        if (!read_style_object(j, out, error)) return std::nullopt;
+        return out;
+    }
+    if (j.kind == Json::Kind::null) return out;
+    if (j.kind == Json::Kind::number) return StyleValue(static_cast<float>(j.number));
+    if (j.kind == Json::Kind::string) {
+        if (const std::optional<Color> c = color_from(j.string)) return StyleValue(*c);
+        error = "\"" + j.string + "\" is no colour";
+        return std::nullopt;
+    }
+    float n[4];
+    const std::size_t count = j.items.size();
+    bool good = j.kind == Json::Kind::array && (count == 2 || count == 4);
+    for (std::size_t i = 0; good && i < count; ++i) {
+        good = j.items[i].kind == Json::Kind::number;
+        n[i] = static_cast<float>(j.items[i].number);
+    }
+    if (!good) {
+        error = "2 or 4 numbers expected";
+        return std::nullopt;
+    }
+    if (count == 2) return StyleValue(vec2(n[0], n[1]));
+    return StyleValue(edges(n[0], n[1], n[2], n[3]));
+}
+std::string style_value_json(const StyleValue &value) {
+    if (std::holds_alternative<std::monostate>(value)) return "null";
+    const Json j = style_json(value);
+    return j.kind == Json::Kind::null ? std::string() : write_json(j);
+}
 
 void declare_widget_styles(Styles &s) {
     for (std::string_view name : {"thickness", "track_height", "tab_height", "indent"}) s.declare_value(name, StyleKind::length);

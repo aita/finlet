@@ -122,7 +122,33 @@ void Painter::background(Rect r, const StyleValue &value, float radius) {
         if (as<basic::Color>(*c).a > 0) fill_rect(r, *c, radius);
     } else if (const NineSlice *n = std::get_if<NineSlice>(&value)) {
         nine_slice(r, *n);
+    } else if (const Gradient *g = std::get_if<Gradient>(&value)) {
+        fill_rect(r, *g, radius);
     }
+}
+
+void Painter::fill_window(Rect r, const Gradient &g, float radius) {
+    const DrawList::Mark since = list_.mark();
+    list_.fill_rounded_rect(r, radius, rgba8(255, 255, 255));
+    Color colors[Gradient::most];
+    for (std::size_t i = 0; i < g.count; ++i) colors[i] = faded(g.colors[i]);
+    const auto b = as<basic::Rect>(r);
+    const auto at = [&b](Vec2 p) {
+        const auto q = as<basic::Vec2>(p);
+        return vec2(b.x + q.x * b.w, b.y + q.y * b.h);
+    };
+    list_.shade(since, at(g.from), at(g.to), {colors, g.count}, {g.at, g.count});
+}
+void Painter::fill_rect(Rect r, const Gradient &g, float radius) {
+    fill_window(as<Rect>(sharp(r, radius)), g, radius * now_.transform.scale);
+}
+void Painter::shadow(Rect r_, const Shadow &s, float radius) {
+    if (as<basic::Color>(s.color).a == 0) return;
+    const auto r = as<basic::Rect>(r_);
+    const auto by = as<basic::Vec2>(s.offset);
+    const Rect at = rect(r.x + by.x - s.spread, r.y + by.y - s.spread, r.w + 2.0f * s.spread, r.h + 2.0f * s.spread);
+    const float k = now_.transform.scale;
+    list_.shadow(as<Rect>(window(at)), (radius > 0.0f ? std::max(radius + s.spread, 0.0f) : 0.0f) * k, s.blur * k, faded(s.color));
 }
 
 float Painter::text(FontId font, float size, std::string_view text, Vec2 baseline, Color c) {
@@ -157,23 +183,29 @@ void Painter::text(std::string_view text, Rect r, const TextBox &how) {
 }
 
 void Painter::box(const Control &control, Rect r, StyleName part, StateMask states) {
-    float radius = control.style(style::radius, part, states).value_or(0.0f);
-    float width = control.style(style::border_width, part, states).value_or(0.0f);
+    const auto number = [&](StyleName name) {
+        const StyleValue v = control.value_now(name, part, states);
+        const float *n = std::get_if<float>(&v);
+        return n ? *n : 0.0f;
+    };
+    const float radius = number(style::radius), width = number(style::border_width);
     const std::optional<Color> line = width > 0.0f ? control.color_now(style::border_color, part, states) : std::nullopt;
-    const StyleResult back = control.style(style::background, part, states);
-    const std::optional<Color> fill = control.color_now(style::background, part, states);
-    if (back || fill) {
+    const StyleValue shade = control.value_now(style::shadow, part, states), fill = control.value_now(style::background, part, states);
+    if (const Shadow *s = std::get_if<Shadow>(&shade)) shadow(r, *s, radius);
+    if (!std::holds_alternative<std::monostate>(fill)) {
         // (Under a border that hides it, not out to its edge, where it would shine through.)
-        const bool under = line && radius > 0.0f && as<basic::Color>(*line).a == 255 && fill;
+        const bool under = line && radius > 0.0f && as<basic::Color>(*line).a == 255 && !std::holds_alternative<NineSlice>(fill);
         const float in = under ? width * 0.5f : 0.0f;
         auto q = as<basic::Rect>(r);
         if (in > 0.0f && q.w > 2.0f * width && q.h > 2.0f * width) {
             const basic::Rect s = sharp(r, radius);    // in the window
             const float k = now_.transform.scale, by = in * k;
-            list_.fill_rounded_rect(rect(s.x + by, s.y + by, s.w - 2.0f * by, s.h - 2.0f * by), std::max(radius - in, 0.0f) * k,
-                                    faded(*fill));
+            const Rect inner = rect(s.x + by, s.y + by, s.w - 2.0f * by, s.h - 2.0f * by);
+            const float round = std::max(radius - in, 0.0f) * k;
+            if (const Gradient *g = std::get_if<Gradient>(&fill)) fill_window(inner, *g, round);
+            else list_.fill_rounded_rect(inner, round, faded(std::get<Color>(fill)));
         } else {
-            background(r, fill ? StyleValue(*fill) : *back.value, radius);
+            background(r, fill, radius);
         }
     }
     if (line) stroke_rect(r, width, *line, radius);

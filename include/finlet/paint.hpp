@@ -70,6 +70,9 @@ public:
 
     // ---- shapes ----
     void fill_rect(Rect r, Color c, float radius = 0.0f);
+    void fill_rect(Rect r, const Gradient &colors, float radius = 0.0f);
+    /* What the rectangle keeps from the light: to draw before it. */
+    void shadow(Rect r, const Shadow &shadow, float radius = 0.0f);
     /* The outline, inside the rectangle. */
     void stroke_rect(Rect r, float width, Color c, float radius = 0.0f);
     void line(Vec2 a, Vec2 b, float width, Color c);
@@ -83,7 +86,7 @@ public:
     void image(Rect r, TextureId texture, Vec2 uv0 = vec2(0.0f, 0.0f), Vec2 uv1 = vec2(1.0f, 1.0f),
                Color c = rgba8(255, 255, 255, 255));
     void nine_slice(Rect r, const NineSlice &slice);
-    /* A style's background: a colour, an image, or nothing. */
+    /* A style's background: a colour, a gradient, an image, or nothing. */
     void background(Rect r, const StyleValue &value, float radius = 0.0f);
 
     // ---- text ----
@@ -93,7 +96,7 @@ public:
     void text(std::string_view text, Rect r, const TextBox &how);
 
     // ---- styles ----
-    /* The style values background, radius, border_color and border_width of a control (or a
+    /* The style values shadow, background, radius, border_color and border_width of a control (or a
        part of it, in these states), drawn in a rectangle. */
     void box(const Control &control, Rect r, StyleName part = {}) { box(control, r, part, control.states()); }
     void box(const Control &control, Rect r, StyleName part, StateMask states);
@@ -111,6 +114,7 @@ private:
         float opacity = 1.0f;
     };
     basic::Rect window(Rect r) const noexcept;
+    void fill_window(Rect r, const Gradient &colors, float radius);    // (in the window)
     basic::Rect sharp(Rect r, float radius) const noexcept;
     basic::Vec2 window(Vec2 p) const noexcept;
     Color faded(Color c) const noexcept;

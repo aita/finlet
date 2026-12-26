@@ -353,6 +353,114 @@ void DrawList::fill_convex(std::span<const Vec2> points, Color c) {
     commands_.back().index_count += 3 * (count - 2);
 }
 
+void DrawList::shadow(Rect r_, float radius, float blur, Color c) {
+    const auto r = as<basic::Rect>(r_);
+    if (is_empty(r)) return;
+    if (!(blur > feather_)) return fill_rounded_rect(r_, radius, c);
+    if (!begin_shape({})) return;
+    // As a Gaussian blur makes a straight edge, `blur` being two of its deviations; a small thing's shadow is
+    // fainter also in its middle, and corners are at least as round as the blur makes them.
+    constexpr std::size_t steps = 12;
+    const float half = std::min(r.w, r.h) * 0.5f, by = std::sqrt(2.0f) * blur * 0.5f;
+    const float rad = std::min(std::max(radius, blur * 0.5f), half);
+    const float peak = std::erf(r.w * 0.5f / by) * std::erf(r.h * 0.5f / by) / (0.5f * std::erfc(-half / by));
+    const float out = blur * 1.25f, in = -std::min(blur, half);
+    const int n = static_cast<int>(std::clamp(std::ceil((rad + blur) * 0.4f), 4.0f, 16.0f));
+    Vector<Vec2> rings[steps];
+    std::uint32_t colors[steps];
+    for (std::size_t i = 0; i < steps; ++i) {
+        const float d = out + (in - out) * static_cast<float>(i) / static_cast<float>(steps - 1);
+        grown_outline(r, rad, d, n, rings[i]);
+        colors[i] = i == 0 ? 0 : vertex_color(weaker(c, std::min(0.5f * std::erfc(d / by) * peak, 1.0f)));
+    }
+    bands(rings, colors);
+    const auto count = static_cast<std::uint32_t>(rings[steps - 1].size());
+    const auto base = static_cast<std::uint32_t>(vertices_.size()) - count;
+    for (std::uint32_t i = 1; i + 1 < count; ++i) {
+        const std::uint32_t idx[3] = {base, base + i, base + i + 1};
+        indices_.insert(indices_.end(), idx, idx + 3);
+    }
+    commands_.back().index_count += 3 * (count - 2);
+}
+
+namespace {
+
+std::uint32_t mix_packed(std::uint32_t a, std::uint32_t b, float k) noexcept {
+    std::uint32_t out = 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        const auto x = static_cast<float>(a >> shift & 255u), y = static_cast<float>(b >> shift & 255u);
+        out |= static_cast<std::uint32_t>(std::lround(x + (y - x) * k)) << shift;
+    }
+    return out;
+}
+
+}  // namespace
+
+void DrawList::shade(Mark since, Vec2 from_, Vec2 to_, std::span<const Color> colors, std::span<const float> at) {
+    const std::size_t count = std::min(colors.size(), at.size());
+    if (since.index >= indices_.size() || count == 0) return;
+    const V from = as<V>(from_), d = sub(as<V>(to_), from);
+    const float length = d.x * d.x + d.y * d.y;
+    const auto way = [&](V p) { return length > 0.0f ? ((p.x - from.x) * d.x + (p.y - from.y) * d.y) / length : 0.0f; };
+
+    // Triangles that a colour's place goes through are cut there: between two places the colours
+    // of the corners make those of the middle.
+    Vector<std::uint32_t> before, after(indices_.begin() + static_cast<std::ptrdiff_t>(since.index), indices_.end());
+    for (std::size_t k = 0; k < count; ++k) {
+        before.swap(after);
+        after.clear();
+        for (std::size_t i = 0; i + 2 < before.size(); i += 3) {
+            const std::uint32_t t[3] = {before[i], before[i + 1], before[i + 2]};
+            float w[3];
+            bool below = false, above = false;
+            for (int j = 0; j < 3; ++j) {
+                w[j] = way(vertices_[t[j]].pos) - at[k];
+                if (std::fabs(w[j]) < 1.0e-4f) w[j] = 0.0f;
+                below = below || w[j] < 0.0f;
+                above = above || w[j] > 0.0f;
+            }
+            if (!below || !above) {
+                after.insert(after.end(), t, t + 3);
+                continue;
+            }
+            std::uint32_t part[2][4];
+            std::size_t size[2] = {0, 0};
+            for (int j = 0; j < 3; ++j) {
+                const int next = (j + 1) % 3;
+                if (w[j] <= 0.0f) part[0][size[0]++] = t[j];
+                if (w[j] >= 0.0f) part[1][size[1]++] = t[j];
+                if (w[j] * w[next] < 0.0f) {
+                    const Vertex a = vertices_[t[j]], b = vertices_[t[next]];
+                    const float f = w[j] / (w[j] - w[next]);
+                    part[0][size[0]++] = part[1][size[1]++] = static_cast<std::uint32_t>(vertices_.size());
+                    vertices_.push_back({{a.pos.x + (b.pos.x - a.pos.x) * f, a.pos.y + (b.pos.y - a.pos.y) * f},
+                                         {a.uv.x + (b.uv.x - a.uv.x) * f, a.uv.y + (b.uv.y - a.uv.y) * f},
+                                         mix_packed(a.color, b.color, f)});
+                }
+            }
+            for (int side = 0; side < 2; ++side)
+                for (std::size_t j = 1; j + 1 < size[side]; ++j) {
+                    const std::uint32_t idx[3] = {part[side][0], part[side][j], part[side][j + 1]};
+                    after.insert(after.end(), idx, idx + 3);
+                }
+        }
+    }
+    indices_.resize(since.index);
+    indices_.insert(indices_.end(), after.begin(), after.end());
+    commands_.back().index_count = static_cast<std::uint32_t>(indices_.size()) - commands_.back().index_offset;
+
+    for (std::size_t i = since.vertex; i < vertices_.size(); ++i) {
+        Vertex &v = vertices_[i];
+        const float t = way(v.pos);
+        std::size_t k = 0;
+        while (k + 1 < count && t > at[k + 1]) ++k;
+        const std::uint32_t a = vertex_color(colors[k]), b = vertex_color(colors[std::min(k + 1, count - 1)]);
+        const float room = k + 1 < count ? at[k + 1] - at[k] : 0.0f;
+        const float f = room > 0.0f ? std::clamp((t - at[k]) / room, 0.0f, 1.0f) : t > at[k] ? 1.0f : 0.0f;
+        v.color = mix_packed(0, mix_packed(a, b, f), static_cast<float>(v.color >> 24) / 255.0f);
+    }
+}
+
 void DrawList::image(Rect r_, TextureId texture, Vec2 uv0_, Vec2 uv1_, Color c) {
     auto r = as<basic::Rect>(r_);
     if (is_empty(r) || !begin_shape(texture)) return;

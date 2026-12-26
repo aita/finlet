@@ -101,3 +101,33 @@ TEST(theme_errors_say_where) {
     CHECK(!error_of("{\"vars\": {\"a").empty());
     CHECK(!error_of("{\"vars\": {\"a\": 1e999}}").empty());
 }
+
+TEST(theme_gradients_and_shadows) {
+    std::string error;
+    for (const char *text : {R"({"gradient": ["#102030ff", "#40506070"], "from": [0, 0], "to": [1, 0.5], "at": [0.25, 1]})",
+                             R"({"color": "#00000060", "offset": [0, 4], "blur": 12, "spread": -2})", "null", "3", "[1, 2]", "[1, 2, 3, 4]", "\"#ff000080\""}) {
+        const std::optional<StyleValue> v = parse_style_value(text, error);
+        CHECK(v.has_value());
+        if (!v) continue;
+        const std::optional<StyleValue> again = parse_style_value(style_value_json(*v), error);
+        CHECK(again && equal(*again, *v));
+    }
+    const auto wrong = [&](const char *text) {
+        error.clear();
+        CHECK(!parse_style_value(text, error));
+        return error;
+    };
+    CHECK(wrong(R"({"gradient": ["#102030"]})") == "a gradient has 2 to 4 colours");
+    CHECK(wrong(R"({"gradient": ["#102030", 3]})") == "a colour is wanted, as \"#rrggbb\"");
+    CHECK(wrong(R"({"gradient": ["#102030", "#102030"], "at": [1]})") == "\"at\" has a number for each colour");
+    CHECK(wrong(R"({"color": "#102030", "blurr": 1})") == "there is no \"blurr\" in it");
+    CHECK(wrong(R"({"color": "red"})") == "\"red\" is no colour");
+    CHECK(wrong(R"({"offset": [1, 2]})") == "a gradient or a shadow has \"gradient\" or \"color\"");
+    CHECK(wrong("[1]") == "2 or 4 numbers expected");
+    CHECK(error_of(R"({"rules": {"Button": {"shadow": {"color": "#000000", "blur": -1}}}})") == "Button shadow: not a value of this kind");
+    CHECK(error_of(R"({"rules": {"Button": {"background": {"gradient": []}}}})") == "Button background: a gradient has 2 to 4 colours");
+    // One that is a variable.
+    auto styles = make_styles();
+    declare_widget_styles(*styles);
+    CHECK(parse_theme(styles, R"({"vars": {"s": {"color": "#000000"}}, "rules": {"Button": {"shadow": "$s"}}})", error));
+}

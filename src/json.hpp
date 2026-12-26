@@ -3,10 +3,12 @@
 #define FINLET_JSON_HPP
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "finlet/memory.hpp"
+#include "finlet/style.hpp"
 
 namespace finlet {
 
@@ -60,6 +62,14 @@ struct Json {
 bool read_json(std::string_view text, Json &out, std::string &error, int depth = 16);
 /* With line breaks, two spaces a level. Numbers have 7 digits, as many as a float holds. */
 std::string write_json(const Json &value);
+
+/* "#rrggbb" or "#rrggbbaa". */
+std::optional<Color> color_from(std::string_view text) noexcept;
+std::string color_text(Color color);
+/* A gradient or a shadow, as in finlet/theme.hpp; false, and why, for another object. */
+bool read_style_object(const Json &j, StyleValue &out, std::string &error);
+/* Kind::null for one that has none. */
+Json style_json(const StyleValue &value);
 
 }  // namespace finlet
 

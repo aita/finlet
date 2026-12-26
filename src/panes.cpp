@@ -10,7 +10,6 @@ namespace finlet {
 namespace {
 
 constexpr float edge_width = 5.0f;    // how wide the sides are that resize an InnerWindow
-constexpr int shadow_reach = 24;
 constexpr const char *direction_names[] = {"row", "column"};
 
 bool left(const ControlEvent &e) noexcept { return e.button == PointerButton::left; }
@@ -753,18 +752,7 @@ bool InnerWindow::on_event(const ControlEvent &e) {
 }
 void InnerWindow::paint(Painter &p) {
     const float w = width(), h = height(), top = bar_height(), r = number("radius");
-    const Color shade = color("background", rgba8(0, 0, 0, 0), "shadow");
-    if (!nothing(shade)) {
-        // Rings, softer the further they are, and more below. (Each place is painted once:
-        // many thin coats would round to other colours on a dark ground.)
-        p.fill_rect(rect(0.0f, 10.0f, w, h), shade, r);
-        const auto c = finlet::as<basic::Color>(shade);
-        for (int i = 2; i <= shadow_reach; i += 2) {
-            const float by = static_cast<float>(i);
-            const auto soft = static_cast<std::uint8_t>(c.a * (1.0 - (i - 1.0) / shadow_reach) + 0.5);
-            p.stroke_rect(rect(-by, 10.0f - by, w + 2.0f * by, h + 2.0f * by), 2.0f, rgba8(c.r, c.g, c.b, soft), r + by);
-        }
-    }
+    p.box(control(), bounds(), style_name("shadow"));
     // The grounds end under the border, so that only that makes the edge.
     const float line = number("border_width"), by = line * 0.5f, wide = std::max(w - line, 0.0f);
     const Color bar = color("background", rgba8(0, 0, 0, 0), "bar");

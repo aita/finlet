@@ -26,6 +26,8 @@ from finlet.control import (
     Spacer,
     VBox,
     name_index,
+    color_text,
+    give_json,
     own_style,
 )
 from finlet.docks import DockPanel, DockSpace
@@ -60,10 +62,6 @@ def tidy(v: float) -> float | int:
     """Without the digits that a 32-bit number does not have, and no ".0"."""
     short = float(f"{v:.7g}")
     return int(short) if short == float(int(short)) else short
-
-
-def color_text(c: int) -> str:
-    return f"#{c & 0xFFFFFFFF:08x}"
 
 
 class Fields:
@@ -635,6 +633,11 @@ def read_general(c: Control, f: Fields) -> None:
         for name in style:
             if isinstance(style[name], str):
                 c.set_color(name, own.color(name))
+            elif style[name] is None or isinstance(style[name], dict):
+                try:
+                    give_json(c.id, name, json.dumps(style[name]))
+                except ValueError as e:
+                    raise own.wrong(name, str(e)) from None
             else:
                 c.set_number(name, own.number(name))
 
@@ -694,6 +697,8 @@ def write_general(c: Control, f: Fields, without: tuple[str, ...]) -> None:
             style[name] = tidy(own.numbers[name])
     for name in own.colors:
         style[name] = color_text(own.colors[name])
+    for name in own.others:
+        style[name] = json.loads(own.others[name])
     if len(style) > 0:
         f.put("style", style)
 

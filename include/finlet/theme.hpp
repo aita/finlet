@@ -49,6 +49,14 @@ public:
 ThemeRef parse_theme(const StylesRef &styles, std::string_view json, std::string &error, const Theme *base = nullptr,
                      ThemeImages *images = nullptr);
 
+/* One style value from JSON, as in a theme: a number, "#rrggbb", [x, y], [left, top, right, bottom], null,
+       {"gradient": ["#4060ff", "#20308f"], "from": [0, 0], "to": [0, 1], "at": [0, 1]}
+       {"color": "#00000060", "offset": [0, 4], "blur": 12, "spread": 0}      (a shadow)
+   None when it is no value, which `error` then tells. (A picture needs a theme.) And back: "" for a value
+   that has no JSON of its own (a font, a picture). */
+std::optional<StyleValue> parse_style_value(std::string_view json, std::string &error);
+std::string style_value_json(const StyleValue &value);
+
 }  // namespace finlet
 
 #endif

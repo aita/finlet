@@ -5,6 +5,7 @@ a control is there from its making until `destroy`, which also destroys the ones
 that is taken out with `remove` stays, and may be put in again.
 """
 
+import json
 import math
 from collections.abc import Callable
 from typing import Annotated, Any, Final, Self
@@ -255,6 +256,48 @@ class Painter:
     ) -> None:
         lib.fin_draw_rect(x, y, width, height, radius, color)
 
+    def gradient(
+        self,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        colors: list[int],
+        radius: float = 0.0,
+        start: tuple[float, float] = (0.0, 0.0),
+        end: tuple[float, float] = (0.0, 1.0),
+    ) -> None:
+        """A rectangle in 2 to 4 colours, from one point of it to another: (0, 0) is its top left
+        corner, (1, 1) its bottom right."""
+        c = ffi.new("unsigned int[]", colors)
+        lib.fin_draw_gradient(
+            x,
+            y,
+            width,
+            height,
+            radius,
+            c,
+            ffi.NULL,
+            len(colors),
+            start[0],
+            start[1],
+            end[0],
+            end[1],
+        )
+
+    def shadow(
+        self,
+        x: float,
+        y: float,
+        width: float,
+        height: float,
+        color: int,
+        blur: float,
+        radius: float = 0.0,
+    ) -> None:
+        """What a rectangle keeps from the light, `blur` wide at its edges: to draw before it."""
+        lib.fin_draw_shadow(x, y, width, height, radius, blur, color)
+
     def outline(
         self,
         x: float,
@@ -420,6 +463,7 @@ class OwnStyle:
         self.sides: dict[str, tuple[float, float, float, float]] = {}
         self.numbers: dict[str, float] = {}
         self.colors: dict[str, int] = {}
+        self.others: dict[str, str] = {}  # gradients, shadows and nothing, as JSON
 
 
 _own: dict[int, OwnStyle] = {}
@@ -452,6 +496,19 @@ def give_sides(
     if lib.fin_style_set_sides(control, style_name(name), left, top, right, bottom) == 0:
         raise ValueError(f"a {name} is not negative")
     own_style(control).sides[name] = (left, top, right, bottom)
+
+
+def give_json(control: int, name: str, value: str) -> None:
+    if lib.fin_style_set_json(control, style_name(name), value.encode()) == 0:
+        raise ValueError(ffi.string(lib.fin_error()).decode())
+    own = own_style(control)
+    own.others[name] = value
+    own.colors.pop(name, None)
+
+
+def color_text(color: int) -> str:
+    """A colour as JSON and themes have it, "#rrggbbaa"."""
+    return f"#{color & 0xFFFFFFFF:08x}"
 
 
 def give_state(control: int, name: str, on: bool) -> None:
@@ -1115,7 +1172,46 @@ class Control:
         """The same for a colour ("background", "text_color", "border_color")."""
         if lib.fin_style_set_color(self.id, style_name(name), value) == 0:
             raise ValueError(f"{name} is no colour")
-        own_style(self.id).colors[name] = value
+        own = own_style(self.id)
+        own.colors[name] = value
+        own.others.pop(name, None)
+        return self
+
+    def set_gradient(
+        self,
+        colors: list[int],
+        start: tuple[float, float] = (0.0, 0.0),
+        end: tuple[float, float] = (0.0, 1.0),
+        at: list[float] | None = None,
+    ) -> Self:
+        """A background of 2 to 4 colours, from one point of it to another: (0, 0) is the top left
+        corner, (1, 1) the bottom right. `at`: where on the way each is, 0 to 1."""
+        names: list[Any] = [color_text(c) for c in colors]
+        begin: list[Any] = [start[0], start[1]]
+        to: list[Any] = [end[0], end[1]]
+        value: dict[str, Any] = {"gradient": names, "from": begin, "to": to}
+        if at is not None:
+            places: list[Any] = [a for a in at]  # noqa: C416
+            value["at"] = places
+        give_json(self.id, "background", json.dumps(value))
+        return self
+
+    def set_shadow(
+        self, color: int, blur: float = 8.0, x: float = 0.0, y: float = 2.0, spread: float = 0.0
+    ) -> Self:
+        """A shadow under it, moved by x and y; `spread`: how much bigger than the control. With
+        a colour of 0 it has none."""
+        if color == 0:
+            give_json(self.id, "shadow", "null")
+        else:
+            offset: list[Any] = [x, y]
+            value: dict[str, Any] = {
+                "color": color_text(color),
+                "offset": offset,
+                "blur": blur,
+                "spread": spread,
+            }
+            give_json(self.id, "shadow", json.dumps(value))
         return self
 
     def clear_style(self, name: str) -> None:
@@ -1125,6 +1221,7 @@ class Control:
         own.sides.pop(name, None)
         own.numbers.pop(name, None)
         own.colors.pop(name, None)
+        own.others.pop(name, None)
 
     def set_theme(self, theme: int) -> None:
         """A theme for it and all inside it; 0: none."""

@@ -102,6 +102,19 @@ public:
     void image(Rect r, TextureId texture, Vec2 uv0 = vec2(0.0f, 0.0f), Vec2 uv1 = vec2(1.0f, 1.0f),
                Color c = rgba8(255, 255, 255, 255));
 
+    /* What a rectangle with rounded corners keeps from the light: `blur` pixels wide at its edges, half
+       of them outside. Under it, too. */
+    void shadow(Rect r, float radius, float blur, Color c);
+
+    /* Where the list ends, for `shade`. */
+    struct Mark {
+        std::size_t vertex = 0, index = 0;
+    };
+    Mark mark() const noexcept { return {vertices_.size(), indices_.size()}; }
+    /* Gives the shape drawn since `since`, in white, the colours of a line from one point to another: each
+       of `colors` is at its place `at` (0 to 1, going up), and across the line nothing changes. */
+    void shade(Mark since, Vec2 from, Vec2 to, std::span<const Color> colors, std::span<const float> at);
+
 private:
     /* Makes the last command match the current clip and `texture`; returns false
        when the clip is empty (the shape is then skipped). */

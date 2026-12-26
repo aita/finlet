@@ -64,22 +64,6 @@ constexpr NamedAnchor anchors[] = {
     {"bottom_wide", {0.0f, 1.0f, 1.0f, 1.0f}}, {"left_tall", {0.0f, 0.0f, 0.0f, 1.0f}},
     {"right_tall", {1.0f, 0.0f, 1.0f, 1.0f}}};
 
-std::string color_text(Color color) {
-    const auto c = as<basic::Color>(color);
-    std::string out = "#";
-    for (std::uint8_t v : {c.r, c.g, c.b, c.a}) {
-        out += "0123456789abcdef"[v >> 4];
-        out += "0123456789abcdef"[v & 15];
-    }
-    return out;
-}
-std::optional<Color> color_from(std::string_view s) noexcept {
-    if ((s.size() != 7 && s.size() != 9) || s[0] != '#') return std::nullopt;
-    std::uint32_t v = 0;
-    auto [stop, problem] = std::from_chars(s.data() + 1, s.data() + s.size(), v, 16);
-    if (problem != std::errc{} || stop != s.data() + s.size()) return std::nullopt;
-    return color_hex(s.size() == 7 ? v << 8 | 0xFF : v);
-}
 Json sides_json(Edges e) {
     const float v[] = {static_cast<float>(e.left), static_cast<float>(e.top), static_cast<float>(e.right), static_cast<float>(e.bottom)};
     if (v[0] == v[1] && v[1] == v[2] && v[2] == v[3]) return Json::of(static_cast<double>(v[0]));
@@ -531,7 +515,10 @@ void Fields::general(Widget &w) {
                 Color color = rgba8(0, 0, 0);
                 f.color(name, color);
                 v = color;
-            } else {
+            } else if (inside.items[i].kind == Json::Kind::object) {
+                std::string why;
+                if (!read_style_object(inside.items[i], v, why)) f.fail(name, why);
+            } else if (inside.items[i].kind != Json::Kind::null) {
                 float number = 0.0f;
                 f.number(name, number);
                 v = number;
@@ -551,7 +538,9 @@ void Fields::general(Widget &w) {
         }
     }
     for (const auto &[name, value] : c.own_styles())
-        if (const auto *color = std::get_if<Color>(&value)) own.put(names.text(name), Json::of(std::string_view(color_text(*color))));
+        if (std::holds_alternative<Color>(value) || std::holds_alternative<Gradient>(value) || std::holds_alternative<Shadow>(value) ||
+            std::holds_alternative<std::monostate>(value))
+            own.put(names.text(name), style_json(value));
     if (!own.items.empty()) data_.put("style", std::move(own));
 }
 

@@ -59,6 +59,16 @@ void add(std::string &out, const Styles &names, const StyleValue &value) {
         out += '#';
         for (int i = 0; i < 8; ++i)
             if (i < 6 || (rgba & 255u) != 255u) out += digits[rgba >> (28 - 4 * i) & 15u];
+    } else if (const Gradient *g = std::get_if<Gradient>(&value)) {
+        for (std::size_t i = 0; i < g->count; ++i) {
+            if (i > 0) out += " to ";
+            add(out, names, StyleValue(g->colors[i]));
+        }
+    } else if (const Shadow *s = std::get_if<Shadow>(&value)) {
+        const basic::Vec2 by = as<basic::Vec2>(s->offset);
+        add(out, {by.x, by.y, s->blur, s->spread});
+        out += ' ';
+        add(out, names, StyleValue(s->color));
     } else if (std::holds_alternative<NineSlice>(value)) {
         out += "a picture";
     } else if (const FontRef *f = std::get_if<FontRef>(&value)) {

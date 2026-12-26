@@ -328,6 +328,33 @@ def test_read_uri() -> None:
     app.end()
 
 
+def test_gradients_and_shadows() -> None:
+    app = ui.TestApp()
+    card = ui.Panel()
+    card.set_gradient([0x4060FFFF, 0x20308FFF], end=(1.0, 0.0), at=[0.25, 1.0])
+    card.set_shadow(0x00000060, 12.0, y=4.0)
+    app.root.add(card)
+    app.frame()
+    text = ui.to_json(card)
+    assert '"at": [' in text and '"blur": 12' in text
+    again = ui.from_json(text).root
+    assert ui.to_json(again) == text
+    card.set_color("background", 0xFF0000FF)  # in place of the gradient
+    card.set_shadow(0)
+    text = ui.to_json(card)
+    assert "gradient" not in text and '"shadow": null' in text
+    assert ui.to_json(ui.from_json(text).root) == text
+    card.clear_style("shadow")
+    assert "shadow" not in ui.to_json(card)
+    failed = False
+    try:
+        card.set_shadow(0x000000FF, -1.0)
+    except ValueError:
+        failed = True
+    assert failed
+    app.end()
+
+
 def wrong(root: str) -> str:
     """What is said about it."""
     try:
@@ -351,6 +378,8 @@ def test_errors() -> None:
     assert wrong('{"type": "VBox", "align": "middle"}').startswith("root.align: 'middle' is none")
     assert wrong('{"type": "ColorField", "color": "#12"}').startswith("root.color: a colour")
     assert wrong('{"type": "Label", "style": {"text_color": "red"}}').startswith("root.style.text")
+    bad = '{"type": "Label", "style": {"background": {"gradient": ["#000000"]}}}'
+    assert wrong(bad) == "root.style.background: a gradient has 2 to 4 colours"
     assert wrong('{"type": "Tabs", "children": [{"type": "Label"}]}') == (
         "root.children: TabPages are wanted"
     )

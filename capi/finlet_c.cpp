@@ -1320,6 +1320,15 @@ int fin_style_set_font(Id control, int name, int font) {
     Control *c = get(control);
     return c && c->set_style(name_of(name), FontRef{{}, static_cast<std::uint64_t>(font)});
 }
+int fin_style_set_json(Id control, int name, const char *json) {
+    Control *c = get(control);
+    if (!c) return 0;
+    const std::optional<StyleValue> v = parse_style_value(view(json), error);
+    if (!v) return 0;
+    if (c->set_style(name_of(name), *v)) return 1;
+    error = std::string(c->tree().styles()->text(name_of(name))) + " cannot be that";
+    return 0;
+}
 int fin_style_clear(Id control, int name) {
     Control *c = get(control);
     if (c) c->clear_style(name_of(name));
@@ -1592,6 +1601,18 @@ void fin_draw_unclip(void) {
 }
 void fin_draw_rect(float x, float y, float width, float height, float radius, unsigned int color) {
     if (painter) painter->fill_rect(rect(x, y, width, height), color_of(color), radius);
+}
+void fin_draw_gradient(float x, float y, float width, float height, float radius, const unsigned int *colors,
+                       const float *at, int count, float from_x, float from_y, float to_x, float to_y) {
+    if (!painter || !colors || count < 2) return;
+    Color all[Gradient::most];
+    const std::size_t n = std::min(static_cast<std::size_t>(count), Gradient::most);
+    for (std::size_t i = 0; i < n; ++i) all[i] = color_of(colors[i]);
+    painter->fill_rect(rect(x, y, width, height),
+                       gradient({all, n}, vec2(from_x, from_y), vec2(to_x, to_y), {at, at ? n : 0}), radius);
+}
+void fin_draw_shadow(float x, float y, float width, float height, float radius, float blur, unsigned int color) {
+    if (painter) painter->shadow(rect(x, y, width, height), {vec2(0.0f, 0.0f), blur, 0.0f, color_of(color)}, radius);
 }
 void fin_draw_frame(float x, float y, float width, float height, float radius, float line, unsigned int color) {
     if (painter) painter->stroke_rect(rect(x, y, width, height), line, color_of(color), radius);

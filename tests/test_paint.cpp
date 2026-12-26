@@ -216,6 +216,22 @@ TEST(paint_box_and_ring) {
     CHECK(is(as<Rect>(extent(p.list, 0)), -2, -2, 54, 24, 0.01f));    // around it
 }
 
+TEST(paint_box_with_gradient_and_shadow) {
+    Paint p;
+    Control &c = p.box(nullptr, rect(0, 0, 100, 50), red);
+    const Color two[] = {red, blue};
+    c.set_style(style::background, gradient(two));
+    c.set_style(style::shadow, Shadow{vec2(5, 10), 0.0f, 2.0f, green});
+    c.set_position(vec2(20, 20));
+    p.draw(c);
+    CHECK((colours(p.list) == std::vector<std::uint32_t>{vertex_color(green), vertex_color(red), vertex_color(blue), vertex_color(red),
+                                                         vertex_color(blue)}));
+    CHECK(is(as<Rect>(extent(p.list, 0)), 20, 20, 107, 62));
+    c.set_opacity(0.0f);
+    p.draw(c);
+    for (const Vertex &v : p.list.vertices()) CHECK_EQ(v.color, 0u);
+}
+
 TEST(paint_nine_slice) {
     Paint p;
     NineSlice n;

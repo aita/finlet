@@ -358,8 +358,9 @@ public:
     StyleResult style(StyleName name, StyleName part = {}) const { return style(name, part, states()); }
     /* ... in these states. (An inherited value is the parent's, in the parent's.) */
     StyleResult style(StyleName name, StyleName part, StateMask states) const;
-    /* A colour to draw it with: `style`'s, or, when its states just changed, one on the way there
-       from what it was before (style::transition). None: it has no colour there. */
+    /* A value to draw it with: `style`'s, or, when its states just changed, one on the way there
+       from what it was before (style::transition). std::monostate: it has none. */
+    StyleValue value_now(StyleName name, StyleName part, StateMask states) const;
     std::optional<Color> color_now(StyleName name, StyleName part, StateMask states) const;
     std::optional<Color> color_now(StyleName name, StyleName part = {}) const { return color_now(name, part, states()); }
     /* (By `paint`: what changed while nobody saw it is not shown changing.) */

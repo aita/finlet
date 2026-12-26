@@ -329,6 +329,20 @@ TEST(c_api_motion) {
     fin_motion_callback(nullptr);
 }
 
+TEST(c_api_gradients_and_shadows) {
+    Program p;
+    const long long c = fin_control_new(FIN_LAYOUT_PLACE, 0, 0);
+    const int background = fin_name("background"), shadow = fin_name("shadow");
+    CHECK(fin_style_set_json(c, background, R"({"gradient": ["#4060ff", "#20308f"], "to": [1, 0]})"));
+    CHECK(fin_style_set_json(c, shadow, R"({"color": "#00000060", "blur": 12})"));
+    CHECK(fin_style_set_json(c, shadow, "null"));
+    CHECK(!fin_style_set_json(c, shadow, "\"#000000\""));
+    CHECK(std::string(fin_error()) == "shadow cannot be that");
+    CHECK(!fin_style_set_json(c, background, "{\"gradient\": 3}"));
+    CHECK(std::string(fin_error()) == "a gradient has 2 to 4 colours");
+    CHECK(!fin_style_set_json(0, background, "null"));
+}
+
 TEST(c_api_widgets) {
     Program p;
     told.clear();

@@ -132,6 +132,26 @@ between them.
 window closes. `remove()` only takes it out, to put it in again. A control that is never put anywhere
 must be destroyed if the program makes many.
 
+## Gradients and shadows
+
+```python
+card.set_gradient([0x5B8DEFFF, 0x7A4FE0FF])                      # from the top down
+card.set_gradient([0xFF8A5CFF, 0xE0468BFF], end=(1.0, 1.0))      # to the bottom right corner
+card.set_shadow(0x00000070, blur=20.0, y=8.0)
+```
+
+A theme or a file has them as values of `background` and `shadow`, on any widget and in any state; a theme
+may also keep one in a variable:
+
+```json
+"Button.primary": {
+    "background": {"gradient": ["#5b8def", "#7a4fe0"], "from": [0, 0], "to": [1, 0], "at": [0, 1]},
+    "shadow": {"color": "#00000070", "offset": [0, 8], "blur": 20, "spread": 0}
+}
+```
+
+A `draw` of one's own has `p.gradient` and `p.shadow`.
+
 ## Motion
 
 The colours of a widget go from one state to another in a tenth of a second (`"transition"` in a theme,

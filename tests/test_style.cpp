@@ -580,3 +580,21 @@ TEST(style_a_handler_sees_the_states_of_its_event) {
     CHECK(watch.down == (state::hover | state::held | state::focus));
     CHECK(watch.up == (state::hover | state::focus) && watch.blur == (state::hover | 256));
 }
+
+TEST(style_gradients_and_shadows) {
+    Tree tree;
+    Control &c = tree.create();
+    const Color two[] = {rgba8(1, 2, 3), rgba8(4, 5, 6)}, five[5] = {};
+    const Gradient g = gradient(two);
+    CHECK(g.count == 2 && g.at[0] == 0.0f && g.at[1] == 1.0f && gradient(five).count == Gradient::most);
+    CHECK(c.set_style(style::background, g));
+    CHECK(equal(*c.style(style::background).value, StyleValue(g)));
+    CHECK(!equal(StyleValue(gradient(two, vec2(0, 0), vec2(1, 0))), StyleValue(g)));
+    CHECK(!c.set_style(style::background, gradient({two, 1})));                        // one colour
+    CHECK(!c.set_style(style::background, gradient(two, vec2(1, 1), vec2(1, 1))));    // no way to go
+    const float back[] = {1.0f, 0.5f};
+    CHECK(!c.set_style(style::background, gradient(two, vec2(0, 0), vec2(0, 1), back)));
+    CHECK(!c.set_style(style::border_color, g) && !c.set_style(style::background, Shadow{}));
+    CHECK(c.set_style(style::shadow, Shadow{}) && c.set_style(style::shadow, std::monostate{}));
+    CHECK(!c.set_style(style::shadow, Shadow{vec2(0, 0), -1.0f}) && !c.set_style(style::shadow, two[0]));
+}

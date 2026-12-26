@@ -163,6 +163,26 @@ def runner(ease: str) -> ui.Button:
     return b
 
 
+def card(text: str) -> ui.Panel:
+    label = ui.Label(text).options(anchor="center").set_color("text_color", 0xFFFFFFFF)
+    p = ui.Panel().options(width=150.0, height=90.0, min_width=150.0, min_height=90.0)
+    p.set_number("radius", 12.0).set_number("border_width", 0.0)
+    return p.add(label)
+
+
+def looks_page() -> ui.Control:
+    cards = ui.HBox(gap=28.0).add(
+        card("Two colours")
+        .set_gradient([0x5B8DEFFF, 0x7A4FE0FF])
+        .set_shadow(0x00000070, 20.0, y=8.0),
+        card("Across").set_gradient([0xFF8A5CFF, 0xE0468BFF], end=(1.0, 1.0)),
+        card("Three")
+        .set_gradient([0x23B5A4FF, 0x3F8FE0FF, 0x5B4FD0FF], end=(1.0, 0.0), at=[0.0, 0.3, 1.0])
+        .set_shadow(0x3F8FE0A0, 24.0, y=0.0),
+    )
+    return ui.VBox().add(cards.options(margin=16.0))
+
+
 def motion_page() -> ui.Control:
     page = ui.VBox(gap=10.0)
     for name in ("linear", "in_out", "out", "overshoot", "bounce", "spring"):
@@ -290,6 +310,7 @@ def main() -> None:
     tabs.add_page(ui.TabPage("More", more_page()))
     tabs.add_page(ui.TabPage("Data", data_page()))
     tabs.add_page(ui.TabPage("Motion", motion_page()))
+    tabs.add_page(ui.TabPage("Looks", looks_page()))
     tabs.add_page(ui.TabPage("Colours", colors_page()))
     now = ui.TabPage("Immediate")
     tabs.add_page(now)

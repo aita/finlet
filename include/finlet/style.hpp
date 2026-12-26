@@ -69,6 +69,7 @@ inline constexpr StyleName bar_width{11};    // of a scroll: its position bars
 inline constexpr StyleName bar_gap{12};      // ... and the room beside them
 inline constexpr StyleName focus_ring{13};   // a part
 inline constexpr StyleName transition{14};   // seconds in which its colours go from one state to another
+inline constexpr StyleName shadow{15};
 }  // namespace style
 
 /* A set of states, a bit each. */
@@ -94,6 +95,27 @@ struct NineSlice {
     Vec2 uv1 = vec2(1.0f, 1.0f);
 };
 
+/* Colours one after the other along a line, from one point of a box to another: (0, 0) is its top-left corner,
+   (1, 1) its bottom-right. */
+struct Gradient {
+    static constexpr std::size_t most = 4;
+    Vec2 from = vec2(0.0f, 0.0f), to = vec2(0.0f, 1.0f);
+    std::uint8_t count = 0;    // at least 2
+    Color colors[most] = {};
+    float at[most] = {};       // where on the line, 0 to 1, going up
+};
+/* `at` empty: evenly. More than Gradient::most are left out. */
+Gradient gradient(std::span<const Color> colors, Vec2 from = vec2(0.0f, 0.0f), Vec2 to = vec2(0.0f, 1.0f),
+                  std::span<const float> at = {}) noexcept;
+
+/* What a box keeps from the light, under it. */
+struct Shadow {
+    Vec2 offset = vec2(0.0f, 2.0f);
+    float blur = 8.0f;      // how wide its edges are
+    float spread = 0.0f;    // how much bigger than the box it is
+    Color color = rgba8(0, 0, 0, 96);
+};
+
 /* A font family by name (none: the default sans-serif), or a font of the program's. */
 struct FontRef {
     StyleName family;
@@ -102,8 +124,8 @@ struct FontRef {
     friend constexpr bool operator==(FontRef, FontRef) noexcept = default;
 };
 
-/* (std::monostate: a background that draws nothing.) */
-using StyleValue = std::variant<std::monostate, float, Vec2, Edges, Color, NineSlice, FontRef>;
+/* (std::monostate: a background that draws nothing, or no shadow.) */
+using StyleValue = std::variant<std::monostate, float, Vec2, Edges, Color, NineSlice, FontRef, Gradient, Shadow>;
 
 bool equal(const StyleValue &a, const StyleValue &b) noexcept;
 
@@ -114,8 +136,9 @@ enum class StyleKind : std::uint8_t {
     sides,        // Edges, not negative; also given as one length for all, or a Vec2 (x: left and right)
     pair,         // a Vec2
     color,
-    background,   // a Color, a NineSlice whose borders fit its image, or nothing
+    background,   // a Color, a Gradient, a NineSlice whose borders fit its image, or nothing
     font,
+    shadow,       // a Shadow, or nothing
 };
 
 enum class StyleError : std::uint8_t {
@@ -316,7 +339,7 @@ struct StyleResult {
     StyleName variable;                  // the one that failed
 
     explicit operator bool() const noexcept { return value != nullptr; }
-    /* The value as a T (float, Vec2, Edges, Color, NineSlice, FontRef), or null. */
+    /* The value as a T (float, Vec2, Edges, Color, ...), or null. */
     template <class T>
     const T *get() const noexcept { return std::get_if<T>(value); }
     template <class T>

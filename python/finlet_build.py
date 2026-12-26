@@ -242,6 +242,9 @@ int fin_style_set_number(long long control, int name, float value);
 int fin_style_set_sides(long long control, int name, float left, float top, float right, float bottom);
 int fin_style_set_color(long long control, int name, unsigned int color);
 int fin_style_set_font(long long control, int name, int font);
+/* From JSON, as in a theme; for a gradient or a shadow: {"gradient": ["#4060ff", "#20308f"], "to": [1, 0]},
+ * {"color": "#00000060", "offset": [0, 4], "blur": 12}. 0: see fin_error. */
+int fin_style_set_json(long long control, int name, const char *json);
 int fin_style_clear(long long control, int name);
 /* `states` below 0: as it is now. */
 float fin_style_number(long long control, int name, int part, long long states, float fallback);
@@ -327,6 +330,12 @@ void fin_draw_fade(float opacity);
 void fin_draw_clip(float x, float y, float width, float height);
 void fin_draw_unclip(void);
 void fin_draw_rect(float x, float y, float width, float height, float radius, unsigned int color);
+/* Colours one after the other along a line, from one point of the rectangle to another: 0, 0 is its top left
+ * corner, 1, 1 the bottom right. 2 to 4 of them; `at`: where on the line, 0 to 1, or null for evenly. */
+void fin_draw_gradient(float x, float y, float width, float height, float radius, const unsigned int *colors,
+                       const float *at, int count, float from_x, float from_y, float to_x, float to_y);
+/* What a rectangle keeps from the light, `blur` wide at its edges: to draw before the rectangle. */
+void fin_draw_shadow(float x, float y, float width, float height, float radius, float blur, unsigned int color);
 void fin_draw_frame(float x, float y, float width, float height, float radius, float line, unsigned int color);
 void fin_draw_line(float x0, float y0, float x1, float y1, float line, unsigned int color);
 /* `points`: x and y of each. */
