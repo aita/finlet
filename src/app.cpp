@@ -40,6 +40,7 @@ bool App::open(const WindowDesc &main, RendererKind renderer, AppDelegate *deleg
     });
     add_window(0, 0);
     ui_->set_window_host(this);
+    ui_->set_motion(!system_->reduced_motion());
     use_theme(default_theme(ui_->tree().styles()));
     system_->set_frame(
         [](void *user) {

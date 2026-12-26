@@ -72,6 +72,7 @@ struct Callbacks {
 void (*told)(Id, Id, int, double, double, const char *) = nullptr;
 Callbacks calls;
 int callbacks_running = 0;
+void (*moved)(long long, double, int) = nullptr;
 struct Inside {
     Inside() noexcept { ++callbacks_running; }
     ~Inside() { --callbacks_running; }
@@ -953,6 +954,7 @@ int fin_set(Id control, int what, float a, float b, float c, float d) {
     case FIN_FOCUSABLE: o->set_focusable(on); return 1;
     case FIN_DESIGN_SIZE: return a == 0.0f && b == 0.0f ? o->set_design_size(std::nullopt) : o->set_design_size(v);
     case FIN_PLACE: return o->move_to(v);
+    case FIN_SHIFT: return o->set_shift(v);
     default: return 0;
     }
 }
@@ -998,6 +1000,7 @@ fin_four fin_get(Id control, int what) {
     case FIN_Z: return ordinal(o->z());
     case FIN_SCALE: return one(o->scale());
     case FIN_PIVOT: return two(o->pivot());
+    case FIN_SHIFT: return two(o->shift());
     case FIN_OPACITY: return one(o->opacity());
     case FIN_CLIPS: return flag(o->clips());
     case FIN_TAKES_POINTER: return flag(o->takes_pointer());
@@ -1063,6 +1066,51 @@ int fin_widget_calls(Id control, int flags) {
     if (s) s->set_flags(flags);
     return s != nullptr;
 }
+// ---- motion ----
+
+long long fin_motion_start(Id control, int what, float a, float b, double seconds, int how, double delay, int times, int back) {
+    Control *c = get(control);
+    Motion m;
+    if (!c || !to_enum(static_cast<float>(how), static_cast<int>(Ease::spring) + 1, m.ease) || times < 0) return 0;
+    m.seconds = seconds;
+    m.delay = delay;
+    m.times = times;
+    m.back = back != 0;
+    // (Its number is known only when it is made.)
+    auto n = std::make_shared<long long>(0);
+    const auto tell = [n](double way, int over) {
+        if (!moved || !listening()) return;
+        Inside in;
+        moved(*n, way, over);
+    };
+    const auto done = [tell] { tell(1.0, 1); };
+    if (what < 0) {
+        *n = static_cast<long long>(ui()->animate(*c, m, [tell](float t) { tell(t, 0); }, done));
+        return *n;
+    }
+    Moving part{};
+    switch (what) {
+    case FIN_OPACITY: part = Moving::opacity; break;
+    case FIN_SCALE: part = Moving::scale; break;
+    case FIN_SHIFT: part = Moving::shift; break;
+    case FIN_POSITION: part = Moving::position; break;
+    case FIN_SIZE: part = Moving::size; break;
+    case FIN_MIN_SIZE: part = Moving::min_size; break;
+    default: return 0;
+    }
+    *n = static_cast<long long>(ui()->animate(*c, part, vec2(a, b), m, done));
+    return *n;
+}
+int fin_motion_stop(long long motion) { return ui() && ui()->stop_animation(static_cast<std::uint64_t>(motion)); }
+void fin_motion_callback(void (*f)(long long, double, int)) { moved = f; }
+void fin_motion_allow(int on) {
+    if (ui()) ui()->set_motion(on != 0);
+}
+float fin_ease(int how, float t) {
+    Ease e{};
+    return to_enum(static_cast<float>(how), static_cast<int>(Ease::spring) + 1, e) ? ease(e, t) : t;
+}
+
 void fin_widget_callback(void (*f)(Id, Id, int, double, double, const char *)) { told = f; }
 int fin_own_event(Id control) {
     Script *s = script_of(control);
@@ -1284,8 +1332,13 @@ float fin_style_number(Id control, int name, int part, long long states, float f
 unsigned int fin_style_color(Id control, int name, int part, long long states, unsigned int fallback) {
     Control *c = get(control);
     if (!c) return fallback;
-    StyleResult r = c->style(name_of(name), name_of(part), states_of(*c, states));
-    const Color *found = r.get<Color>();
+    // (Who draws gets the colour of the moment, who asks the one that it will be.)
+    const StyleName value = name_of(name), of = name_of(part);
+    if (painter) {
+        const std::optional<Color> now = c->color_now(value, of, states_of(*c, states));
+        return now ? number(*now) : fallback;
+    }
+    const Color *found = c->style(value, of, states_of(*c, states)).get<Color>();
     return found ? number(*found) : fallback;
 }
 fin_four fin_style_sides(Id control, int name, int part, long long states) {

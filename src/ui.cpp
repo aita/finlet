@@ -178,6 +178,8 @@ const Frame &Ui::frame(double now) {
     due_.reset();
     if (answer_) handle(*std::exchange(answer_, std::nullopt));
     run_timers();
+    tree_.begin_frame(now);
+    run_animations();
     if (popups_) popups_->frame();
     start_timers();
     router_.update(now);
@@ -200,6 +202,7 @@ const Frame &Ui::frame(double now) {
         d.lists.push_back(w.list.get());
     }
     framing_ = false;
+    if (tree_.moving()) animate();
     for (WindowId id : std::exchange(leaving_, {})) {
         std::erase_if(frame_.windows, [id](const DrawData &d) { return d.window == id; });
         forget_window(id);

@@ -84,6 +84,7 @@ Styles::Styles() {
     declare_value("bar_width", StyleKind::length);
     declare_value("bar_gap", StyleKind::length);
     declare_part("focus_ring");
+    declare_value("transition", StyleKind::length, false);
     for (const char *s : {"hover", "held", "focus", "focus_visible", "disabled"}) declare_state(s);
 
     initials_.resize(style::font.id + 1);
@@ -719,12 +720,63 @@ void Control::assign_states(StateMask which, StateMask to) {
 void Control::states_changed(StateMask old) {
     const StateMask changed = old ^ states();
     if (changed == state::none) return;
+    // (Only what the user saw as it was. What comes before the next frame is one change, and one that
+    // undoes the last goes back from where that is.)
+    if (tree_.motion_ && drawn_ != 0 && drawn_ + 1 >= tree_.frame_) {
+        if (change_ == Change::runs && states() == states_before_) {
+            const double lasts = style(style::transition).value_or(0.0f);
+            changed_at_ = tree_.now_ - std::max(lasts - (tree_.now_ - changed_at_), 0.0);
+            states_before_ = old;
+        } else if (change_ != Change::asked) {
+            change_ = Change::asked;
+            changed_in_ = tree_.frame_;
+            states_before_ = old;
+        }
+    } else {
+        change_ = Change::none;
+    }
     Themes themes(*this);
     while (const Theme *t = themes.next()) {
         if ((t->layout_states() & changed) == state::none) continue;
         restyled();
         return;
     }
+}
+
+void Control::being_drawn() noexcept {
+    if (drawn_ + 1 < tree_.frame_) change_ = Change::none;
+    drawn_ = tree_.frame_;
+}
+
+std::optional<Color> Control::color_now(StyleName name, StyleName part, StateMask states) const {
+    const auto color = [&](StateMask in) -> std::optional<Color> {
+        const Color *c = style(name, part, in).get<Color>();
+        return c ? std::optional<Color>(*c) : std::nullopt;
+    };
+    const std::optional<Color> to = color(states);
+    if (change_ == Change::none || states != this->states()) return to;
+    const float lasts = style(style::transition).value_or(0.0f);
+    if (change_ == Change::asked && changed_in_ != tree_.frame_) {
+        change_ = Change::runs;
+        changed_at_ = tree_.now_;
+    }
+    const double way = change_ == Change::runs && lasts > 0.0f ? (tree_.now_ - changed_at_) / lasts : 0.0;
+    if (!(lasts > 0.0f) || (change_ == Change::runs && !(way < 1.0))) {
+        change_ = Change::none;
+        return to;
+    }
+    tree_.moving_ = true;
+    const std::optional<Color> from = color(states_before_);
+    if (!from && !to) return to;
+    // (A colour that is not there is the other one, wholly see-through.)
+    auto a = as<basic::Color>(from ? *from : *to), b = as<basic::Color>(to ? *to : *from);
+    if (!from || a.a == 0) a = {b.r, b.g, b.b, 0};
+    if (!to || b.a == 0) b = {a.r, a.g, a.b, 0};
+    const auto k = static_cast<float>(std::max(way, 0.0));
+    const auto mix = [k](std::uint8_t x, std::uint8_t y) {
+        return static_cast<std::uint8_t>(std::lround(static_cast<float>(x) + (static_cast<float>(y) - static_cast<float>(x)) * k));
+    };
+    return rgba8(mix(a.r, b.r), mix(a.g, b.g), mix(a.b, b.b), mix(a.a, b.a));
 }
 
 bool Tree::set_default_theme(ThemeRef v) {

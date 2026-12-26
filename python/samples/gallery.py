@@ -152,6 +152,26 @@ def more_page() -> ui.Control:
     )
 
 
+def runner(ease: str) -> ui.Button:
+    b = ui.Button(ease).options(min_width=90.0, align_self="start")
+
+    def go() -> None:
+        there = 0.0 if b.shift[0] > 100.0 else 300.0
+        b.animate(shift=(there, 0.0), seconds=0.8, ease=ease)
+
+    b.on_press = go
+    return b
+
+
+def motion_page() -> ui.Control:
+    page = ui.VBox(gap=10.0)
+    for name in ("linear", "in_out", "out", "overshoot", "bounce", "spring"):
+        page.add(runner(name))
+    light = ui.Label("To and fro")
+    light.animate(opacity=0.2, seconds=0.8, ease="in_out", times=0, back=True)
+    return page.add(light)
+
+
 def data_page() -> ui.Control:
     names = ["Player", "Camera", "Light", "Tree", "Rock", "House", "River", "Cloud"]
     sizes = [32.0, 0.0, 4.0, 128.0, 48.0, 512.0, 900.0, 300.0]
@@ -269,6 +289,7 @@ def main() -> None:
     tabs.add_page(ui.TabPage("Lists", lists_page()))
     tabs.add_page(ui.TabPage("More", more_page()))
     tabs.add_page(ui.TabPage("Data", data_page()))
+    tabs.add_page(ui.TabPage("Motion", motion_page()))
     tabs.add_page(ui.TabPage("Colours", colors_page()))
     now = ui.TabPage("Immediate")
     tabs.add_page(now)

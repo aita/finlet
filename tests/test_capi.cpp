@@ -300,6 +300,35 @@ void on_told(long long, long long user, int what, double a, double b, const char
 }
 }  // namespace
 
+std::vector<std::string> moves;
+void on_moved(long long motion, double way, int over) {
+    moves.push_back(std::to_string(motion) + " " + std::to_string(std::lround(way * 100.0)) + " " + std::to_string(over));
+}
+
+TEST(c_api_motion) {
+    Program p;
+    moves.clear();
+    fin_motion_callback(on_moved);
+    const long long c = fin_control_new(FIN_LAYOUT_PLACE, 0, 0);
+    fin_root_add(c, 0);
+    const long long a = fin_motion_start(c, FIN_SHIFT, 10, 20, 1.0, FIN_EASE_LINEAR, 0, 1, 0);
+    const long long b = fin_motion_start(c, -1, 0, 0, 0.5, FIN_EASE_LINEAR, 0, 1, 0);
+    CHECK(a && b && !fin_motion_start(c, FIN_Z, 1, 0, 1, 0, 0, 1, 0) && !fin_motion_start(c, -1, 0, 0, 1, 99, 0, 1, 0));
+    fin_test_frame(1.0);
+    fin_test_frame(1.25);
+    CHECK_EQ(fin_get(c, FIN_SHIFT).b, 5.0f);
+    fin_test_frame(2.0);
+    const std::string na = std::to_string(a), nb = std::to_string(b);
+    CHECK((moves == std::vector<std::string>{nb + " 0 0", nb + " 50 0", na + " 100 1", nb + " 100 0", nb + " 100 1"}));
+    CHECK(!fin_motion_stop(a));
+    fin_motion_allow(0);
+    fin_motion_start(c, FIN_OPACITY, 0.5f, 0, 9.0, FIN_EASE_IN, 5.0, 1, 0);
+    fin_test_frame(2.1);
+    CHECK_EQ(fin_get(c, FIN_OPACITY).a, 0.5f);
+    CHECK_EQ(fin_ease(FIN_EASE_IN_OUT, 0.5f), 0.5f);
+    fin_motion_callback(nullptr);
+}
+
 TEST(c_api_widgets) {
     Program p;
     told.clear();

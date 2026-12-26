@@ -186,6 +186,11 @@ public:
     float window_scale(WindowId window) const override;
     Pixels framebuffer_size(WindowId window) const override;
     bool window_shown(WindowId window) const override;
+    bool reduced_motion() const override {
+        BOOL on = TRUE;
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &on, 0);
+        return !on;
+    }
     NativeWindow native(WindowId window) const override;
     Vector<std::string> ask_files(const FileDialog &dialog) override;
 

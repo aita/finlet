@@ -27,7 +27,7 @@ float number_of(const Widget &w, std::string_view value, float fallback, std::st
 }
 Color color_of(const Widget &w, std::string_view value, Color fallback, std::string_view part, StateMask states) {
     Styles &names = w.ui().styles();
-    return w.control().style(names.find(value), names.find(part), states).value_or(fallback);
+    return w.control().color_now(names.find(value), names.find(part), states).value_or(fallback);
 }
 bool nothing(Color c) noexcept {
     const auto b = as<basic::Color>(c);

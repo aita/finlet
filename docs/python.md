@@ -132,6 +132,24 @@ between them.
 window closes. `remove()` only takes it out, to put it in again. A control that is never put anywhere
 must be destroyed if the program makes many.
 
+## Motion
+
+The colours of a widget go from one state to another in a tenth of a second (`"transition"` in a theme,
+in seconds). A program moves a control with `animate`:
+
+```python
+card.animate(opacity=1.0, shift=(0.0, 0.0), seconds=0.3)
+card.animate(scale=1.1, ease="spring", on_done=next_card)
+light.animate(opacity=0.3, seconds=0.8, times=0, back=True)     # to and fro, until another animate
+```
+
+`opacity`, `scale` and `shift` change how it is drawn and where the pointer finds it, not the layout;
+`position`, `size` and `min_size` do. `ease` is `linear`, `in`, `out`, `in_out`, `overshoot`, `bounce` or
+`spring`. For anything else `animate_with(step, seconds)` calls the program with the way from 0 to 1.
+
+All of it ends with its control. Where the user asked the system for no animations (Windows and
+browsers), everything is at its end at once; `set_motion` says so for the program.
+
 ## Actions and undo
 
 An `Action` says once what the user can do. It goes into menus as it is, `button()` makes a button of

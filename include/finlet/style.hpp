@@ -68,6 +68,7 @@ inline constexpr StyleName font{10};
 inline constexpr StyleName bar_width{11};    // of a scroll: its position bars
 inline constexpr StyleName bar_gap{12};      // ... and the room beside them
 inline constexpr StyleName focus_ring{13};   // a part
+inline constexpr StyleName transition{14};   // seconds in which its colours go from one state to another
 }  // namespace style
 
 /* A set of states, a bit each. */

@@ -65,6 +65,13 @@ bool Control::set_scale(float v) {
     return true;
 }
 
+bool Control::set_shift(Vec2 v) {
+    const auto p = as<basic::Vec2>(v);
+    if (!finite(p.x) || !finite(p.y)) return false;
+    shift_ = p;
+    return true;
+}
+
 bool Control::set_opacity(float v) {
     if (!(v >= 0.0f) || !(v <= 1.0f)) return false;
     opacity_ = v;
@@ -397,8 +404,8 @@ void Tree::destroy_now(Control &top) {
 
 Transform Tree::child_transform(const Transform &parent, const Control &c) noexcept {
     const float s = c.scale_;
-    const float x = c.rect_.x + c.pivot_.x * c.rect_.w * (1.0f - s);
-    const float y = c.rect_.y + c.pivot_.y * c.rect_.h * (1.0f - s);
+    const float x = c.rect_.x + c.shift_.x + c.pivot_.x * c.rect_.w * (1.0f - s);
+    const float y = c.rect_.y + c.shift_.y + c.pivot_.y * c.rect_.h * (1.0f - s);
     return {parent.scale * s, parent.x + parent.scale * x, parent.y + parent.scale * y};
 }
 

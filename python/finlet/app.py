@@ -6,6 +6,7 @@ from typing import Final
 from _finlet import ffi, lib
 
 from finlet.control import Control, Panel, Root, controls, forget_names, name_index, shortcuts
+from finlet.motion import clear_motions
 
 RENDERERS: Final = ("automatic", "opengl", "direct3d11", "vulkan")
 
@@ -386,6 +387,7 @@ def end() -> None:
     windows.clear()
     _timers.clear()
     _frames.clear()
+    clear_motions()
     shortcuts.clear()
     for hook in end_hooks:
         hook()
@@ -405,6 +407,7 @@ def connect() -> None:
         lib.finlet_app,
     )
     lib.fin_widget_callback(lib.finlet_told)
+    lib.fin_motion_callback(lib.finlet_moved)
 
 
 @ffi.def_extern()

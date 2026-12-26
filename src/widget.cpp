@@ -42,7 +42,7 @@ float Widget::number(std::string_view value, float fallback, std::string_view pa
     return control_ ? control_->style(style_name(value), style_name(part)).value_or(fallback) : fallback;
 }
 Color Widget::color(std::string_view value, Color fallback, std::string_view part) const {
-    return control_ ? control_->style(style_name(value), style_name(part)).value_or(fallback) : fallback;
+    return control_ ? control_->color_now(style_name(value), style_name(part)).value_or(fallback) : fallback;
 }
 TextBox Widget::look(std::string_view part) const {
     if (!control_) return {};

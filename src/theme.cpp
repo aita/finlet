@@ -157,7 +157,7 @@ constexpr std::string_view light_vars = R"({"vars": {
     "shade": "#1f222b60"
 }})";
 constexpr std::string_view widget_rules = R"({"rules": {
-    "*": {"text_color": "$text", "text_size": 14},
+    "*": {"text_color": "$text", "text_size": 14, "transition": 0.1},
     "*:disabled": {"text_color": "$text_off"},
     "*::focus_ring": {"border_color": "$ring", "border_width": 2},
     "Flex": {"gap": 8}, "Grid": {"gap": 8},

@@ -159,19 +159,21 @@ void Painter::text(std::string_view text, Rect r, const TextBox &how) {
 void Painter::box(const Control &control, Rect r, StyleName part, StateMask states) {
     float radius = control.style(style::radius, part, states).value_or(0.0f);
     float width = control.style(style::border_width, part, states).value_or(0.0f);
-    const Color *line = width > 0.0f ? control.style(style::border_color, part, states).get<Color>() : nullptr;
-    if (StyleResult b = control.style(style::background, part, states)) {
+    const std::optional<Color> line = width > 0.0f ? control.color_now(style::border_color, part, states) : std::nullopt;
+    const StyleResult back = control.style(style::background, part, states);
+    const std::optional<Color> fill = control.color_now(style::background, part, states);
+    if (back || fill) {
         // (Under a border that hides it, not out to its edge, where it would shine through.)
-        const bool under = line && radius > 0.0f && as<basic::Color>(*line).a == 255 && std::holds_alternative<Color>(*b.value);
+        const bool under = line && radius > 0.0f && as<basic::Color>(*line).a == 255 && fill;
         const float in = under ? width * 0.5f : 0.0f;
         auto q = as<basic::Rect>(r);
         if (in > 0.0f && q.w > 2.0f * width && q.h > 2.0f * width) {
             const basic::Rect s = sharp(r, radius);    // in the window
             const float k = now_.transform.scale, by = in * k;
             list_.fill_rounded_rect(rect(s.x + by, s.y + by, s.w - 2.0f * by, s.h - 2.0f * by), std::max(radius - in, 0.0f) * k,
-                                    faded(std::get<Color>(*b.value)));
+                                    faded(*fill));
         } else {
-            background(r, *b.value, radius);
+            background(r, fill ? StyleValue(*fill) : *back.value, radius);
         }
     }
     if (line) stroke_rect(r, width, *line, radius);
@@ -197,7 +199,8 @@ TextBox Painter::text_style(const Control &control, StyleName part, StateMask st
     TextBox t;
     t.font = fonts_.find(find(style::font).value_or(FontRef{}));
     t.size = find(style::text_size).value_or(16.0f);
-    t.color = find(style::text_color).value_or(t.color);
+    const bool own = part.none() || control.style(style::text_color, part, states);
+    t.color = control.color_now(style::text_color, own ? part : StyleName{}, states).value_or(t.color);
     return t;
 }
 
@@ -215,11 +218,13 @@ namespace {
 
 void paint_control(Control &c, Painter &p) {
     if (!c.visible() || c.opacity() <= 0.0f) return;
+    c.being_drawn();
     auto r = as<basic::Rect>(c.rect());
     p.save();
     auto pivot = as<basic::Vec2>(c.pivot());
     float s = c.scale();
-    p.translate(vec2(r.x + (1.0f - s) * pivot.x * r.w, r.y + (1.0f - s) * pivot.y * r.h));
+    const auto shift = as<basic::Vec2>(c.shift());
+    p.translate(vec2(r.x + shift.x + (1.0f - s) * pivot.x * r.w, r.y + shift.y + (1.0f - s) * pivot.y * r.h));
     p.zoom(s);
     p.fade(c.opacity());
     const Rect own = rect(0.0f, 0.0f, r.w, r.h);

@@ -225,6 +225,9 @@ public:
        by default, its middle. */
     Vec2 pivot() const noexcept { return as<Vec2>(pivot_); }
     bool set_pivot(Vec2 v);
+    /* It and what is inside it are drawn this far from where the layout put it: for motion. */
+    Vec2 shift() const noexcept { return as<Vec2>(shift_); }
+    bool set_shift(Vec2 v);
     /* It and what is inside it are drawn this much see-through: 0 (not at all) to 1. */
     float opacity() const noexcept { return opacity_; }
     bool set_opacity(float v);
@@ -355,6 +358,12 @@ public:
     StyleResult style(StyleName name, StyleName part = {}) const { return style(name, part, states()); }
     /* ... in these states. (An inherited value is the parent's, in the parent's.) */
     StyleResult style(StyleName name, StyleName part, StateMask states) const;
+    /* A colour to draw it with: `style`'s, or, when its states just changed, one on the way there
+       from what it was before (style::transition). None: it has no colour there. */
+    std::optional<Color> color_now(StyleName name, StyleName part, StateMask states) const;
+    std::optional<Color> color_now(StyleName name, StyleName part = {}) const { return color_now(name, part, states()); }
+    /* (By `paint`: what changed while nobody saw it is not shown changing.) */
+    void being_drawn() noexcept;
     /* The control's own value, which wins over every theme. False when it is not of the
        value's kind, or no such value was declared. */
     bool set_style(StyleName name, const StyleValue &value);
@@ -481,6 +490,7 @@ private:
     float scale_ = 1.0f;
     float opacity_ = 1.0f;
     basic::Vec2 pivot_{0.5f, 0.5f};
+    basic::Vec2 shift_;
     bool clips_;
     bool takes_pointer_ = true;
     std::optional<Cursor> cursor_;
@@ -506,6 +516,13 @@ private:
     ThemeRef theme_;
     ControlId style_from_;
     StateMask states_ = state::none;    // but for `disabled`
+    /* Its change of states, while colours go from one to the other. */
+    enum class Change : std::uint8_t { none, asked, runs };
+    mutable Change change_ = Change::none;
+    StateMask states_before_ = state::none;
+    mutable double changed_at_ = 0.0;
+    std::uint64_t changed_in_ = 0;      // the frame that was the last one then
+    std::uint64_t drawn_ = 0;           // the last frame it was drawn in
     std::uint64_t styled_ = 0;          // a root's: Tree::style_layout_ at its last layout
     // Found styles, each with the Tree::style_rev_ it is of.
     mutable std::uint64_t kept_rev_ = 0;
@@ -543,6 +560,17 @@ public:
 
     const StylesRef &styles() const noexcept { return styles_; }
     /* The theme every lookup ends in, or null. False for one of other Styles. */
+    /* The time of the frame to draw, for the colours that change with it; and whether, since then, one
+       was drawn that is still on its way. */
+    void begin_frame(double now) noexcept {
+        now_ = now;
+        ++frame_;
+        moving_ = false;
+    }
+    bool moving() const noexcept { return moving_; }
+    /* Off: colours change at once. */
+    void set_motion(bool on) noexcept { motion_ = on; }
+
     const ThemeRef &default_theme() const noexcept { return default_theme_; }
     bool set_default_theme(ThemeRef v);
 
@@ -603,6 +631,10 @@ private:
     std::size_t count_ = 0;
     std::uint64_t pass_ = 0;            // the last pass's number
     bool measuring_ = false;            // a pass runs (a layout, or a measurement alone)
+    double now_ = 0.0;                  // begin_frame's
+    std::uint64_t frame_ = 0;           // 0: nobody calls begin_frame, and colours change at once
+    bool motion_ = true;
+    mutable bool moving_ = false;
     bool painting_ = false;             // `paint` walks it
     Control *arranging_ = nullptr;      // whose ControlDelegate::arrange runs
 };

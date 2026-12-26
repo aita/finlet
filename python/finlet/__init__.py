@@ -95,6 +95,9 @@ from finlet.form import Form as Form
 from finlet.form import from_json as from_json
 from finlet.form import register as register
 from finlet.form import to_json as to_json
+from finlet.motion import Animation as Animation
+from finlet.motion import ease as ease
+from finlet.motion import set_motion as set_motion
 from finlet.panes import Collapsing as Collapsing
 from finlet.panes import InnerWindow as InnerWindow
 from finlet.panes import ZoomView as ZoomView

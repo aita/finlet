@@ -137,6 +137,7 @@ enum {
     FIN_DISABLED, FIN_MODAL, FIN_FOCUSABLE,
     FIN_DESIGN_SIZE,                 /* 0, 0: none */
     FIN_PLACE,                       /* the position, now, without a layout */
+    FIN_SHIFT,                       /* how far from its place it is drawn */
     /* read only */
     FIN_RECT = 64, FIN_CONTENT_RECT, FIN_WINDOW_RECT, FIN_NEEDED_SIZE, FIN_VIEW_SIZE,
     FIN_CONTENTS_SIZE, FIN_MAX_SCROLL, FIN_SHOWN
@@ -208,6 +209,21 @@ int fin_rich_add(long long control, const char *text, int look, unsigned int col
                  unsigned int underline_color, float size, const char *family, const char *link);
 int fin_rich_links(long long control, int links);
 const char *fin_rich_text(long long control);    /* all of it, without how it looks; until the next call */
+
+/* ---- motion ---- */
+
+enum { FIN_EASE_LINEAR, FIN_EASE_IN, FIN_EASE_OUT, FIN_EASE_IN_OUT, FIN_EASE_OVERSHOOT, FIN_EASE_BOUNCE, FIN_EASE_SPRING };
+/* Moves FIN_OPACITY, FIN_SCALE, FIN_SHIFT, FIN_POSITION, FIN_SIZE or FIN_MIN_SIZE of a control from what it
+ * has now to a, b, in place of what moved the same before. With `what` below 0 it moves nothing itself, and
+ * each step is told, from 0 to 1. `times` 0: until it is stopped; `back`: every second time goes backwards.
+ * Gives its number, or 0. It ends with the control, too, and then nothing is told. */
+long long fin_motion_start(long long control, int what, float a, float b, double seconds, int ease, double delay,
+                           int times, int back);
+int fin_motion_stop(long long motion);
+void fin_motion_callback(void (*moved)(long long motion, double way, int over));
+/* 0: everything is at its end at once. It starts as the user has it in the system. */
+void fin_motion_allow(int on);
+float fin_ease(int ease, float t);
 
 /* ---- styles ---- */
 
@@ -374,6 +390,7 @@ extern "Python" {
     void finlet_told(long long control, long long user, int what, double a, double b, const char *text);
     int finlet_shortcut(long long shortcut, long long user, int window);
     int finlet_app(int what, int window);
+    void finlet_moved(long long motion, double way, int over);
 }
 """)
 ffibuilder.set_source(

@@ -30,6 +30,7 @@
 #include "finlet/draw.hpp"
 #include "finlet/input.hpp"
 #include "finlet/memory.hpp"
+#include "finlet/motion.hpp"
 #include "finlet/paint.hpp"
 #include "finlet/router.hpp"
 #include "finlet/style.hpp"
@@ -103,6 +104,26 @@ public:
        from inside `frame`). Never 0. */
     std::uint64_t after(double seconds, std::function<void()> what);
     void cancel_after(std::uint64_t timer) noexcept;
+    // ---- motion (motion.hpp) ----
+    /* Calls `step` with the way from 0 to 1 before each frame, and `done` after the last. Not again once
+       the control is gone. Never 0. */
+    std::uint64_t animate(Control &control, const Motion &motion, std::function<void(float)> step,
+                          std::function<void()> done = {});
+    /* From what the control has now; instead of what moved the same of it before. */
+    std::uint64_t animate(Control &control, Moving what, Vec2 to, const Motion &motion = {}, std::function<void()> done = {});
+    std::uint64_t animate(Control &control, Moving what, float to, const Motion &motion = {}, std::function<void()> done = {}) {
+        return animate(control, what, vec2(to, what == Moving::opacity || what == Moving::scale ? 0.0f : to), motion,
+                       std::move(done));
+    }
+    /* It stays as it is, and `done` is not called. Whether it ran. */
+    bool stop_animation(std::uint64_t animation) noexcept;
+    /* Off: everything is at its end at once. An App asks the system whether the user wants no motion. */
+    bool motion() const noexcept { return motion_; }
+    void set_motion(bool on) noexcept {
+        motion_ = on;
+        tree_.set_motion(on);
+    }
+
     /* When `frame` has something to do though no event came: a timer, or what `animate_after`
        asked for. */
     std::optional<double> next_frame() const noexcept;
@@ -177,6 +198,18 @@ private:
         std::function<void()> what;
     };
     Vector<Timer> timers_;
+    struct Run {
+        std::uint64_t id = 0;
+        ControlId control;
+        Motion motion;
+        std::optional<double> begin;
+        std::optional<Moving> what;
+        std::function<void(float)> step;
+        std::function<void()> done;
+    };
+    void run_animations();
+    Vector<Run> runs_;
+    bool motion_ = true;
     std::uint64_t last_timer_ = 0;
     WindowHost *host_ = nullptr;
     std::unique_ptr<Popups> popups_;

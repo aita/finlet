@@ -107,6 +107,8 @@ public:
         std::uint32_t width = 0, height = 0;
     };
     virtual Pixels framebuffer_size(WindowId window) const = 0;
+    /* Whether the user asked the system for no animations. */
+    virtual bool reduced_motion() const { return false; }
     /* Whether it is on the screen and not minimised. */
     virtual bool window_shown(WindowId window) const = 0;
     virtual NativeWindow native(WindowId window) const = 0;

@@ -180,6 +180,10 @@ EM_JS(void, finlet_js_start, (const char *title), {
     listen(canvas, "webglcontextrestored", function() { _finlet_web_event(4); });
 });
 
+EM_JS(int, finlet_js_reduced_motion, (void), {
+    return window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 0;
+});
+
 EM_JS(void, finlet_js_stop, (void), {
     var f = globalThis.finletWeb;
     if (!f) return;
@@ -439,6 +443,7 @@ public:
         emscripten_get_canvas_element_size("#canvas", &w, &h);
         return {static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)};
     }
+    bool reduced_motion() const override { return finlet_js_reduced_motion() != 0; }
     bool window_shown(WindowId) const override { return !finlet_js_hidden() && size_.x > 0.0f && size_.y > 0.0f; }
     NativeWindow native(WindowId) const override {
         NativeWindow n;

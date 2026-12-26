@@ -11,6 +11,8 @@ from typing import Annotated, Any, Final, Self
 
 from _finlet import ffi, lib
 
+from finlet.motion import Animation, forget_motions, start
+
 # What Finlet calls a control for. The first three always; the others only for a control that
 # says so (`calls`), as most do nothing there.
 CALL_EVENT: Final = 1
@@ -907,6 +909,71 @@ class Control:
         self._set(lib.FIN_SCALE, v)
 
     @property
+    def shift(self) -> tuple[float, float]:
+        """How far from its place it is drawn, with what is inside it: for motion."""
+        return self._two(lib.FIN_SHIFT)
+
+    @shift.setter
+    def shift(self, v: tuple[float, float]) -> None:
+        self._set(lib.FIN_SHIFT, v[0], v[1])
+
+    def animate(
+        self,
+        *,
+        opacity: float | None = None,
+        scale: float | None = None,
+        shift: tuple[float, float] | None = None,
+        position: tuple[float, float] | None = None,
+        size: tuple[float, float] | None = None,
+        min_size: tuple[float, float] | None = None,
+        seconds: float = 0.2,
+        ease: str = "out",
+        delay: float = 0.0,
+        times: int = 1,
+        back: bool = False,
+        on_done: Callable[[], None] | None = None,
+    ) -> None:
+        """Moves it there from where it is, in place of what moved the same of it before.
+
+        `ease` is linear, in, out, in_out, overshoot, bounce or spring. `times` 0 goes on until
+        another one for the same; with `back`, every second time goes backwards.
+        """
+        goals: list[tuple[int, float, float]] = []
+        if opacity is not None:
+            goals.append((lib.FIN_OPACITY, opacity, 0.0))
+        if scale is not None:
+            goals.append((lib.FIN_SCALE, scale, 0.0))
+        for what, to in (
+            (lib.FIN_SHIFT, shift),
+            (lib.FIN_POSITION, position),
+            (lib.FIN_SIZE, size),
+            (lib.FIN_MIN_SIZE, min_size),
+        ):
+            if to is not None:
+                goals.append((what, to[0], to[1]))
+        if len(goals) == 0:
+            raise ValueError("nothing is said that moves")
+        for i in range(len(goals)):
+            what, a, b = goals[i]
+            done = on_done if i == len(goals) - 1 else None
+            start(Animation(self.id, what, None, done), a, b, seconds, ease, delay, times, back)
+
+    def animate_with(
+        self,
+        step: Callable[[float], None],
+        seconds: float = 0.2,
+        ease: str = "out",
+        *,
+        delay: float = 0.0,
+        times: int = 1,
+        back: bool = False,
+        on_done: Callable[[], None] | None = None,
+    ) -> Animation:
+        """Calls `step` with the way from 0 to 1 before each frame, as long as the control is there."""
+        a = Animation(self.id, -1, step, on_done)
+        return start(a, 0.0, 0.0, seconds, ease, delay, times, back)
+
+    @property
     def z_index(self) -> int:
         return int(self._one(lib.FIN_Z))
 
@@ -1324,6 +1391,7 @@ def finlet_told(
 @ffi.def_extern()
 def finlet_destroyed(control: int, user: int) -> None:
     _own.pop(control, None)
+    forget_motions(control)
     c = controls.pop(control, None)
     if c is not None:
         c.on_destroyed()
