@@ -47,9 +47,7 @@ from finlet.bitmap import decode_bitmap as decode_bitmap
 from finlet.bitmap import load_bitmap as load_bitmap
 from finlet.bitmap import paste_bitmap as paste_bitmap
 from finlet.choices import Calendar as Calendar
-from finlet.choices import ComboBox as ComboBox
 from finlet.choices import DateField as DateField
-from finlet.choices import MenuButton as MenuButton
 from finlet.choices import PictureButton as PictureButton
 from finlet.colors import ColorField as ColorField
 from finlet.colors import ColorPicker as ColorPicker
@@ -106,9 +104,11 @@ from finlet.panes import TabPage as TabPage
 from finlet.panes import Tabs as Tabs
 from finlet.plot import Plot as Plot
 from finlet.plot import Series as Series
+from finlet.popup import ComboBox as ComboBox
 from finlet.popup import Dialog as Dialog
 from finlet.popup import Dropdown as Dropdown
 from finlet.popup import MenuBar as MenuBar
+from finlet.popup import MenuButton as MenuButton
 from finlet.popup import MenuItem as MenuItem
 from finlet.popup import message as message
 from finlet.popup import popup_menu as popup_menu

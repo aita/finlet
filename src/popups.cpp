@@ -1,6 +1,7 @@
 #include "finlet/popups.hpp"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 
 #include "finlet/form.hpp"
@@ -37,6 +38,11 @@ struct PopupState : Popups {
     Vector<ControlId> layers, dialogs;
     double key_time = -1.0;    // of the last key a menu took, or of a press that opened a list
     ControlId tip_owner, tip;
+    struct Tip {
+        ControlId control;
+        std::string text;
+    };
+    std::map<std::uint32_t, Tip> tips;    // of the controls that are no widgets, by their index
     std::uint64_t tip_timer = 0;
 
     /* Whether an "enter" is of a pointer that moved, not of a menu that came under it: only the
@@ -66,6 +72,12 @@ struct PopupState : Popups {
                 if (d->home() == window) d->cancel();
     }
 
+    /* The text for a control, or null. */
+    const std::string *tip_of(Control &c) const {
+        if (const Widget *w = Widget::of(&c)) return w->tooltip.empty() ? nullptr : &w->tooltip;
+        const auto at = tips.find(c.id().index);
+        return at == tips.end() || !(at->second.control == c.id()) ? nullptr : &at->second.text;
+    }
     void hide_tip();
     void show_tip();
 };
@@ -148,17 +160,18 @@ void Layer::open(WindowId window) {
     show_over(window);
 }
 
-Widget *Layer::popup(std::size_t i) const noexcept { return Widget::of(ui().tree().get(popups_[i].widget)); }
+Control *Layer::popup_control(std::size_t i) const noexcept { return ui().tree().get(popups_[i].widget); }
 
-basic::Vec2 Layer::wanted(Widget &popup) const {
-    MenuPanel *menu = popup.as<MenuPanel>();
-    return finlet::as<basic::Vec2>(menu ? menu->wanted() : popup->min_size());
+basic::Vec2 Layer::wanted(Control &popup) const {
+    Widget *w = Widget::of(&popup);
+    MenuPanel *menu = w ? w->as<MenuPanel>() : nullptr;
+    return finlet::as<basic::Vec2>(menu ? menu->wanted() : popup.min_size());
 }
 
-void Layer::put(Widget &popup, Rect anchor, bool beside) {
+void Layer::put(Control &popup, Rect anchor, bool beside) {
     const auto at = finlet::as<basic::Rect>(anchor);
     popups_.push_back({popup.id(), at, beside, 0, {}});
-    add_child(popup);
+    ui().tree().add_child(control(), popup);
     Platform *platform = ui().platform();
     if (inside_only || !platform || !platform->capabilities().popup_windows) return;
     basic::Vec2 size = wanted(popup);
@@ -178,10 +191,10 @@ void Layer::put(Widget &popup, Rect anchor, bool beside) {
     desc.rect = {x, y, size.x, size.y};
     const WindowId window = ui().open_window(desc);
     if (window == 0) return;
-    ui().tree().detach(popup.control());
-    popup->set_anchor(Anchor::full());
-    popup->set_style(style::radius, 0.0f);    // (the window has corners)
-    ui().router().add_root(popup.control(), window);
+    ui().tree().detach(popup);
+    popup.set_anchor(Anchor::full());
+    popup.set_style(style::radius, 0.0f);    // (the window has corners)
+    ui().router().add_root(popup, window);
     popups_.back().window = window;
     // (Wayland's compositor may have moved it, to keep it on the screen.)
     basic::Vec2 at_last;
@@ -213,7 +226,7 @@ void Layer::cut(std::size_t count) {
 void Layer::place(Rect content) {
     const auto room = finlet::as<basic::Rect>(content);
     for (const Popup &p : popups_) {
-        Widget *popup = Widget::of(ui().tree().get(p.widget));
+        Control *popup = ui().tree().get(p.widget);
         if (p.window != 0 || !popup) continue;
         const basic::Rect a = p.anchor;
         basic::Vec2 size = wanted(*popup);
@@ -227,8 +240,8 @@ void Layer::place(Rect content) {
             x = a.x;
             y = a.y + a.h + size.y <= room.h || a.y < size.y ? a.y + a.h : a.y - size.y;
         }
-        ui().tree().place(popup->control(), rect(std::max(0.0f, std::min(x, room.w - size.x)),
-                                                 std::max(0.0f, std::min(y, room.h - size.y)), size.x, size.y));
+        ui().tree().place(*popup, rect(std::max(0.0f, std::min(x, room.w - size.x)),
+                                       std::max(0.0f, std::min(y, room.h - size.y)), size.x, size.y));
     }
 }
 
@@ -262,6 +275,8 @@ void Layer::gone() {
     Vector<ControlId> &all = state_of(ui()).layers;
     if (auto at = find_id(all, id()); at != all.end()) all.erase(at);
 }
+
+void Layer::describe(Fields &f) { f.flag("inside_only", inside_only); }
 
 MenuLine::MenuLine(Ui &ui, MenuPanel &menu, MenuItemRef item)
     : Is(ui, LayoutKind::place, "MenuItem"), menu_(menu), item_(std::move(item)) {
@@ -670,6 +685,14 @@ void Dropdown::set_options(Vector<std::string> options) {
     options_ = std::move(options);
     mark();
 }
+void Dropdown::cut_options(std::size_t first) {
+    if (first < options_.size()) options_.resize(first);
+    mark();
+}
+void Dropdown::add_option(std::string_view text) {
+    options_.emplace_back(text);
+    mark();
+}
 std::string_view Dropdown::value() const noexcept {
     if (!typed_.empty()) return typed_;
     if (selected_ < 0 || static_cast<std::size_t>(selected_) >= options_.size()) return {};
@@ -731,7 +754,9 @@ void Dropdown::paint(Painter &p) {
 }
 void Dropdown::describe(Fields &f) {
     f.texts("options", options_);
-    f.whole("selected", selected_);
+    int chosen = selected_;
+    f.whole("selected", chosen);
+    if (chosen != selected_) set_selected(chosen);
     mark();
 }
 
@@ -739,22 +764,37 @@ void Dropdown::describe(Fields &f) {
 
 Dialog::Dialog(Ui &ui, std::string_view title, std::function<void()> cancelled)
     : Is(ui, LayoutKind::panel, "Shade"), on_cancel(std::move(cancelled)),
-      body_(&make<VBox>(ui, FlexOptions{.gap = 12.0f})),
+      column_(&make<VBox>(ui, FlexOptions{.gap = 16.0f})), body_(&make<VBox>(ui, FlexOptions{.gap = 12.0f})),
       buttons_(&make<HBox>(ui, FlexOptions{.gap = 8.0f, .justify = Justify::end})) {
     Panel &box = make<Panel>(ui);
     give_type(box, "Dialog");
-    VBox &column = make<VBox>(ui, FlexOptions{.gap = 16.0f});
-    if (!title.empty()) give_type(column.add<Label>(title), "Heading");
-    column.add_child(*body_);
-    column.add_child(*buttons_);
-    column->set_anchor(Anchor::full());
-    box.add_child(column);
+    set_title(title);
+    column_->add_child(*body_);
+    column_->add_child(*buttons_);
+    column_->control().set_anchor(Anchor::full());
+    box.add_child(*column_);
     Center &middle = add<Center>();
     middle->set_anchor(Anchor::full());
     middle.add_child(box);
     control().set_anchor(Anchor::full());
     control().set_modal(true);
     control().set_z(z_dialog);
+}
+
+void Dialog::set_title(std::string_view title) {
+    title_ = title;
+    if (heading_) heading_->control().set_visible(!title.empty());
+    if (!heading_ && !title.empty()) {
+        heading_ = &make<Label>(ui());
+        give_type(*heading_, "Heading");
+        column_->add_child(*heading_, 0);
+    }
+    if (heading_) heading_->set_text(title);
+}
+void Dialog::describe(Fields &f) {
+    std::string title = title_;
+    f.text("title", title);
+    if (title != title_) set_title(title);
 }
 
 void Dialog::open(WindowId window) {
@@ -860,6 +900,16 @@ Widget &toast(Ui &ui, std::string_view text, double seconds, WindowId window) {
     return root;
 }
 
+void set_tooltip(Ui &ui, Control &control, std::string_view text) {
+    if (Widget *w = Widget::of(&control)) {
+        w->tooltip = text;
+        return;
+    }
+    auto &tips = state_of(ui).tips;
+    if (text.empty()) tips.erase(control.id().index);
+    else tips[control.id().index] = {control.id(), std::string(text)};
+}
+
 void PopupState::hide_tip() {
     if (tip_timer) ui.cancel_after(std::exchange(tip_timer, 0));
     if (Control *c = ui.tree().get(std::exchange(tip, ControlId{}))) ui.tree().destroy(*c);
@@ -868,12 +918,12 @@ void PopupState::hide_tip() {
 void PopupState::show_tip() {
     tip_timer = 0;
     Control *owner = ui.tree().get(tip_owner);
-    Widget *w = Widget::of(owner);
-    if (!w || (owner->states() & state::held)) return;
+    const std::string *text = owner ? tip_of(*owner) : nullptr;
+    if (!text || (owner->states() & state::held)) return;
     const std::optional<WindowId> window = ui.router().window_of(*owner);
     if (!window) return;
     TipLayer &layer = make<TipLayer>(ui);
-    Panel &box = note(ui, w->tooltip);
+    Panel &box = note(ui, *text);
     const auto r = finlet::as<basic::Rect>(owner->window_rect());
     layer.show_over(*window);
     layer.put(box, rect(r.x, r.y, 0.0f, r.h + 6.0f));
@@ -883,7 +933,7 @@ void PopupState::show_tip() {
 /* Before each frame: the tooltip of what is under the mouse, after a moment. */
 void PopupState::frame() {
     Control *c = ui.router().hovered();
-    while (c && !(Widget::of(c) && !Widget::of(c)->tooltip.empty())) c = c->parent();
+    while (c && !tip_of(*c)) c = c->parent();
     if (c && (c->states() & state::held)) hide_tip();
     const ControlId now = c ? c->id() : ControlId{};
     if (now == tip_owner) return;

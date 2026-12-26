@@ -49,8 +49,7 @@ class ListView(RowsControl):
         """In `on_activate`, by a double click: where in the row it was; else below 0."""
         self.rows = Control(given=lib.fin_list_rows(self.id))
         """What the rows are drawn on: `rows.text_look("", states)` in a `draw_row`."""
-        self.children.append(self.rows)
-        controls[self.rows.id] = self.rows
+        self.take_part(self.rows)
         put_number(self.id, "row_height", row_height)
         put_number(self.id, "multiple", 1.0 if multiple else 0.0)
         put_number(self.id, "wrap", 1.0 if wrap else 0.0)

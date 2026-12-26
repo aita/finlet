@@ -403,6 +403,79 @@ TEST(c_api_lists) {
     fin_widget_callback(nullptr);
 }
 
+namespace {
+std::vector<int> pressed;
+}
+
+TEST(c_api_menus) {
+    Program p;
+    told.clear();
+    pressed.clear();
+    fin_widget_callback(on_told);
+    fin_menu_callback([](long long, int item) { pressed.push_back(item); });
+    const auto put_together = [] {
+        CHECK(fin_menu_add("One", "ctrl+o", 0, FIN_ITEM_CHECKED) == 0 && fin_menu_add("-", nullptr, 0, 0) == 1);
+        CHECK(fin_menu_add("No", nullptr, 1, 0) == -1 && fin_menu_add("Off", nullptr, 0, FIN_ITEM_OFF) == 2);
+        CHECK(fin_menu_add("More", nullptr, 0, FIN_ITEM_MENU) == 3 && fin_menu_add("Deep", nullptr, 1, 0) == 4);
+    };
+    const auto key = [](int k) {
+        fin_event e{};
+        e.kind = FIN_IN_KEY_DOWN;
+        e.key = k;
+        e.time = 1.0;
+        fin_test_send(&e);
+    };
+    const long long l = fin_widget_new("Layer", 0, 5);
+    CHECK(fin_popup_open(l, 0));
+    put_together();
+    CHECK(fin_layer_menu(l, 0, 0, 10, 10) && fin_layer_depth(l) == 1 && fin_layer_active(l) == 0);
+    CHECK(fin_layer_line(l, 0, 2) && !fin_layer_line(l, 0, 3) && !fin_layer_line(l, 1, 0) && !fin_layer_popup(l, 1));
+    for (int k : {fin_key("up"), fin_key("right")}) key(k);
+    CHECK(fin_layer_depth(l) == 2 && fin_layer_active(l) == 1 && fin_layer_window(l, 1) == 0);
+    key(fin_key("enter"));
+    CHECK(!fin_control_exists(l) && pressed == std::vector<int>{4} && told.size() == 1);
+
+    // One that the program puts together itself, in a window of its own on a small screen.
+    const long long other = fin_widget_new("Layer", 0, 0), box = fin_control_new(FIN_LAYOUT_PLACE, 0, 0);
+    fin_set(box, FIN_MIN_SIZE, 50, 300, 0, 0);
+    fin_test_screen(-50, -50, 800, 600);
+    fin_popup_open(other, 0);
+    CHECK(fin_layer_put(other, box, 5, 5, 0, 10, 0) && fin_layer_popup(other, 0) == box);
+    CHECK(fin_layer_window(other, 0) == 1 && fin_window_of(box) == 1 && fin_layer_place(other, 0).y == 15.0f);
+    CHECK(fin_layer_active(other) == -1 && fin_widget_do(other, "close", 0) && !fin_window_exists(1));
+
+    const long long bar = fin_widget_new("MenuBar", 0, 6), title = fin_menu_title(bar, "File");
+    CHECK(title && fin_menu_opened(bar) == -1 && !fin_menu_layer(bar));
+    fin_root_add(bar, 0);
+    put_together();
+    CHECK(fin_menu_give(bar, 0) && !fin_menu_give(bar, 1) && !fin_widget_do(bar, "open", 1));
+    CHECK(fin_widget_do(bar, "open", 0) && fin_menu_opened(bar) == 0 && fin_layer_depth(fin_menu_layer(bar)) == 1);
+    CHECK(fin_widget_do(fin_menu_layer(bar), "close", 0) && fin_menu_opened(bar) == -1);
+
+    const long long d = fin_widget_new("ComboBox", 0, 7);
+    fin_root_add(d, 0);
+    CHECK(fin_list_add(d, "a") && fin_list_add(d, "b") && fin_list_add(d, "c") && fin_list_cut(d, 2) && fin_list_changed(d, 0));
+    told.clear();
+    fin_widget_do(d, "choose", 2);
+    fin_widget_do(d, "choose", 1);
+    CHECK(fin_widget_get(d, "selected") == 1.0 && told.size() == 1);
+    CHECK(fin_widget_choose(d, "mine") && fin_widget_get(d, "selected") == -1.0 && told.size() == 2);
+    CHECK(std::string(fin_widget_text(d, "value")) == "mine");
+    fin_widget_set(d, "selected", 0);
+    fin_widget_set(d, "selected", -1);
+    CHECK(std::string(fin_widget_text(d, "value")).empty());
+
+    told.clear();
+    const long long asked = fin_widget_new("Dialog", 0, 8);
+    CHECK(fin_dialog_part(asked, FIN_DIALOG_BODY) && !fin_dialog_part(d, FIN_DIALOG_BODY));
+    CHECK(fin_widget_set_text(asked, "title", "Sure?") && fin_popup_open(asked, 0) && fin_widget_do(asked, "cancel", 0));
+    CHECK(told.size() == 1 && !fin_control_exists(asked) && !fin_popup_open(asked, 0));
+    const long long said = fin_toast("Saved", 1.0, 0);
+    CHECK(fin_control_exists(said) && fin_set_tooltip(d, "tip") && !fin_set_tooltip(0, "tip"));
+    fin_menu_callback(nullptr);
+    fin_widget_callback(nullptr);
+}
+
 TEST(c_api_widgets) {
     Program p;
     told.clear();

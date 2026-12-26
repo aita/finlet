@@ -4,7 +4,6 @@ from collections.abc import Callable
 
 import finlet as ui
 from finlet.control import CTRL, PRIMARY, SHIFT, Control
-from finlet.popup import MenuPanel
 
 CMD = CTRL | PRIMARY
 
@@ -36,7 +35,7 @@ def test_menu() -> None:
     layer = bar.layer
     assert layer is not None and bar.opened is file
     app.frame()
-    panel = layer.panels[0]
+    panel = layer.popup(0)
     assert panel.y >= file.window_rect[1] + file.height - 0.5 and panel.height > 40.0
     # Over the other title: its menu, with the pointer alone.
     x, y = middle(edit)
@@ -64,30 +63,31 @@ def test_popup_windows() -> None:
     items = [ui.MenuItem("One", lambda: heard.append("one"))]
     layer = ui.popup_menu(items, app.root, 10.0, 10.0)
     app.frame()
-    assert layer.popups == [-1] and layer.panels[0].window == 0  # it fits
+    assert layer.depth() == 1 and layer.popup_window(0) == 0  # it fits
+    assert layer.popup(0).window == 0
     layer.close()
     items.append(ui.MenuItem("More", items=more))
     items.extend([ui.MenuItem(f"Item {i}") for i in range(4)])
     layer = ui.popup_menu(items, app.root, 150.0, 60.0)
     app.frame()
-    n = layer.popups[0]
-    panel = layer.panels[0]
-    assert n > 0 and panel.window == n and layer.places[0] == (150.0, 60.0)
+    n = layer.popup_window(0)
+    panel = layer.popup(0)
+    assert n > 0 and panel.window == n and layer.popup_place(0) == (150.0, 60.0)
     assert app.triangles(n) > 0 and panel.x == 0.0 and panel.height > 100.0
     # The keys come to the menu's own window, and go on to the popup.
     app.key("down")
     app.key("down")
     app.key("right")
     app.frame()
-    assert layer.depth() == 2 and layer.popups[1] > 0
-    assert abs(layer.places[1][0] - 150.0 - panel.width) < 12.0
+    assert layer.depth() == 2 and layer.popup_window(1) > 0
+    assert abs(layer.popup_place(1)[0] - 150.0 - panel.width) < 12.0
     app.key("enter")
     app.frame()
     assert heard == ["more"] and not layer.alive and not panel.alive
     # A press in the popup, and one beside it.
     layer = ui.popup_menu(items, app.root, 150.0, 60.0)
     app.frame()
-    app.click(10.0, 12.0, window=layer.popups[0])
+    app.click(10.0, 12.0, window=layer.popup_window(0))
     assert heard == ["more", "one"] and not layer.alive
     layer = ui.popup_menu(items, app.root, 150.0, 60.0)
     app.click(5.0, 5.0)
@@ -95,7 +95,7 @@ def test_popup_windows() -> None:
     # Near the end of the screen it opens upwards and to the left.
     app.screen(0.0, -300.0, 200.0, 400.0)
     layer = ui.popup_menu(items, app.root, 190.0, 90.0)
-    x, y = layer.places[0]
+    x, y = layer.popup_place(0)
     assert x < 190.0 and y < 0.0
     layer.close()
     app.end()
@@ -118,24 +118,20 @@ def test_submenu_by_both() -> None:
     app.frame()
     layer = bar.layer
     assert layer is not None
-    panel = layer.panels[0]
-    assert isinstance(panel, MenuPanel)
-    x, y = middle(panel.lines[0])
+    x, y = middle(layer.line(0, 0))
     app.frame(1.0)
     app.pointer("move", x, y)
     app.frame()
     assert layer.depth() == 2
     app.key("right")
-    active = layer.active
-    assert layer.depth() == 2 and active is not None
-    assert active is layer.panels[1] and active.alive
+    assert layer.depth() == 2 and layer.active == 1
     app.key("down")
     # Back over the first menu, another submenu: the keys are the first one's again.
     app.frame(1.0)
-    x, y = middle(panel.lines[1])
+    x, y = middle(layer.line(0, 1))
     app.pointer("move", x, y)
     app.frame()
-    assert layer.depth() == 2 and layer.active is panel
+    assert layer.depth() == 2 and layer.active == 0
     app.key("right")
     app.key("enter")
     assert heard == ["three"] and bar.opened is None

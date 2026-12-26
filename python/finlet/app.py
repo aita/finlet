@@ -408,6 +408,7 @@ def connect() -> None:
     )
     lib.fin_widget_callback(lib.finlet_told)
     lib.fin_motion_callback(lib.finlet_moved)
+    lib.fin_menu_callback(lib.finlet_menu)
     lib.fin_list_callback(lib.finlet_ask_row, lib.finlet_draw_row)
 
 

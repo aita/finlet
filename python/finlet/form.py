@@ -7,7 +7,7 @@ from typing import Any, Final
 from _finlet import lib
 
 from finlet.bitmap import Bitmap, Canvas, Picture, bitmap_from_base64, decode_bitmap, load_bitmap
-from finlet.choices import Calendar, ComboBox, DateField, MenuButton, PictureButton
+from finlet.choices import Calendar, DateField, PictureButton
 from finlet.colors import ColorField, ColorPicker, ColorSwatch
 from finlet.control import (
     ALIGN_SELVES,
@@ -34,7 +34,7 @@ from finlet.docks import DockPanel, DockSpace
 from finlet.field import AngleField, DragNumber, NumberField, SpinBox, TextInput, VectorField
 from finlet.lists import ListView, TreeNode, TreeView
 from finlet.panes import Collapsing, InnerWindow, Split, TabPage, Tabs, ZoomView
-from finlet.popup import Dropdown, MenuBar, MenuItem
+from finlet.popup import ComboBox, Dropdown, MenuBar, MenuButton, MenuItem
 from finlet.rich import UNDERLINES, RichText, Span
 from finlet.widgets import (
     ArrowButton,

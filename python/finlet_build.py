@@ -179,19 +179,24 @@ double fin_widget_get(long long control, const char *field);
 const char *fin_widget_text(long long control, const char *field);
 /* Of a "Picture" or "PictureButton"; 0: none. */
 int fin_widget_set_bitmap(long long control, int bitmap);
-/* The choice of a "RadioButton"'s group, which it has alone: the program keeps those of several the same. */
+/* The choice of a "RadioButton"'s group, which it has alone: the program keeps those of several the same. Or a
+ * text of the user's own, for a "ComboBox". */
 int fin_widget_choose(long long control, const char *value);
 /* Does as the user would: "press", "toggle", "choose" (a number); in a field "submit", "undo", "redo",
  * "copy", "cut", "step" (so many steps) and "type" (into a number that is dragged); in a list "activate" (a
- * row), "up", "down", "page_up", "page_down", "home" and "end". 0: it did not. */
+ * row), "up", "down", "page_up", "page_down", "home" and "end"; in a "Dropdown" or "ComboBox" "choose" and "open";
+ * in a "MenuBar" "open" (a title) and "next" (1 or -1); a "Layer" or "Dialog" "close", and that one "cancel". 0: it did
+ * not. */
 int fin_widget_do(long long control, const char *what, double value);
 /* What a widget tells: it was pressed; an edit begins and ends; its value is another, in `a` (and `b`)
  * or `text`; a field's text was entered; a link was followed. Of a list: the choice is another (CHANGE, the
  * row in `a`), a double click or Enter on the row `a` (ACTIVATE; `b`: where the click was in it, else below 0),
  * a click on it (PICK), and it was dragged to the place `b` (MOVE). Of a tree: the user opened or closed the
- * node `a` (OPEN). */
+ * node `a` (OPEN). Of a "Dropdown" or "ComboBox": another is chosen (CHANGE; -1: a text of the user's own), and it
+ * is about to open (OPEN), as the title `a` of a "MenuBar" is. A "Layer" was closed, or a "Dialog" by Escape or with
+ * its window (CLOSED). */
 enum { FIN_TOLD_PRESS, FIN_TOLD_EDIT_BEGIN, FIN_TOLD_EDIT_END, FIN_TOLD_CHANGE, FIN_TOLD_SUBMIT, FIN_TOLD_LINK,
-       FIN_TOLD_ACTIVATE, FIN_TOLD_PICK, FIN_TOLD_MOVE, FIN_TOLD_OPEN };
+       FIN_TOLD_ACTIVATE, FIN_TOLD_PICK, FIN_TOLD_MOVE, FIN_TOLD_OPEN, FIN_TOLD_CLOSED };
 void fin_widget_callback(void (*told)(long long control, long long user, int what, double a, double b,
                                       const char *text));
 
@@ -219,7 +224,8 @@ const char *fin_rich_text(long long control);    /* all of it, without how it lo
 /* The rows of a "ListView" or a "TreeView" (its fields: "multiple", "row_height", "wrap", "follow"). First what
  * they are, from the row `first` on (0: all): fin_list_cut takes those out, then each is added, and
  * fin_list_changed says that this is done. The nodes of a tree come in the order in which an open tree
- * shows them, each `depth` deep, and have their number from that; a change is all of them again. */
+ * shows them, each `depth` deep, and have their number from that; a change is all of them again.
+ * The first three functions are also for what a "Dropdown" or a "ComboBox" has to choose from. */
 int fin_list_cut(long long control, int first);
 int fin_list_add(long long control, const char *text);
 int fin_tree_add(long long control, const char *text, int depth, int open);    /* its number, or -1 */
@@ -248,6 +254,39 @@ float fin_list_row_top(long long control, int row);
 long long fin_list_rows(long long control);    /* the control that all the rows are drawn on */
 int fin_tree_node(long long control, int row);    /* the number of the one in a row, or -1 */
 int fin_tree_open(long long control, int node, int open);
+
+/* ---- menus and what else opens ---- */
+
+/* A menu is put together item by item, each `depth` menus deep, under the last one before it that has
+ * FIN_ITEM_MENU. Each gets its number, from 0. A text of "-" is a line between items. Then it goes to
+ * the control that shows it: a "MenuButton", or a title of a "MenuBar" (by its place), or a "Layer"
+ * (fin_layer_menu). That one is told when an item is pressed. (A MenuBar here takes no keys: see
+ * fin_shortcut.) */
+enum { FIN_ITEM_CHECKED = 1, FIN_ITEM_OFF = 2, FIN_ITEM_MENU = 4 };
+int fin_menu_add(const char *text, const char *shortcut, int depth, int flags);    /* its number, or -1 */
+int fin_menu_give(long long control, int title);
+void fin_menu_callback(void (*pressed)(long long control, int item));    /* the control may be gone by then */
+long long fin_menu_title(long long bar, const char *text);    /* a new title: a control */
+int fin_menu_opened(long long bar);         /* the title whose menu is open, or -1 */
+long long fin_menu_layer(long long bar);    /* and the layer of that menu, or 0 */
+
+/* A "Layer" covers a window, and a press beside its popups closes it; a "Dialog" shades the window. */
+int fin_popup_open(long long control, int window);
+/* Puts a control, or the menu that was put together, below a rectangle of the window, or beside it. */
+int fin_layer_put(long long layer, long long control, float x, float y, float width, float height, int beside);
+int fin_layer_menu(long long layer, float x, float y, float width, float height);
+int fin_layer_depth(long long layer);    /* how many popups are open; then one of them: */
+long long fin_layer_popup(long long layer, int i);
+int fin_layer_window(long long layer, int i);    /* its own window, or 0 */
+fin_vec2 fin_layer_place(long long layer, int i);    /* and where that is, in the layer's window */
+long long fin_layer_line(long long layer, int i, int line);    /* an item of a menu, lines between not counted */
+int fin_layer_active(long long layer);    /* the menu that has the keys, or -1 */
+/* Where a dialog's content and its buttons go: controls to add to. Its "title" is a field. */
+enum { FIN_DIALOG_BODY, FIN_DIALOG_BUTTONS };
+long long fin_dialog_part(long long dialog, int part);
+/* A line at the bottom of a window that goes by itself; and what shows when the mouse rests on a control. */
+long long fin_toast(const char *text, double seconds, int window);
+int fin_set_tooltip(long long control, const char *text);
 
 /* ---- motion ---- */
 
@@ -441,6 +480,7 @@ extern "Python" {
     double finlet_ask_row(long long control, long long user, int what, int row, double width);
     void finlet_draw_row(long long control, long long user, int row, float x, float y, float width, float height,
                          long long states);
+    void finlet_menu(long long control, int item);
     void finlet_moved(long long motion, double way, int over);
 }
 """)

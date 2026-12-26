@@ -586,7 +586,9 @@ class Control:
         self.id = 0
         self.children: list[Control] = []
         self.payload: Any = None  # of a drag it started
-        self.tooltip = ""
+        self._tooltip = ""
+        self._part = given != 0
+        self.told_late = False  # it may be told something just after it was destroyed
         self.name = ""  # the program's own
         self.on_files: Callable[[list[str]], None] | None = None
         """Files that the user drops on it or on what is inside, from outside the program. While
@@ -634,6 +636,22 @@ class Control:
         """The same, before the one inside it sees it (CALL_CAPTURE)."""
         done: int = lib.fin_own_event(self.id)
         return done != 0
+
+    @property
+    def tooltip(self) -> str:
+        """What shows when the mouse rests on it, or on something inside it that has none."""
+        return self._tooltip
+
+    @tooltip.setter
+    def tooltip(self, text: str) -> None:
+        if text != self._tooltip:
+            self._tooltip = text
+            lib.fin_set_tooltip(self.id, text.encode())
+
+    def take_part(self, part: "Control") -> None:
+        """Keeps a control that the widget in C++ has inside it."""
+        self.children.append(part)
+        controls[part.id] = part
 
     def act(self, what: str, value: float) -> bool:
         """Has a widget in C++ do as the user would: "press", "toggle", "choose"."""
@@ -1234,6 +1252,8 @@ class Control:
 
 controls: dict[int, Control] = {}
 """The ones that Finlet may call: put into another or a window, and not destroyed."""
+gone: dict[int, Control] = {}
+"""Those with `told_late` that were destroyed since the last frame."""
 
 
 # ---- the containers ----
@@ -1275,8 +1295,13 @@ class Flex(Control):
         align: str = "stretch",
         justify: str = "start",
         wrap: bool = False,
+        kind: str = "",  # of a widget in C++, or a part of one: that has these already
+        given: int = 0,
     ) -> None:
-        super().__init__(type_name="Flex", layout=FLEX)
+        own = not kind and given == 0
+        super().__init__(type_name="Flex" if own else "", layout=FLEX, kind=kind, given=given)
+        if not own:
+            return
         setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
         setup(self.id, lib.FIN_DIRECTION, 1.0 if direction == "column" else 0.0)
         setup(self.id, lib.FIN_ALIGN, float(name_index(ALIGNS, align, "align")))
@@ -1294,8 +1319,12 @@ class HBox(Flex):
         align: str = "stretch",
         justify: str = "start",
         wrap: bool = False,
+        kind: str = "",
+        given: int = 0,
     ) -> None:
-        super().__init__("row", gap=gap, align=align, justify=justify, wrap=wrap)
+        super().__init__(
+            "row", gap=gap, align=align, justify=justify, wrap=wrap, kind=kind, given=given
+        )
 
 
 class VBox(Flex):
@@ -1306,8 +1335,12 @@ class VBox(Flex):
         align: str = "stretch",
         justify: str = "start",
         wrap: bool = False,
+        kind: str = "",
+        given: int = 0,
     ) -> None:
-        super().__init__("column", gap=gap, align=align, justify=justify, wrap=wrap)
+        super().__init__(
+            "column", gap=gap, align=align, justify=justify, wrap=wrap, kind=kind, given=given
+        )
 
 
 class Grid(Control):
@@ -1514,6 +1547,8 @@ def finlet_told(
     text: Annotated[ffi.CData, "const char *"],
 ) -> None:
     c = controls.get(control)
+    if c is None:
+        c = gone.get(control)
     if c is not None:
         c.told(what, a, b, ffi.string(text).decode())
 
@@ -1550,6 +1585,11 @@ def finlet_destroyed(control: int, user: int) -> None:
     forget_motions(control)
     c = controls.pop(control, None)
     if c is not None:
+        for part in c.children:
+            if part._part:  # (nobody else tells of these)
+                controls.pop(part.id, None)
+        if c.told_late:
+            gone[control] = c
         c.on_destroyed()
 
 

@@ -445,6 +445,21 @@ TEST(popups_tooltips) {
     b.destroy();
     p.frame(0.6);
     CHECK(!p.layer());
+    // A control that is no widget, too.
+    Control &plain_one = p.ui.tree().create();
+    plain_one.set_position(vec2(10, 60));
+    plain_one.set_size(vec2(40, 20));
+    p.ui.tree().add_child(p.root->control(), plain_one);
+    set_tooltip(p.ui, plain_one, "HH");
+    for (const bool there : {true, false}) {
+        p.move(20, 70);
+        p.frame();
+        p.frame(0.6);
+        CHECK(!!p.layer() == there);
+        p.move(300, 200);
+        p.frame();
+        set_tooltip(p.ui, plain_one, {});
+    }
 }
 
 TEST(popups_menu_button) {

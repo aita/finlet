@@ -72,7 +72,8 @@ public:
     /* Shows it. Then `put` the popups. */
     void open(WindowId window = 0);
     /* A popup below a rectangle of the window, or beside it (a submenu), where there is room. */
-    void put(Widget &popup, Rect anchor, bool beside = false);
+    void put(Control &popup, Rect anchor, bool beside = false);
+    void put(Widget &popup, Rect anchor, bool beside = false) { put(popup.control(), anchor, beside); }
     void close();
 
     /* The window it was opened in. */
@@ -80,7 +81,8 @@ public:
     /* How many popups are open; one of them; the window of its own that it has, or 0; and where
        that is, in the layer's window. */
     std::size_t depth() const noexcept { return popups_.size(); }
-    Widget *popup(std::size_t i) const noexcept;
+    Control *popup_control(std::size_t i) const noexcept;
+    Widget *popup(std::size_t i) const noexcept { return Widget::of(popup_control(i)); }
     WindowId popup_window(std::size_t i) const noexcept { return popups_[i].window; }
     Vec2 popup_place(std::size_t i) const noexcept { return finlet::as<Vec2>(popups_[i].place); }
     /* Closes the popups after the first `count`. */
@@ -95,6 +97,7 @@ public:
     bool on_event(const ControlEvent &e) override;
     void paint(Painter &) override {}
     void gone() override;
+    void describe(Fields &f) override;
 
 protected:
     /* `open` without the focus. */
@@ -109,7 +112,7 @@ private:
         WindowId window = 0;
         basic::Vec2 place;
     };
-    basic::Vec2 wanted(Widget &popup) const;
+    basic::Vec2 wanted(Control &popup) const;
     Vector<Popup> popups_;
     ControlId active_, before_;
     WindowId home_ = 0;
@@ -246,6 +249,9 @@ public:
     std::function<void(int)> on_change;
     const Vector<std::string> &options() const noexcept { return options_; }
     void set_options(Vector<std::string> options);
+    /* The same in steps: takes out those from the place `first` on; puts one last. */
+    void cut_options(std::size_t first);
+    void add_option(std::string_view text);
     /* Which is chosen; -1: none. */
     int selected() const noexcept { return selected_; }
     void set_selected(int i) {
@@ -281,6 +287,7 @@ public:
     explicit Dialog(Ui &ui, std::string_view title = {}, std::function<void()> on_cancel = {});
 
     std::function<void()> on_cancel;
+    void set_title(std::string_view title);
     VBox &body() const noexcept { return *body_; }
     HBox &buttons() const noexcept { return *buttons_; }
     void open(WindowId window = 0);
@@ -293,10 +300,13 @@ public:
 
     bool on_event(const ControlEvent &e) override;
     void gone() override;
+    void describe(Fields &f) override;
 
 private:
-    VBox *body_;
+    std::string title_;
+    VBox *column_, *body_;
     HBox *buttons_;
+    Label *heading_ = nullptr;
     ControlId before_;
     WindowId home_ = 0;
 };
@@ -307,6 +317,9 @@ Dialog &message(Ui &ui, std::string_view text, std::string_view title = {}, cons
                 std::function<void(int)> on_answer = {}, WindowId window = 0);
 
 // ---- toasts and tooltips ----
+
+/* The tooltip of any control, also of one that is no Widget; "": none. */
+void set_tooltip(Ui &ui, Control &control, std::string_view text);
 
 /* A line at the bottom of the window that goes by itself. */
 Widget &toast(Ui &ui, std::string_view text, double seconds = 2.5, WindowId window = 0);

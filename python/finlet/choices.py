@@ -1,4 +1,4 @@
-"""Things to choose from: ComboBox with a search, MenuButton and PictureButton, dates."""
+"""PictureButton, and dates to choose from."""
 
 import math
 from collections.abc import Callable
@@ -12,134 +12,14 @@ from finlet.control import (
     Control,
     Painter,
     UIEvent,
-    VBox,
     get_number,
     no_calls,
     put_number,
     setup,
     state_mask,
 )
-from finlet.field import TextInput
-from finlet.lists import ListView
-from finlet.popup import Dropdown, Layer, MenuItem, open_menu
+from finlet.popup import Layer
 from finlet.widgets import Button, draw_arrow
-
-
-class ComboSearch(TextInput):
-    """The field over a ComboBox's list: what is typed there chooses among the lines."""
-
-    def __init__(self, combo: "ComboBox", layer: Layer, rows: ListView) -> None:
-        super().__init__(placeholder="…")
-        self.combo = combo
-        self.layer = layer
-        self.list = rows
-        self.found: list[int] = []  # the choice that each line is
-
-    def changed(self) -> None:
-        super().changed()
-        self.look()
-
-    def look(self) -> None:
-        """Lists the choices that have the text in them."""
-        wanted = self.text.lower()
-        choices = self.combo.choices
-        self.found = [i for i in range(len(choices)) if wanted in choices[i].lower()]
-        self.list.items = [choices[i] for i in self.found]
-        self.list.selected = 0 if self.found else -1
-        self.list.scroll_to(0.0, 0.0)
-        self.list.refresh()
-
-    def take(self, line: int) -> None:
-        combo = self.combo
-        text = self.text
-        i = self.found[line] if 0 <= line < len(self.found) else -1
-        self.layer.close()
-        if i >= 0:
-            combo.choose(i)
-        elif combo.free and text:
-            combo.type_in(text)
-
-    def submitted(self) -> None:
-        self.take(self.list.selected)
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "key" and e.key in ("up", "down", "page_up", "page_down"):
-            return self.list.step(e.key)
-        return super().ui_event(e)
-
-
-class ComboBox(Dropdown):
-    """A Dropdown whose list has a search field. With `free` the user may enter a text that is not
-    in it: then `selected` is -1, and `value` that text."""
-
-    def __init__(
-        self,
-        options: list[str],
-        selected: int = -1,
-        on_change: Callable[[int], None] | None = None,
-        *,
-        free: bool = False,
-        rows: int = 10,
-    ) -> None:
-        super().__init__(options, selected, on_change)
-        self.free = free
-        self.rows = rows  # how many of the list show at once, at most
-
-    def type_in(self, text: str) -> None:
-        """Takes a text of the user's own."""
-        self.selected = -1
-        self.typed = text
-        on_change = self.on_change
-        if on_change is not None:
-            on_change(-1)
-
-    def open(self) -> None:
-        layer = Layer()
-        rows = ListView()
-        search = ComboSearch(self, layer, rows)
-        rows.on_select = None
-        box = VBox(gap=4.0)
-        box.set_type("MenuPanel")
-        box.takes_mouse = True
-        shown = float(max(1, min(self.rows, len(self.choices))))
-        rows.options(min_height=shown * rows.row_height + 8.0)
-        rows.on_pick = search.take
-        box.add(search, rows)
-        search.look()
-        if self.selected >= 0:
-            rows.selected = self.selected
-        x, y, w, h = self.window_rect
-        layer.inside_only = True  # (a window of its own would not get what is typed)
-        layer.open(max(self.window, 0))
-        layer.put(box, x, y, w, h + 2.0)
-        search.grab_focus()
-
-
-class MenuButton(Button):
-    """A button that opens a menu."""
-
-    def __init__(self, text: str, items: list[MenuItem]) -> None:
-        super().__init__(text)
-        self.items = items
-
-    def press(self) -> None:
-        super().press()
-        x, y, w, h = self.window_rect
-        open_menu(self.items, max(self.window, 0), x, y, 0.0, h + 2.0)
-
-    def content_size(self, width: float) -> tuple[float, float]:
-        look = self.text_look()
-        return look.width(self.text) + look.size * 1.1 + 1.0, look.line_height
-
-    def draw(self, p: Painter) -> None:
-        w, h = self.width, self.height
-        p.box(self, "", 0.0, 0.0, w, h)
-        p.focus_ring(self, 0.0, 0.0, w, h)
-        x, y, cw, ch = self.content_rect
-        look = self.text_look()
-        s = look.size
-        p.text_box(self.text, x, y, max(cw - s * 1.1, 0.0), ch, look, overflow="ellipsis")
-        draw_arrow(p, "down", x + cw - s * 0.35, y + ch * 0.5, s * 0.3, look.color)
 
 
 class PictureButton(Button):
@@ -388,8 +268,7 @@ class DateField(Control):
         layer = Layer()
         days = _DateList(self, layer)
         x, y, w, h = self.window_rect
-        layer.inside_only = True  # (for the keys)
-        layer.open(max(self.window, 0))
+        layer.open(max(self.window, 0), inside_only=True)  # (for the keys)
         layer.put(days, x, y, 0.0, h + 2.0)
         days.grab_focus()
 

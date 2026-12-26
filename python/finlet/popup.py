@@ -1,4 +1,4 @@
-"""What shows over the rest: menus, dropdowns, dialogs, tooltips and toasts.
+"""What shows over the rest: menus, dropdowns, dialogs, tooltips and toasts. Finlet's own in C++.
 
 Each lives inside its window, in a root control over the others. A menu's and a dialog's root is
 modal: nothing behind it gets input until it closes. A menu or a tooltip that would not fit into the
@@ -6,218 +6,90 @@ window gets one of its own, where the system has such windows; the root stays, a
 """
 
 from collections.abc import Callable
-from typing import Final
 
 from _finlet import ffi, lib
 
-from finlet.app import Timer, Window, after, closed_hooks, end_hooks, hooks, left_hooks
+from finlet.app import Window, end_hooks, hooks
 from finlet.control import (
-    CALL_ARRANGE,
-    CALL_USUAL,
-    CUSTOM,
-    Center,
     Control,
     HBox,
-    Painter,
-    Panel,
-    Scroll,
     Shortcut,
-    UIEvent,
     VBox,
-    adopt,
     controls,
-    give_type,
-    setup,
+    gone,
+    get_number,
+    get_text,
+    no_calls,
+    put_number,
+    put_text,
 )
-from finlet.widgets import Button, Label, Separator
-
-Z_POPUP: Final = 1000
-Z_DIALOG: Final = 900
-Z_TOAST: Final = 1500
-Z_TIP: Final = 2000
+from finlet.widgets import Button, Label
 
 
 class Layer(Control):
     """A modal root over a window, that places popups; a press beside them closes it."""
 
-    def __init__(self, on_closed: Callable[[], None] | None = None) -> None:
-        super().__init__(layout=CUSTOM, calls=CALL_USUAL | CALL_ARRANGE)
+    def __init__(self, on_closed: Callable[[], None] | None = None, *, given: int = 0) -> None:
+        super().__init__(kind="Layer", given=given)
         self.on_closed = on_closed
-        self.anchors: list[tuple[float, float, float, float]] = []
-        self.beside: list[bool] = []
-        self.panels: list[Control] = []
-        self.popups: list[int] = []  # the window of each panel that has its own, or -1
-        self.places: list[tuple[float, float]] = []  # of those windows, in this one
-        self.active: MenuPanel | None = None  # the one that gets the keys
-        self.before: Control | None = None  # what had the focus
-        self.home = -1  # the window it was opened in
-        self.inside_only = False  # no popup gets a window of its own
-        setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
-        setup(self.id, lib.FIN_MODAL, 1.0)
-        setup(self.id, lib.FIN_Z, float(Z_POPUP))
-        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
+        self.told_late = True
+        if given == 0:
+            no_calls(self.id)
 
-    def open(self, window: int) -> None:
-        """Shows it. Then `put` the popups."""
-        self.before = controls.get(lib.fin_focused(window))
-        self.home = window
-        self.show_in(window)
-        _layers.append(self)
+    def open(self, window: int, inside_only: bool = False) -> None:
+        """Shows it. Then `put` the popups. With `inside_only` none gets a window of its own (which
+        would not get what is typed)."""
+        controls[self.id] = self
+        put_number(self.id, "inside_only", 1.0 if inside_only else 0.0)
+        lib.fin_popup_open(self.id, window)
 
-    def put(
-        self, panel: Control, x: float, y: float, width: float, height: float, beside: bool = False
+    def put(self, popup: Control, x: float, y: float, width: float, height: float) -> None:
+        """A popup below a rectangle of the window, or above it where there is more room."""
+        controls[popup.id] = popup
+        lib.fin_layer_put(self.id, popup.id, x, y, width, height, 0)
+
+    def put_menu(
+        self, items: "list[MenuItem]", x: float, y: float, width: float, height: float
     ) -> None:
-        """A popup below a rectangle of the window, or beside it (a submenu), where there is room."""
-        self.panels.append(panel)
-        self.anchors.append((x, y, width, height))
-        self.beside.append(beside)
-        self.popups.append(-1)
-        self.places.append((0.0, 0.0))
-        self.add_child(panel)
-        w, h = panel.wanted() if isinstance(panel, MenuPanel) else panel.min_size
-        if self.inside_only:
-            return
-        size = lib.fin_window_size(self.window)
-        room_x: float = size.x
-        room_y: float = size.y
-        w = w if beside else max(w, width)
-        px = x + width if beside else x
-        py = y if beside else y + height
-        if lib.fin_can_popup() == 0 or (px + w <= room_x and py + h <= room_y):
-            return
-        area = lib.fin_window_work_area(self.window)
-        ax: float = area.a
-        ay: float = area.b
-        aw: float = area.c
-        ah: float = area.d
-        w = min(w, aw)
-        h = min(h, ah)
-        if beside and px + w > ax + aw and x - w >= ax:
-            px = x - w
-        if not beside and py + h > ay + ah and y - h >= ay:
-            py = y - h
-        px = max(ax, min(px, ax + aw - w))
-        py = max(ay, min(py, ay + ah - h))
-        n: int = lib.fin_window_open(b"", px, py, w, h, self.window, lib.FIN_WINDOW_POPUP)
-        if n == 0:
-            return
-        panel.remove()
-        panel.set_anchor("full")
-        panel.set_number("radius", 0.0)  # (the window has corners)
-        panel.show_in(n)
-        self.popups[-1] = n
-        # (Wayland's compositor may have moved it, to keep it on the screen.)
-        at = ffi.new("fin_vec2 *")
-        moved = lib.fin_window_map(n, self.window, at) != 0
-        self.places[-1] = (at.x, at.y) if moved else (px, py)
-
-    def place_of(self, level: int, inside: Control) -> tuple[float, float, float, float]:
-        """Where something in a popup is, in the layer's window."""
-        x, y, w, h = inside.window_rect
-        px, py = self.places[level]
-        return x + px, y + py, w, h
-
-    def turn_to(self, panel: "MenuPanel") -> None:
-        """Gives a menu the keys."""
-        self.active = panel
-        self.grab_focus()
-
-    def depth(self) -> int:
-        """How many popups are open."""
-        return len(self.panels)
-
-    def panel_at(self, i: int) -> Control:
-        return self.panels[i]
-
-    def cut(self, count: int) -> None:
-        """Closes the popups after the first `count`."""
-        while len(self.panels) > count:
-            self.panels.pop().destroy()
-            n = self.popups.pop()
-            if n >= 0:
-                lib.fin_window_close(n)
-            self.places.pop()
-            self.anchors.pop()
-            self.beside.pop()
-
-    def arrange(self, x: float, y: float, width: float, height: float) -> None:
-        for i in range(len(self.panels)):
-            panel = self.panels[i]
-            if self.popups[i] >= 0:
-                continue
-            ax, ay, aw, ah = self.anchors[i]
-            w, h = panel.wanted() if isinstance(panel, MenuPanel) else panel.min_size
-            w = min(w, width)
-            h = min(h, height)
-            if self.beside[i]:
-                px = ax + aw if ax + aw + w <= width or ax < w else ax - w
-                py = ay
-            else:
-                w = max(w, min(aw, width))
-                px = ax
-                py = ay + ah if ay + ah + h <= height or ay < h else ay - h
-            panel.place_at(max(0.0, min(px, width - w)), max(0.0, min(py, height - h)), w, h)
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "down" and e.target is self:
-            self.close()
-            return True
-        if e.kind == "dismiss":
-            self.close()
-            return True
-        active = self.active
-        if (e.kind == "key" or e.kind == "confirm") and e.target is self and active is not None:
-            return active.ui_event(e)
-        return False
-
-    def draw(self, p: Painter) -> None:
-        pass
-
-    def on_destroyed(self) -> None:
-        for i in range(len(self.popups)):
-            if self.popups[i] >= 0:
-                self.panels[i].destroy()
-                lib.fin_window_close(self.popups[i])
-        self.popups = []
-        if self in _layers:
-            _layers.remove(self)
+        _send(self.id, items)
+        lib.fin_layer_menu(self.id, x, y, width, height)
 
     def close(self) -> None:
-        if not self.alive:
-            return
-        before = self.before
-        self.destroy()
-        if before is not None and before.alive:
-            before.grab_focus()
+        lib.fin_widget_do(self.id, b"close", 0.0)
+
+    def depth(self) -> int:
+        """How many popups are open: a menu, and the ones that opened from it."""
+        n: int = lib.fin_layer_depth(self.id)
+        return n
+
+    def popup(self, i: int) -> Control:
+        """One of them; with `line`, an item of a menu (the lines between are not counted)."""
+        return Control(given=lib.fin_layer_popup(self.id, i))
+
+    def line(self, i: int, line: int) -> Control:
+        return Control(given=lib.fin_layer_line(self.id, i, line))
+
+    def popup_window(self, i: int) -> int:
+        """The window of its own that a popup has, or 0; and where that is, in the layer's."""
+        n: int = lib.fin_layer_window(self.id, i)
+        return n
+
+    def popup_place(self, i: int) -> tuple[float, float]:
+        at = lib.fin_layer_place(self.id, i)
+        x: float = at.x
+        y: float = at.y
+        return x, y
+
+    @property
+    def active(self) -> int:
+        """Which menu has the keys; -1: none."""
+        i: int = lib.fin_layer_active(self.id)
+        return i
+
+    def told(self, what: int, a: float, b: float, text: str) -> None:
         on_closed = self.on_closed
-        if on_closed is not None:
+        if what == lib.FIN_TOLD_CLOSED and on_closed is not None:
             on_closed()
-
-
-_layers: list[Layer] = []  # the open ones
-
-
-def _left(window: int) -> None:
-    """The user turned to another window or program: a menu in a window of its own goes."""
-    for layer in list(_layers):
-        if layer.home == window and any(n >= 0 for n in layer.popups):
-            layer.close()
-
-
-left_hooks.append(_left)
-
-
-def _closed(window: int) -> None:
-    """A window is gone, and what was open in it: as if the user had closed that."""
-    for layer in list(_layers):
-        if layer.home == window:
-            layer.close()
-    for d in list(_dialogs):
-        if d.home == window:
-            d.cancel()
-
-
-closed_hooks.append(_closed)
 
 
 # ---- menus ----
@@ -271,183 +143,40 @@ def shortcut_text(keys: str) -> str:
     return "+".join([k.upper() if len(k) == 1 else k[:1].upper() + k[1:] for k in keys.split("+")])
 
 
-_key_time: list[float] = [-1.0]  # of the last key a menu took, or of a press that opened a list
+_menus: dict[int, list[MenuItem]] = {}
+"""What each control showed last, by the numbers that the items have in C++."""
 
 
-def pointer_moved(e: UIEvent) -> bool:
-    """Whether an "enter" is of a pointer that moved, not of a menu that came under it: only the
-    first may take the place of what the keys chose. (The second has the time of the last move.)"""
-    return e.time > _key_time[0]
+def _send(control: int, items: list[MenuItem]) -> None:
+    """The items as they are now, for `control` to show."""
+    for old in list(_menus):
+        if lib.fin_control_exists(old) == 0:
+            del _menus[old]
+    numbered: list[MenuItem] = []
+    _send_items(items, 0, numbered)
+    _menus[control] = numbered
 
 
-class MenuLine(Control):
-    """An item, as it is shown."""
-
-    def __init__(self, menu: "MenuPanel", item: MenuItem) -> None:
-        super().__init__(type_name="MenuItem")
-        self.menu = menu
-        self.item = item
-        setup(self.id, lib.FIN_DISABLED, 0.0 if item.enabled else 1.0)
-
-    def content_size(self, width: float) -> tuple[float, float]:
-        look = self.text_look()
-        w, h = look.measure(self.item.text)
-        gap = self.style_number("gap", 8.0)
-        mark = look.size + gap
-        if self.item.shortcut:
-            w += 3.0 * gap + self.text_look("shortcut").width(shortcut_text(self.item.shortcut))
-        if self.item.items is not None:
-            w += mark
-        return w + mark, h
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "enter":
-            if pointer_moved(e):
-                self.menu.point(self)
-            return True
-        if e.kind == "down":
-            return True
-        if e.kind == "up":  # (also of a press that began on the title)
-            return True
-        if e.kind == "click":
-            self.menu.choose(self)
-            return True
-        return False
-
-    def draw(self, p: Painter) -> None:
-        super().draw(p)
-        x, y, w, h = self.content_rect
-        look = self.text_look()
-        gap = self.style_number("gap", 8.0)
-        mark = look.size + gap
-        if self.item.checked:
-            s = look.size
-            top = y + (h - s) * 0.5
-            points = [
-                (x + s * 0.1, top + s * 0.5),
-                (x + s * 0.38, top + s * 0.78),
-                (x + s * 0.88, top + s * 0.22),
-            ]
-            p.lines(points, 1.6, look.color)
-        p.text_box(self.item.text, x + mark, y, max(w - mark, 0.0), h, look)
-        if self.item.shortcut:
-            p.text_box(
-                shortcut_text(self.item.shortcut), x, y, w, h, self.text_look("shortcut"), "right"
-            )
-        if self.item.items is not None:
-            cx = x + w - 4.0
-            cy = y + h * 0.5
-            p.shape([(cx - 2.0, cy - 4.0), (cx + 3.0, cy), (cx - 2.0, cy + 4.0)], look.color)
+def _send_items(items: list[MenuItem], depth: int, numbered: list[MenuItem]) -> None:
+    for item in items:
+        item.refresh()
+        more = item.items
+        flags: int = lib.FIN_ITEM_CHECKED if item.checked else 0
+        if not item.enabled:
+            flags |= lib.FIN_ITEM_OFF
+        if more is not None:
+            flags |= lib.FIN_ITEM_MENU
+        lib.fin_menu_add(item.text.encode(), item.shortcut.encode(), depth, flags)
+        numbered.append(item)
+        if more is not None:
+            _send_items(more, depth + 1, numbered)
 
 
-class MenuPanel(Control):
-    """A menu that is open. It scrolls when the window is too low."""
-
-    def __init__(self, layer: Layer, items: list[MenuItem], level: int) -> None:
-        super().__init__(type_name="MenuPanel", layout=1)
-        self.layer = layer
-        self.level = level
-        self.lines: list[MenuLine] = []
-        self.current: MenuLine | None = None
-        column = VBox()
-        self.column = column
-        self.view = Scroll(column)
-        self.view.focusable = False
-        for item in items:
-            item.refresh()
-            if item.is_separator:
-                column.add_child(Separator())
-            else:
-                line = MenuLine(self, item)
-                self.lines.append(line)
-                column.add_child(line)
-        self.view.set_anchor("full")
-        adopt(self.id, self.children, self.view)
-
-    def wanted(self) -> tuple[float, float]:
-        """Its size with all its lines. (A Scroll asks for nothing where it can scroll.)"""
-        w, h = self.min_size
-        return w, h + self.column.min_size[1]
-
-    def point(self, line: MenuLine, open_it: bool = True) -> None:
-        """Makes an item the current one; one with items opens them."""
-        if self.current is line and self.layer.depth() == self.level + 1 + (
-            1 if line.item.items is not None else 0
-        ):
-            return
-        before = self.current
-        if before is not None:
-            before.set_state("current", False)
-        self.current = line
-        line.set_state("current", True)
-        self.view.reveal(line)
-        self.layer.cut(self.level + 1)
-        if open_it:
-            self.open_items(line)
-        self.layer.turn_to(self)  # (not one that was cut)
-
-    def open_items(self, line: MenuLine) -> None:
-        items = line.item.items
-        if items is not None and line.item.enabled:
-            x, y, w, h = self.layer.place_of(self.level, line)
-            sub = MenuPanel(self.layer, items, self.level + 1)
-            self.layer.put(sub, x, y - 5.0, w, h, True)
-
-    def choose(self, line: MenuLine) -> None:
-        if not line.item.enabled:
-            return
-        if line.item.items is not None:
-            self.point(line)
-            return
-        item = line.item
-        self.layer.close()
-        item.run()
-
-    def step(self, by: int) -> None:
-        n = len(self.lines)
-        if n == 0:
-            return
-        at = -1 if by > 0 else n
-        for i in range(n):
-            if self.lines[i] is self.current:
-                at = i
-        for _k in range(n):
-            at = (at + by) % n
-            if self.lines[at].item.enabled:
-                self.point(self.lines[at], False)
-                return
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "down" or e.kind == "click" or e.kind == "up":
-            return True
-        current = self.current
-        if e.kind == "confirm" and current is not None:
-            self.choose(current)
-            return True
-        if e.kind == "key":
-            _key_time[0] = e.time
-            if e.key == "down" or e.key == "up":
-                self.step(1 if e.key == "down" else -1)
-                return True
-            if e.key == "enter" or e.key == "space":
-                return False  # (confirm)
-            if e.key == "right" and current is not None and current.item.items is not None:
-                if self.layer.depth() == self.level + 1:  # (the pointer may have opened them)
-                    self.open_items(current)
-                if self.layer.depth() == self.level + 1:
-                    return True
-                panel = self.layer.panel_at(self.level + 1)
-                if isinstance(panel, MenuPanel):
-                    self.layer.turn_to(panel)
-                    panel.step(1)
-                return True
-            if e.key == "left" and self.level > 0:
-                parent = self.layer.panel_at(self.level - 1)
-                if isinstance(parent, MenuPanel):
-                    self.layer.turn_to(parent)
-                self.layer.cut(self.level)
-                return True
-        return False
+@ffi.def_extern()
+def finlet_menu(control: int, item: int) -> None:
+    items = _menus.get(control)
+    if items is not None and item < len(items):
+        items[item].run()
 
 
 def popup_menu(
@@ -458,112 +187,48 @@ def popup_menu(
     on_closed: Callable[[], None] | None = None,
 ) -> Layer:
     """Opens a menu at a point of a control: popup_menu(items, self, e.x, e.y)."""
-    window = max(owner.window, 0)
-    wx, wy = owner.to_window(x, y)
-    return open_menu(items, window, wx, wy, 0.0, 0.0, on_closed)
-
-
-def open_menu(
-    items: list[MenuItem],
-    window: int,
-    x: float,
-    y: float,
-    width: float,
-    height: float,
-    on_closed: Callable[[], None] | None = None,
-) -> Layer:
     layer = Layer(on_closed)
-    panel = MenuPanel(layer, items, 0)
-    layer.open(window)
-    layer.put(panel, x, y, width, height)
-    layer.turn_to(panel)
+    wx, wy = owner.to_window(x, y)
+    layer.open(max(owner.window, 0))
+    layer.put_menu(items, wx, wy, 0.0, 0.0)
     return layer
+
+
+class MenuButton(Button):
+    """A button that opens a menu."""
+
+    def __init__(self, text: str, items: list[MenuItem]) -> None:
+        super().__init__(text, kind="MenuButton")
+        self.items = items
+        if type(self) is MenuButton:
+            no_calls(self.id)
+
+    def told(self, what: int, a: float, b: float, text: str) -> None:
+        super().told(what, a, b, text)
+        if what == lib.FIN_TOLD_PRESS:
+            _send(self.id, self.items)
+            lib.fin_menu_give(self.id, 0)
 
 
 class MenuTitle(Control):
     """A word in a MenuBar."""
 
     def __init__(self, bar: "MenuBar", text: str, items: list[MenuItem]) -> None:
-        super().__init__(type_name="MenuTitle")
-        self.bar = bar
+        super().__init__(given=lib.fin_menu_title(bar.id, text.encode()))
         self.text = text
         self.items = items
         self.on_open: Callable[[], None] | None = None
         """Before it opens: to set what is checked and enabled."""
-
-    def content_size(self, width: float) -> tuple[float, float]:
-        return self.text_look().measure(self.text)
-
-    def draw(self, p: Painter) -> None:
-        super().draw(p)
-        x, y, w, h = self.content_rect
-        p.text_box(self.text, x, y, w, h, self.text_look(), "center")
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "down" and e.button == "left":
-            self.bar.open_title(self)
-            return True
-        return False
-
-
-class TitleSpot(Control):
-    """Stands over a title while a menu is open: the pointer there opens that title's."""
-
-    def __init__(self, title: MenuTitle, layer: Layer) -> None:
-        super().__init__()
-        self.title = title
-        self.layer = layer
-
-    def draw(self, p: Painter) -> None:
-        pass
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "enter":
-            title = self.title
-            bar = title.bar
-            if pointer_moved(e) and bar.opened is not title:
-                bar.open_title(title)
-            return True
-        if e.kind == "down":
-            self.layer.close()
-            return True
-        return False
-
-
-class MenuLayer(Layer):
-    """The open menu of a MenuBar, with the bar's titles still in reach."""
-
-    def __init__(self, bar: "MenuBar", on_closed: Callable[[], None]) -> None:
-        super().__init__(on_closed)
-        self.bar = bar
-        self.spots: list[TitleSpot] = []
-
-    def arrange(self, x: float, y: float, width: float, height: float) -> None:
-        super().arrange(x, y, width, height)
-        for s in self.spots:
-            sx, sy, sw, sh = s.title.window_rect
-            s.place_at(sx, sy, sw, sh)
-
-    def ui_event(self, e: UIEvent) -> bool:
-        if super().ui_event(e):
-            return True
-        if e.kind == "key" and (e.key == "left" or e.key == "right"):
-            self.bar.open_next(1 if e.key == "right" else -1)
-            return True
-        return False
 
 
 class MenuBar(HBox):
     """The menus along the top of a window. Its items' shortcuts work while it is there."""
 
     def __init__(self) -> None:
-        super().__init__(gap=0.0)
+        super().__init__(kind="MenuBar")
         self.titles: list[MenuTitle] = []
         self.shortcuts: list[Shortcut] = []
-        self.opened: MenuTitle | None = None
-        self.layer: Layer | None = None
-        give_type(self.id, "MenuBar")
-        setup(self.id, lib.FIN_TAKES_POINTER, 1.0)
+        no_calls(self.id)
 
     def add_menu(
         self, text: str, items: list[MenuItem], on_open: Callable[[], None] | None = None
@@ -571,7 +236,7 @@ class MenuBar(HBox):
         title = MenuTitle(self, text, items)
         title.on_open = on_open
         self.titles.append(title)
-        self.add_child(title)
+        self.take_part(title)
         self._listen(title, items)
         return title
 
@@ -587,40 +252,30 @@ class MenuBar(HBox):
         for s in self.shortcuts:
             s.remove()
 
+    @property
+    def opened(self) -> MenuTitle | None:
+        """The title whose menu is open, and the layer of that menu."""
+        i: int = lib.fin_menu_opened(self.id)
+        return self.titles[i] if i >= 0 else None
+
+    @property
+    def layer(self) -> Layer | None:
+        n: int = lib.fin_menu_layer(self.id)
+        return Layer(given=n) if n != 0 else None
+
     def open_title(self, title: MenuTitle) -> None:
-        old = self.layer
-        if old is not None:
-            old.close()
-        on_open = title.on_open
-        if on_open is not None:
-            on_open()
-        window = max(self.window, 0)
-        layer = MenuLayer(self, self._closed)
-        for t in self.titles:
-            spot = TitleSpot(t, layer)
-            layer.spots.append(spot)
-            layer.add_child(spot)
-        x, y, w, h = title.window_rect
-        panel = MenuPanel(layer, title.items, 0)
-        layer.open(window)
-        layer.put(panel, x, y, 0.0, h)
-        layer.turn_to(panel)
-        self.layer = layer
-        self.opened = title
-        title.set_state("checked", True)
-
-    def open_next(self, by: int) -> None:
         for i in range(len(self.titles)):
-            if self.titles[i] is self.opened:
-                self.open_title(self.titles[(i + by) % len(self.titles)])
-                return
+            if self.titles[i] is title:
+                self.act("open", float(i))
 
-    def _closed(self) -> None:
-        opened = self.opened
-        if opened is not None and opened.alive:
-            opened.set_state("checked", False)
-        self.opened = None
-        self.layer = None
+    def told(self, what: int, a: float, b: float, text: str) -> None:
+        if what == lib.FIN_TOLD_OPEN:
+            title = self.titles[int(a)]
+            on_open = title.on_open
+            if on_open is not None:
+                on_open()
+            _send(self.id, title.items)
+            lib.fin_menu_give(self.id, int(a))
 
 
 def _runner(title: MenuTitle, item: MenuItem) -> Callable[[], None]:
@@ -637,85 +292,128 @@ class Dropdown(Control):
     """One of several, chosen from a list that opens."""
 
     def __init__(
-        self, options: list[str], selected: int = 0, on_change: Callable[[int], None] | None = None
+        self,
+        options: list[str],
+        selected: int = 0,
+        on_change: Callable[[int], None] | None = None,
+        *,
+        kind: str = "Dropdown",
     ) -> None:
-        super().__init__(type_name="Dropdown")
-        self.choices = options
-        self.typed = ""  # a text that is none of them, where one may be entered
-        self._selected = selected
+        super().__init__(kind=kind)
+        self._choices = options
+        self._sent: list[str] = []
         self.on_change = on_change
-        setup(self.id, lib.FIN_FOCUSABLE, 1.0)
+        self._send()
+        put_number(self.id, "selected", float(selected))
+        if type(self) is Dropdown:
+            no_calls(self.id)
+
+    def _send(self) -> None:
+        """What there is to choose from, if that changed."""
+        if self._sent != self._choices:
+            self._sent = list(self._choices)
+            lib.fin_list_cut(self.id, 0)
+            for text in self._sent:
+                lib.fin_list_add(self.id, text.encode())
+
+    @property
+    def choices(self) -> list[str]:
+        """What there is to choose from. It looks at a changed list when it opens; or give it one."""
+        return self._choices
+
+    @choices.setter
+    def choices(self, value: list[str]) -> None:
+        self._choices = value
+        self._send()
 
     @property
     def selected(self) -> int:
         """Which is chosen; -1: none."""
-        return self._selected
+        return int(get_number(self.id, "selected"))
 
     @selected.setter
     def selected(self, i: int) -> None:
         """The program's: `on_change` does not hear it."""
-        self._selected = i
-        self.typed = ""
+        put_number(self.id, "selected", float(i))
 
     @property
     def value(self) -> str:
         """The text of what is chosen, or typed."""
-        if self.typed:
-            return self.typed
-        return self.choices[self.selected] if 0 <= self.selected < len(self.choices) else ""
+        i = self.selected
+        return self._choices[i] if 0 <= i < len(self._choices) else ""
 
     def choose(self, i: int) -> None:
         """As the user does it."""
-        if i != self.selected and 0 <= i < len(self.choices):
-            self.selected = i
-            on_change = self.on_change
-            if on_change is not None:
-                on_change(i)
-
-    def content_size(self, width: float) -> tuple[float, float]:
-        look = self.text_look()
-        w = 0.0
-        for o in self.choices:
-            w = max(w, look.width(o))
-        return w + look.size * 1.5, look.line_height
+        self._send()
+        self.act("choose", float(i))
 
     def open(self) -> None:
-        items: list[MenuItem] = []
-        for i in range(len(self.choices)):
-            items.append(MenuItem(self.choices[i], _chooser(self, i), checked=i == self.selected))
-        x, y, w, h = self.window_rect
-        layer = open_menu(items, max(self.window, 0), x, y, w, h + 2.0)
-        panel = layer.panels[0]
-        if isinstance(panel, MenuPanel) and 0 <= self.selected < len(panel.lines):
-            panel.point(panel.lines[self.selected])
+        self.act("open", 0.0)
 
-    def ui_event(self, e: UIEvent) -> bool:
-        if (e.kind == "down" and e.button == "left") or e.kind == "confirm":
-            _key_time[0] = e.time  # (what is chosen stays marked until the pointer moves)
-            self.open()
-            return True
-        if e.kind == "key" and (e.key == "up" or e.key == "down"):
-            self.choose(self.selected + (1 if e.key == "down" else -1))
-            return True
-        return e.kind == "click" or e.kind == "up"
-
-    def draw(self, p: Painter) -> None:
-        super().draw(p)
-        x, y, w, h = self.content_rect
-        look = self.text_look()
-        s = look.size
-        p.text_box(self.value, x, y, max(w - s * 1.2, 0.0), h, look, overflow="ellipsis")
-        cx = x + w - s * 0.4
-        cy = y + h * 0.5
-        points = [(cx - s * 0.3, cy - s * 0.15), (cx + s * 0.3, cy - s * 0.15), (cx, cy + s * 0.2)]
-        p.shape(points, self.style_color("background", look.color, "marker"))
+    def told(self, what: int, a: float, b: float, text: str) -> None:
+        if what == lib.FIN_TOLD_OPEN:
+            self._send()
+        elif what == lib.FIN_TOLD_CHANGE:
+            on_change = self.on_change
+            if on_change is not None:
+                on_change(int(a))
 
 
-def _chooser(box: Dropdown, i: int) -> Callable[[], None]:
-    def run() -> None:
-        box.choose(i)
+class ComboBox(Dropdown):
+    """A Dropdown whose list has a search field. With `free` the user may enter a text that is not
+    in it: then `selected` is -1, `value` that text, and `on_change` gets -1."""
 
-    return run
+    def __init__(
+        self,
+        options: list[str],
+        selected: int = -1,
+        on_change: Callable[[int], None] | None = None,
+        *,
+        free: bool = False,
+        rows: int = 10,
+    ) -> None:
+        super().__init__(options, selected, on_change, kind="ComboBox")
+        self.free = free
+        self.rows = rows
+        if type(self) is ComboBox:
+            no_calls(self.id)
+
+    @property
+    def free(self) -> bool:
+        return get_number(self.id, "free") != 0.0
+
+    @free.setter
+    def free(self, value: bool) -> None:
+        put_number(self.id, "free", 1.0 if value else 0.0)
+
+    @property
+    def rows(self) -> int:
+        """How many of the list show at once, at most."""
+        return int(get_number(self.id, "rows"))
+
+    @rows.setter
+    def rows(self, value: int) -> None:
+        put_number(self.id, "rows", float(value))
+
+    @property
+    def typed(self) -> str:
+        """The text of the user's own; the program's does not reach `on_change`."""
+        return get_text(self.id, "value")
+
+    @typed.setter
+    def typed(self, text: str) -> None:
+        self.selected = -1
+        put_text(self.id, "value", text)
+
+    @property
+    def value(self) -> str:
+        i = self.selected
+        return self._choices[i] if 0 <= i < len(self._choices) else self.typed
+
+    def type_in(self, text: str) -> None:
+        """Takes a text of the user's own, as the user does it."""
+        controls[self.id] = self
+        lib.fin_widget_choose(self.id, text.encode())
 
 
 # ---- dialogs ----
@@ -726,56 +424,27 @@ class Dialog(Control):
     its buttons into `buttons`."""
 
     def __init__(self, title: str = "", *, on_cancel: Callable[[], None] | None = None) -> None:
-        super().__init__(type_name="Shade", layout=1)
+        super().__init__(kind="Dialog")
         self.on_cancel = on_cancel
-        self.before: Control | None = None
-        self.home = -1  # the window it was opened in
-        self.box = Panel()
-        self.body = VBox(gap=12.0)
-        self.buttons = HBox(gap=8.0, justify="end")
-        self.box.set_type("Dialog")
-        column = VBox(gap=16.0)
-        if title:
-            heading = Label(title)
-            heading.set_type("Heading")
-            column.add_child(heading)
-        column.add(self.body, self.buttons)
-        self.box.add_child(column.options(anchor="full"))
-        middle = Center().options(anchor="full")
-        middle.add_child(self.box)
-        adopt(self.id, self.children, middle)
-        setup(self.id, lib.FIN_ANCHOR, 0.0, 0.0, 1.0, 1.0)
-        setup(self.id, lib.FIN_MODAL, 1.0)
-        setup(self.id, lib.FIN_Z, float(Z_DIALOG))
+        self.told_late = True
+        self.body = VBox(given=lib.fin_dialog_part(self.id, lib.FIN_DIALOG_BODY))
+        self.buttons = HBox(given=lib.fin_dialog_part(self.id, lib.FIN_DIALOG_BUTTONS))
+        put_text(self.id, "title", title)
+        self.take_part(self.body)
+        self.take_part(self.buttons)
+        if type(self) is Dialog:
+            no_calls(self.id)
 
     def open(self, window: Window | None = None) -> None:
-        n = window.number if window is not None else 0
-        self.before = controls.get(lib.fin_focused(n))
-        self.home = n
-        self.show_in(n)
-        _dialogs.append(self)
-        lib.fin_focus_next(n, 0)
-
-    def on_destroyed(self) -> None:
-        if self in _dialogs:
-            _dialogs.remove(self)
+        controls[self.id] = self
+        lib.fin_popup_open(self.id, window.number if window is not None else 0)
 
     def cancel(self) -> None:
         """Closes it as Escape does."""
-        if not self.alive:
-            return
-        self.close()
-        on_cancel = self.on_cancel
-        if on_cancel is not None:
-            on_cancel()
+        self.act("cancel", 0.0)
 
     def close(self) -> None:
-        if not self.alive:
-            return
-        before = self.before
-        self.destroy()
-        if before is not None and before.alive:
-            before.grab_focus()
+        self.act("close", 0.0)
 
     def add_button(
         self, text: str, action: Callable[[], None] | None = None, *, primary: bool = False
@@ -792,14 +461,10 @@ class Dialog(Control):
         self.buttons.add_child(b)
         return b
 
-    def ui_event(self, e: UIEvent) -> bool:
-        if e.kind == "dismiss":
-            self.cancel()
-            return True
-        return e.kind == "down"
-
-
-_dialogs: list[Dialog] = []  # the open ones
+    def told(self, what: int, a: float, b: float, text: str) -> None:
+        on_cancel = self.on_cancel
+        if what == lib.FIN_TOLD_CLOSED and on_cancel is not None:
+            on_cancel()
 
 
 def message(
@@ -838,98 +503,20 @@ def _answer(on_answer: Callable[[int], None] | None, i: int) -> Callable[[], Non
     return run
 
 
-# ---- toasts and tooltips ----
-
-
 def toast(text: str, seconds: float = 2.5, window: Window | None = None) -> Control:
     """A line at the bottom of the window that goes by itself."""
     n = window.number if window is not None else 0
-    root = Center().options(anchor="bottom_wide", z_index=Z_TOAST)
-    root.set_offset(0.0, -64.0, 0.0, -16.0)
-    box = Panel()
-    box.set_type("Tooltip")
-    box.takes_mouse = False
-    box.add_child(Label(text).options(anchor="full"))
-    root.add_child(box)
-    root.show_in(n)
-    after(seconds, root.destroy)
-    return root
+    return Control(given=lib.fin_toast(text.encode(), seconds, n))
 
 
-class Tips:
-    """The tooltip that shows, or is about to."""
-
-    def __init__(self) -> None:
-        self.owner: Control | None = None
-        self.shown: Control | None = None
-        self.timer: Timer | None = None
-
-
-_tips: list[Tips] = [Tips()]
-
-
-def _hide_tip(t: Tips) -> None:
-    timer = t.timer
-    if timer is not None:
-        timer.stop()
-        t.timer = None
-    shown = t.shown
-    if shown is not None:
-        shown.destroy()
-        t.shown = None
-
-
-def _show_tip() -> None:
-    t = _tips[0]
-    owner = t.owner
-    t.timer = None
-    if owner is None or not owner.alive or owner.window < 0 or owner.held:
-        return
-    layer = TipLayer()
-    box = Panel()
-    box.set_type("Tooltip")
-    box.takes_mouse = False
-    box.add_child(Label(owner.tooltip).options(anchor="full"))
-    x, y, w, h = owner.window_rect
-    layer.show_in(owner.window)
-    layer.put(box, x, y, 0.0, h + 6.0)
-    t.shown = layer
-
-
-class TipLayer(Layer):
-    def __init__(self) -> None:
-        super().__init__()
-        setup(self.id, lib.FIN_MODAL, 0.0)
-        setup(self.id, lib.FIN_TAKES_POINTER, 0.0)
-        setup(self.id, lib.FIN_FOCUSABLE, 0.0)
-        setup(self.id, lib.FIN_Z, float(Z_TIP))
-
-
-def follow_tips() -> None:
-    """Before each frame: the tooltip of what is under the mouse, after a moment."""
-    t = _tips[0]
-    c: Control | None = controls.get(lib.fin_hovered(0))
-    while c is not None and not c.tooltip:
-        c = c.parent
-    if c is not None and c.held:
-        _hide_tip(t)
-    if c is t.owner:
-        return
-    quick = t.shown is not None
-    _hide_tip(t)
-    t.owner = c
-    if c is not None:
-        t.timer = after(0.1 if quick else 0.5, _show_tip)
-
-
-hooks.append(follow_tips)
+def _forget() -> None:
+    gone.clear()
 
 
 def _ended() -> None:
-    _layers.clear()
-    _dialogs.clear()
-    _tips[0] = Tips()
-    _key_time[0] = -1.0  # (another program's clock starts anew)
+    gone.clear()
+    _menus.clear()
 
 
+hooks.append(_forget)
 end_hooks.append(_ended)

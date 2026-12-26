@@ -2,7 +2,6 @@
 
 import finlet as ui
 from finlet.control import CTRL, PRIMARY, SHIFT
-from finlet.popup import MenuPanel
 
 CMD = CTRL | PRIMARY
 
@@ -60,10 +59,8 @@ def test_action_shows_everywhere() -> None:
     app.click_on(title)
     layer = bar.layer
     assert layer is not None
-    panel = layer.panels[0]
-    assert isinstance(panel, MenuPanel)
-    assert panel.lines[0].disabled and panel.lines[1].item.checked
-    app.click_on(panel.lines[1])
+    assert layer.line(0, 0).disabled and show.checked
+    app.click_on(layer.line(0, 1))
     assert heard[-1] == "grid" and not grid_button.checked and bar.layer is None
     # A button that is gone is forgotten.
     save_button.destroy()

@@ -317,8 +317,8 @@ class ColorField(ColorSwatch):
         box.set_padding(10.0, 10.0, 10.0, 10.0)
         box.add_child(ColorPicker(self.color, changed, alpha=self.alpha))
         x, y, w, h = self.window_rect
-        layer.put(box, x, y, 0.0, h + 4.0)
         layer.open(max(self.window, 0))
+        layer.put(box, x, y, 0.0, h + 4.0)
         return layer
 
     def ui_event(self, e: UIEvent) -> bool:

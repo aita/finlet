@@ -16,10 +16,12 @@
 #include <variant>
 
 #include "embed.hpp"
+#include "finlet/choices.hpp"
 #include "finlet/fields.hpp"
 #include "finlet/form.hpp"
 #include "finlet/inspect.hpp"
 #include "finlet/lists.hpp"
+#include "finlet/popups.hpp"
 #include "finlet/rich.hpp"
 #include "finlet/scroll.hpp"
 #include "finlet/theme.hpp"
@@ -214,6 +216,7 @@ public:
     void set_flags(int flags) noexcept { flags_ = flags; }
     void picked(int row) const { tell(FIN_TOLD_PICK, row); }
     void moved_row(int from, int to) const { tell(FIN_TOLD_MOVE, from, to); }
+    void opens(int which) const { tell(FIN_TOLD_OPEN, which); }
     void followed(const std::string &link) const { tell(FIN_TOLD_LINK, 0.0, 0.0, link.c_str()); }
 
 protected:
@@ -290,6 +293,18 @@ public:
     static int number_of(const TreeNodeRef &n) { return n && n->data ? *std::static_pointer_cast<int>(n->data) : -1; }
 };
 
+/* A Dropdown whose program may say what there is to choose from when it opens. */
+template <class D>
+class ChoiceScript : public D {
+public:
+    explicit ChoiceScript(Ui &ui) : D(ui) {}
+    std::function<void()> before_open;
+    void open() override {
+        if (before_open) before_open();
+        if (this->alive()) D::open();
+    }
+};
+
 template <class W>
 class Scripted final : public W, public Script {
 public:
@@ -316,6 +331,12 @@ public:
             this->on_open = [this](const TreeNodeRef &n) {
                 if (const int i = TreeScript::number_of(n); i >= 0) tell(FIN_TOLD_OPEN, i, n->open ? 1.0 : 0.0);
             };
+        if constexpr (std::is_base_of_v<Dropdown, W>) {
+            this->on_change = [this](int i) { tell(FIN_TOLD_CHANGE, i); };
+            this->before_open = [this] { tell(FIN_TOLD_OPEN); };
+        }
+        if constexpr (std::is_base_of_v<Layer, W>) this->on_closed = [this] { tell(FIN_TOLD_CLOSED); };
+        if constexpr (std::is_base_of_v<Dialog, W>) this->on_cancel = [this] { tell(FIN_TOLD_CLOSED); };
         if constexpr (std::is_base_of_v<NumberField, W>) this->on_value = [this](double v) { tell(FIN_TOLD_CHANGE, v); };
         if constexpr (std::is_base_of_v<RadioButton, W>)
             this->group()->on_change = [this](const std::string &v) { tell(FIN_TOLD_CHANGE, 0.0, 0.0, v.c_str()); };
@@ -424,6 +445,78 @@ struct Pictures final : ThemeImages {
     bool find(std::string_view name, TextureId &texture, Vec2 &size) override;
 };
 
+/* The system of a test: one screen, if the test has given it one, and a clipboard. */
+class TestSystem final : public Platform {
+public:
+    Ui *ui = nullptr;
+    std::optional<basic::Rect> screen;
+    std::map<WindowId, basic::Vec2> places;    // of the windows, from window 0
+
+    void answer() {
+        for (const Event &e : std::exchange(answers_, {})) ui->handle(e);
+    }
+
+    PlatformCapabilities capabilities() const override {
+        return {.windows = screen.has_value(), .popup_windows = screen.has_value(), .position_windows = screen.has_value()};
+    }
+    void request_clipboard_text(WindowId window) override { answer_later(EventType::clipboard_text, window, text_); }
+    void set_clipboard_text(std::string_view text) override {
+        text_ = text;
+        image_.clear();
+    }
+    bool request_clipboard_image(WindowId window) override {
+        answer_later(EventType::clipboard_image, window, image_);
+        return true;
+    }
+    bool set_clipboard_image(const ClipboardImage &image) override {
+        image_ = image.png;
+        text_.clear();
+        return true;
+    }
+    void set_cursor(WindowId, Cursor) override {}
+    void start_text_input(WindowId, TextInputKind, basic::Rect) override {}
+    void stop_text_input(WindowId) override {}
+    basic::Rect work_area(WindowId window) override {
+        const basic::Vec2 at = places[window];
+        if (screen) return {screen->x - at.x, screen->y - at.y, screen->w, screen->h};
+        const auto size = as<basic::Vec2>(ui->window_size(window));
+        return {0.0f, 0.0f, size.x, size.y};
+    }
+    bool map_point(WindowId from, WindowId to, basic::Vec2 &at) override {
+        const basic::Vec2 a = places[from], b = places[to];
+        at = {at.x + a.x - b.x, at.y + a.y - b.y};
+        return true;
+    }
+    WindowId create_window(const WindowDesc &desc) override {
+        WindowId w = 1;
+        while (ui->has_window(w)) ++w;
+        const basic::Vec2 from = places[desc.parent];
+        places[w] = {from.x + desc.rect.x, from.y + desc.rect.y};
+        return w;
+    }
+    void destroy_window(WindowId window) override { places.erase(window); }
+    void set_window_rect(WindowId window, basic::Rect r) override {
+        if (window == 0) return;
+        places[window] = {r.x, r.y};
+        ui->set_window(window, vec2(r.w, r.h), 1.0f);
+    }
+    void set_window_title(WindowId, std::string_view) override {}
+    void focus_window(WindowId) override {}
+    bool open_url(std::string_view) override { return false; }
+    void wake() override {}
+
+private:
+    void answer_later(EventType type, WindowId window, const std::string &text) {
+        Event e;
+        e.type = type;
+        e.window = window;
+        e.text = text;
+        answers_.push_back(std::move(e));
+    }
+    std::string text_, image_;
+    Vector<Event> answers_;
+};
+
 /* The program. */
 struct Context {
     std::map<int, std::unique_ptr<Bridge>> bridges;    // (they outlive the tree)
@@ -434,12 +527,11 @@ struct Context {
     AppBridge delegate;
     std::unique_ptr<App> app;
 #endif
+    TestSystem test;
     std::unique_ptr<Ui> own;
     Ui *ui = nullptr;
     double time = 0.0;
     bool ended = false;    // fin_end was called in a callback: what runs now goes on without the scripts
-    std::optional<basic::Rect> screen;    // of a test
-    std::map<WindowId, Vec2> places;      // of a test's windows, from window 0
     // What an engine's Ui must not keep when the scripts end: it calls what is above.
     std::set<Id> controls;
     std::map<Id, Script *> scripts;
@@ -554,6 +646,15 @@ StateMask states_of(const Control &c, long long states) noexcept {
     return states < 0 ? c.states() : static_cast<StateMask>(states);
 }
 WindowId window_of(int w) noexcept { return static_cast<WindowId>(w); }
+/* What windows the program may have. (An engine's Ui has the engine's.) */
+PlatformCapabilities windows_of() {
+    Platform *p = ui() ? ui()->platform() : nullptr;
+    bool own = p && context->own;
+#if defined(FINLET_C_APP)
+    own = own || (p && context->app);
+#endif
+    return own ? p->capabilities() : PlatformCapabilities{};
+}
 
 template <class E>
 bool to_enum(float v, int count, E &out) noexcept {
@@ -685,7 +786,8 @@ int fin_open_test(float width, float height, float scale) {
     finish_end();
     if (context) return 0;
     context = std::make_unique<Context>();
-    context->own = std::make_unique<Ui>();
+    context->own = std::make_unique<Ui>(&context->test);
+    context->test.ui = context->own.get();
     start(*context->own);
     ui()->set_window(0, vec2(width, height), scale);
     return 1;
@@ -781,6 +883,7 @@ int fin_test_send(const fin_event *e) {
 int fin_test_frame(double now) {
     if (!ui() || !context->own) return 0;
     context->time = now;
+    context->test.answer();
     call_app(FIN_APP_FRAME, 0);
     if (ui()) ui()->frame(now);
     finish_end();
@@ -797,64 +900,29 @@ int fin_test_triangles(int window) {
 }
 
 void fin_test_screen(float x, float y, float width, float height) {
-    if (context && context->own) context->screen = basic::Rect{x, y, width, height};
+    if (context && context->own) context->test.screen = basic::Rect{x, y, width, height};
 }
 
 // ---- windows ----
 
-int fin_can_popup(void) {
-    if (!ui()) return 0;
-#if defined(FINLET_C_APP)
-    if (context->app) return context->app->system()->capabilities().popup_windows;
-#endif
-    return context->own && context->screen;
-}
-int fin_can_open(void) {
-    if (!ui()) return 0;
-#if defined(FINLET_C_APP)
-    if (context->app) return context->app->system()->capabilities().windows;
-#endif
-    return context->own && context->screen;
-}
+int fin_can_popup(void) { return windows_of().popup_windows; }
+int fin_can_open(void) { return windows_of().windows; }
 int fin_can_place(void) {
-    if (!ui()) return 0;
-#if defined(FINLET_C_APP)
-    if (context->app) {
-        const PlatformCapabilities can = context->app->system()->capabilities();
-        return can.windows && can.position_windows;
-    }
-#endif
-    return context->own && context->screen;
+    const PlatformCapabilities can = windows_of();
+    return can.windows && can.position_windows;
 }
 int fin_window_map(int from, int to, fin_vec2 *at) {
     if (!at || !fin_window_exists(from) || !fin_window_exists(to)) return 0;
-#if defined(FINLET_C_APP)
-    if (context->app) {
-        basic::Vec2 p{at->x, at->y};
-        if (!context->app->system()->map_point(window_of(from), window_of(to), p)) return 0;
-        *at = {p.x, p.y};
-        return 1;
-    }
-#endif
     if (from == to) return 1;
-    if (!context->own) return 0;
-    const Vec2 a = context->places[window_of(from)], b = context->places[window_of(to)];
-    *at = {at->x + a.x - b.x, at->y + a.y - b.y};
+    basic::Vec2 p{at->x, at->y};
+    if (!ui()->platform() || !ui()->platform()->map_point(window_of(from), window_of(to), p)) return 0;
+    *at = {p.x, p.y};
     return 1;
 }
 fin_four fin_window_work_area(int window) {
     if (!fin_window_exists(window)) return {};
-#if defined(FINLET_C_APP)
-    if (context->app) return four(as<Rect>(context->app->system()->work_area(window_of(window))));
-#endif
-    if (context->screen) {
-        Rect r = as<Rect>(*context->screen);
-        const Vec2 at = context->places[window_of(window)];
-        r.x -= at.x;
-        r.y -= at.y;
-        return four(r);
-    }
-    fin_vec2 size = fin_window_size(window);
+    if (ui()->platform()) return four(as<Rect>(ui()->platform()->work_area(window_of(window))));
+    const fin_vec2 size = fin_window_size(window);
     return {0.0f, 0.0f, size.x, size.y};
 }
 int fin_window_open([[maybe_unused]] const char *title, float x, float y, float width, float height,
@@ -876,12 +944,10 @@ int fin_window_open([[maybe_unused]] const char *title, float x, float y, float 
     }
 #endif
     if (!context->own) return 0;
-    WindowId w = 1;    // for a test
-    while (ui()->has_window(w)) ++w;
-    ui()->set_window(w, vec2(width, height), 1.0f);
-    const Vec2 from = context->places[window_of(std::max(parent, 0))];
-    context->places[w] = vec2(from.x + x, from.y + y);
-    return static_cast<int>(w);
+    WindowDesc desc;    // for a test
+    desc.rect = {x, y, width, height};
+    desc.parent = window_of(std::max(parent, 0));
+    return static_cast<int>(ui()->open_window(desc));
 }
 int fin_window_close(int window) {
     if (!fin_window_exists(window)) return 0;
@@ -892,8 +958,7 @@ int fin_window_close(int window) {
     }
 #endif
     if (!context->own) return 0;
-    ui()->forget_window(window_of(window));
-    context->places.erase(window_of(window));
+    ui()->close_window(window_of(window));
     call_app(FIN_APP_CLOSED, window);
     finish_end();
     return 1;
@@ -903,13 +968,7 @@ void fin_window_title(int window, const char *title) {
     if (fin_window_exists(window) && ui()->platform()) ui()->platform()->set_window_title(window_of(window), view(title));
 }
 void fin_window_place(int window, float x, float y, float width, float height) {
-    if (!fin_window_exists(window)) return;
-    if (ui()->platform()) {
-        ui()->platform()->set_window_rect(window_of(window), {x, y, width, height});
-    } else if (context->own && window > 0) {
-        context->places[window_of(window)] = vec2(x, y);
-        ui()->set_window(window_of(window), vec2(width, height), 1.0f);
-    }
+    if (fin_window_exists(window) && ui()->platform()) ui()->platform()->set_window_rect(window_of(window), {x, y, width, height});
 }
 void fin_window_focus(int window) {
     if (fin_window_exists(window) && ui()->platform()) ui()->platform()->focus_window(window_of(window));
@@ -1141,13 +1200,177 @@ Id fin_widget_new(const char *kind, int flags, Id user) {
     if (!ui()) return 0;
     return make_script<Label, Bullet, Button, Link, Selectable, ArrowButton, PictureButton, Checkbox, Toggle, RadioButton,
                        Slider, RangeSlider, ProgressBar, Spinner, Separator, Picture, RichText, TextInput, NumberField, SpinBox,
-                       DragNumber, AngleField, ListScript<ListView>, TreeScript>(view(kind), flags, user);
+                       DragNumber, AngleField, ListScript<ListView>, TreeScript, Layer, MenuButton, MenuBar,
+                       ChoiceScript<Dropdown>, ChoiceScript<ComboBox>, Dialog>(view(kind), flags, user);
 }
 int fin_widget_calls(Id control, int flags) {
     Script *s = script_of(control);
     if (s) s->set_flags(flags);
     return s != nullptr;
 }
+// ---- menus and what else opens ----
+
+namespace {
+
+void (*item_pressed)(Id, int) = nullptr;
+/* The items that are being put together, and those of the next level inside each other. */
+struct NewMenu {
+    Menu items;
+    int count = 0;
+} new_menu;
+
+Layer *layer_of(Id id) {
+    Widget *w = widget_of(id);
+    return w ? w->as<Layer>() : nullptr;
+}
+/* A layer's popup, if it has one there. */
+Layer *layer_with(Id id, int i) {
+    Layer *l = layer_of(id);
+    return l && i >= 0 && static_cast<std::size_t>(i) < l->depth() ? l : nullptr;
+}
+MenuPanel *panel_of(Id id, int i) {
+    Layer *l = layer_with(id, i);
+    Widget *w = l ? l->popup(static_cast<std::size_t>(i)) : nullptr;
+    return w ? w->as<MenuPanel>() : nullptr;
+}
+MenuBar *bar_of(Id id) {
+    Widget *w = widget_of(id);
+    return w ? w->as<MenuBar>() : nullptr;
+}
+MenuTitle *title_of(Id id, int i) {
+    const MenuBar *b = bar_of(id);
+    const Vector<MenuTitle *> all = b ? b->titles() : Vector<MenuTitle *>();
+    return i >= 0 && static_cast<std::size_t>(i) < all.size() ? all[static_cast<std::size_t>(i)] : nullptr;
+}
+void number_items(const Menu &items, Id control, int &next) {
+    for (const MenuItemRef &item : items) {
+        item->on_press = [control, i = next++] {
+            if (!item_pressed || !listening()) return;
+            Inside in;
+            item_pressed(control, i);
+        };
+        if (item->items) number_items(*item->items, control, next);
+    }
+}
+/* What was put together, telling of this control. */
+void take_menu(Id control, Menu &items) {
+    items = std::exchange(new_menu, {}).items;
+    int next = 0;
+    number_items(items, control, next);
+}
+
+}  // namespace
+
+int fin_menu_add(const char *text, const char *shortcut, int depth, int flags) {
+    Menu *under = &new_menu.items;
+    for (; depth > 0; --depth) {
+        if (under->empty() || !under->back()->items) return -1;
+        under = &*under->back()->items;
+    }
+    MenuItemRef item = menu_item(view(text), {}, view(shortcut));
+    item->checked = (flags & FIN_ITEM_CHECKED) != 0;
+    item->enabled = (flags & FIN_ITEM_OFF) == 0;
+    if (flags & FIN_ITEM_MENU) item->items.emplace();
+    under->push_back(std::move(item));
+    return new_menu.count++;
+}
+int fin_menu_give(Id control, int title) {
+    Menu items;
+    take_menu(control, items);
+    if (MenuTitle *t = title_of(control, title)) return t->items = std::move(items), 1;
+    Widget *w = widget_of(control);
+    MenuButton *b = w ? w->as<MenuButton>() : nullptr;
+    if (b) b->items = std::move(items);
+    return b != nullptr;
+}
+void fin_menu_callback(void (*pressed)(Id, int)) { item_pressed = pressed; }
+Id fin_menu_title(Id bar, const char *text) {
+    MenuBar *b = bar_of(bar);
+    if (!b) return 0;
+    const int i = static_cast<int>(b->titles().size());
+    return number(b->add_menu(view(text), {}, [bar, i] {
+                       if (const Script *s = script_of(bar)) s->opens(i);
+                   }).id());
+}
+int fin_menu_opened(Id bar) {
+    const MenuBar *b = bar_of(bar);
+    if (!b || !b->opened()) return -1;
+    const Vector<MenuTitle *> all = b->titles();
+    return static_cast<int>(std::find(all.begin(), all.end(), b->opened()) - all.begin());
+}
+Id fin_menu_layer(Id bar) {
+    const MenuBar *b = bar_of(bar);
+    const Layer *l = b ? b->menu() : nullptr;
+    return l ? number(l->id()) : 0;
+}
+
+int fin_popup_open(Id control, int window) {
+    Widget *w = widget_of(control);
+    if (Layer *l = layer_of(control)) return l->open(window_of(window)), 1;
+    Dialog *d = w ? w->as<Dialog>() : nullptr;
+    if (d) d->open(window_of(window));
+    return d != nullptr;
+}
+int fin_layer_put(Id layer, Id control, float x, float y, float width, float height, int beside) {
+    Layer *l = layer_of(layer);
+    Control *c = get(control);
+    if (l && c) l->put(*c, rect(x, y, width, height), beside != 0);
+    return l && c;
+}
+int fin_layer_menu(Id layer, float x, float y, float width, float height) {
+    Menu items;
+    take_menu(layer, items);
+    Layer *l = layer_of(layer);
+    if (!l) return 0;
+    MenuPanel &panel = make<MenuPanel>(*ui(), *l, items, l->depth());
+    l->put(panel, rect(x, y, width, height), l->depth() > 0);
+    l->turn_to(panel);
+    return 1;
+}
+int fin_layer_depth(Id layer) {
+    const Layer *l = layer_of(layer);
+    return l ? static_cast<int>(l->depth()) : 0;
+}
+Id fin_layer_popup(Id layer, int i) {
+    const Layer *l = layer_with(layer, i);
+    const Control *c = l ? l->popup_control(static_cast<std::size_t>(i)) : nullptr;
+    return c ? number(c->id()) : 0;
+}
+int fin_layer_window(Id layer, int i) {
+    const Layer *l = layer_with(layer, i);
+    return l ? static_cast<int>(l->popup_window(static_cast<std::size_t>(i))) : 0;
+}
+fin_vec2 fin_layer_place(Id layer, int i) {
+    const Layer *l = layer_with(layer, i);
+    const auto p = l ? as<basic::Vec2>(l->popup_place(static_cast<std::size_t>(i))) : basic::Vec2{};
+    return {p.x, p.y};
+}
+Id fin_layer_line(Id layer, int i, int line) {
+    const MenuPanel *p = panel_of(layer, i);
+    return p && line >= 0 && static_cast<std::size_t>(line) < p->lines().size()
+               ? number(p->lines()[static_cast<std::size_t>(line)]->id())
+               : 0;
+}
+int fin_layer_active(Id layer) {
+    const Layer *l = layer_of(layer);
+    for (int i = 0; l && l->active() && i < static_cast<int>(l->depth()); ++i)
+        if (panel_of(layer, i) == l->active()) return i;
+    return -1;
+}
+Id fin_dialog_part(Id dialog, int part) {
+    Widget *w = widget_of(dialog);
+    const Dialog *d = w ? w->as<Dialog>() : nullptr;
+    return !d ? 0 : part == FIN_DIALOG_BUTTONS ? number(d->buttons().id()) : number(d->body().id());
+}
+Id fin_toast(const char *text, double seconds, int window) {
+    return ui() ? number(toast(*ui(), view(text), seconds, window_of(window)).id()) : 0;
+}
+int fin_set_tooltip(Id control, const char *text) {
+    Control *c = get(control);
+    if (c) set_tooltip(*ui(), *c, view(text));
+    return c != nullptr;
+}
+
 // ---- lists ----
 
 namespace {
@@ -1159,6 +1382,10 @@ TreeScript *tree_of(Id id) {
     Script *s = script_of(id);
     return s ? s->tree_part() : nullptr;
 }
+Dropdown *choices_of(Id id) {
+    Widget *w = widget_of(id);
+    return w ? w->as<Dropdown>() : nullptr;
+}
 ProgramRows *rows_of(Id id) {
     Script *s = script_of(id);
     return s ? s->rows_part() : nullptr;
@@ -1166,8 +1393,10 @@ ProgramRows *rows_of(Id id) {
 }  // namespace
 
 int fin_list_cut(Id control, int first) {
+    if (first < 0) return 0;
+    if (Dropdown *d = choices_of(control)) return d->cut_options(static_cast<std::size_t>(first)), 1;
     ListView *l = list_of(control);
-    if (!l || first < 0) return 0;
+    if (!l) return 0;
     if (TreeScript *t = tree_of(control)) {
         t->all.clear();
         t->nodes.clear();
@@ -1177,6 +1406,7 @@ int fin_list_cut(Id control, int first) {
     return 1;
 }
 int fin_list_add(Id control, const char *text) {
+    if (Dropdown *d = choices_of(control)) return d->add_option(view(text)), 1;
     ListView *l = list_of(control);
     if (!l || tree_of(control)) return 0;
     l->items.emplace_back(view(text));
@@ -1200,7 +1430,7 @@ int fin_tree_add(Id control, const char *text, int depth, int open) {
 int fin_list_changed(Id control, int first) {
     ListView *l = list_of(control);
     if (l) l->refresh(first);
-    return l != nullptr;
+    return l || choices_of(control);
 }
 void fin_list_callback(double (*ask)(Id, Id, int, int, double), void (*draw)(Id, Id, int, float, float, float, float, long long)) {
     ask_rows = ask;
@@ -1380,6 +1610,7 @@ int fin_widget_set_bitmap(Id control, int bitmap) {
 }
 int fin_widget_choose(Id control, const char *value) {
     Widget *w = widget_of(control);
+    if (ComboBox *c = w ? w->as<ComboBox>() : nullptr) return c->type_in(view(value)), 1;
     RadioButton *b = w ? w->as<RadioButton>() : nullptr;
     if (b) b->group()->set_value(view(value));
     return b != nullptr;
@@ -1398,6 +1629,21 @@ int fin_widget_do(Id control, const char *what, double value) {
                                  std::pair{"page_down", Key::page_down}, std::pair{"home", Key::home}, std::pair{"end", Key::end}})
             if (act == name) return l->step(key);
         return 0;
+    }
+    if (Dropdown *d = w->as<Dropdown>()) {
+        if (act == "choose") return d->choose(static_cast<int>(value)), 1;
+        if (act == "open") return d->open(), 1;
+    }
+    if (Layer *l = w->as<Layer>(); l && act == "close") return l->close(), 1;
+    if (Dialog *d = w->as<Dialog>()) {
+        if (act == "close") return d->close(), 1;
+        if (act == "cancel") return d->cancel(), 1;
+    }
+    if (MenuBar *b = w->as<MenuBar>()) {
+        const Vector<MenuTitle *> titles = b->titles();
+        if (act == "next") return b->open_next(value < 0.0 ? -1 : 1), 1;
+        if (act != "open" || !(value >= 0.0) || value >= static_cast<double>(titles.size())) return 0;
+        return b->open_title(*titles[static_cast<std::size_t>(value)]), 1;
     }
     TextInput *t = w->as<TextInput>();
     if (!t) return 0;

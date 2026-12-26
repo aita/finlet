@@ -18,14 +18,14 @@ from typing import Self
 
 from finlet.app import FrameCall, animate, before_frames
 from finlet.bitmap import Bitmap, Picture
-from finlet.choices import ComboBox, DateField, MenuButton, PictureButton
+from finlet.choices import DateField, PictureButton
 from finlet.colors import ColorField
 from finlet.control import Control, Grid, HBox, Panel, Scroll, VBox
 from finlet.field import AngleField, DragNumber, SpinBox, TextInput, VectorField
 from finlet.lists import ListView
 from finlet.panes import Collapsing, InnerWindow, TabPage, Tabs
 from finlet.plot import Plot
-from finlet.popup import Dropdown, MenuItem
+from finlet.popup import ComboBox, Dropdown, MenuButton, MenuItem
 from finlet.table import Column, Table
 from finlet.widgets import (
     ArrowButton,
