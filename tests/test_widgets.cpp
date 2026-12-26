@@ -261,8 +261,8 @@ constexpr const char *small_form = R"({
       },
       {
         "type": "RadioButton",
-        "text": "Other",
-        "group": "group 2"
+        "group": "group 2",
+        "text": "Other"
       },
       {
         "type": "Button",

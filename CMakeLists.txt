@@ -13,6 +13,7 @@ option(FINLET_SANITIZE "Build with AddressSanitizer and UBSan (gcc, clang)" OFF)
 
 set(FINLET_SOURCES
     src/bitmap.cpp
+    src/choices.cpp
     src/curve.cpp
     src/draw.cpp
     src/fields.cpp

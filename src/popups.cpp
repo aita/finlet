@@ -183,7 +183,9 @@ void Layer::put(Widget &popup, Rect anchor, bool beside) {
     popup->set_style(style::radius, 0.0f);    // (the window has corners)
     ui().router().add_root(popup.control(), window);
     popups_.back().window = window;
-    popups_.back().place = {x, y};
+    // (Wayland's compositor may have moved it, to keep it on the screen.)
+    basic::Vec2 at_last;
+    popups_.back().place = platform->map_point(window, home_, at_last) ? at_last : basic::Vec2{x, y};
 }
 
 Rect Layer::place_of(std::size_t level, const Widget &inside) const noexcept {

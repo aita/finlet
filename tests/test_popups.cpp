@@ -2,6 +2,7 @@
 #include <vector>
 
 #include "controls.hpp"
+#include "finlet/choices.hpp"
 #include "finlet/form.hpp"
 #include "finlet/popups.hpp"
 #include "finlet/theme.hpp"
@@ -91,6 +92,14 @@ struct Program {
         e.type = EventType::key_down;
         ui.handle(e);
         e.type = EventType::key_up;
+        ui.handle(e);
+        frame();
+    }
+    void type(std::string_view text) {
+        Event e;
+        e.type = EventType::text;
+        e.text = text;
+        e.time = now;
         ui.handle(e);
         frame();
     }
@@ -545,4 +554,53 @@ TEST(popups_in_forms) {
         CHECK(saved.find(part) != std::string::npos);
     CHECK(!load_form(ui, R"({"format": "finlet.ui", "version": 1, "root": {"type": "MenuButton",
         "items": [{"text": "x", "shortcut": "hyper+x"}]}})"));
+}
+
+TEST(popups_combo_box_is_searched) {
+    Screen screen;    // (its list stays in the window, whatever the platform has)
+    Program p(&screen, 400, 200);
+    Vector<int> heard;
+    auto &c = p.root->add<ComboBox>(Vector<std::string>{"Apple", "Banana", "Cherry", "\xC3\x89t\xC3\xA9"}, 0, [&](int i) { heard.push_back(i); });
+    c.free = true;
+    c->set_size(vec2(200, 0));
+    p.click_on(c);
+    CHECK(p.layer() && screen.open.empty());
+    p.type("AN");
+    p.key(Key::enter);
+    CHECK(c.value() == "Banana" && heard == Vector<int>{1} && !p.layer());
+    CHECK(c->states() & state::focus);
+    p.key(Key::enter);
+    p.type("Durian");
+    p.key(Key::enter);
+    CHECK(c.value() == "Durian" && c.selected() == -1 && (heard == Vector<int>{1, -1}));
+    p.click_on(c);
+    p.key(Key::down);
+    p.key(Key::enter);
+    CHECK(c.value() == "Banana");
+    p.click_on(c);
+    p.type("\xC3\xA9T");    // (small and capital letters are the same)
+    p.key(Key::enter);
+    CHECK(c.selected() == 3);
+    p.click_on(c);
+    const auto r = as<basic::Rect>(c->window_rect());
+    p.click(50.0f, r.y + r.h + 55.0f);
+    CHECK(c.value() == "Apple" && !p.layer());
+    c.type_in("Durian");
+    p.key(Key::down);
+    CHECK(c.value() == "Apple" && c.selected() == 0);
+
+    // It may end while its list is open, and by what it says.
+    p.click_on(c);
+    c.on_change = [&](int) { c.destroy(); };
+    p.type("ch");
+    const ControlId id = c.id();
+    p.key(Key::enter);
+    CHECK(!p.ui.tree().get(id) && !p.layer());
+
+    auto &saved = make<ComboBox>(p.ui, Vector<std::string>{"x"});
+    saved.free = true;
+    saved.type_in("mine");
+    const std::string text = save_form(saved);
+    Form form = load_form(p.ui, text);
+    CHECK(form && form.root->as<ComboBox>()->value() == "mine" && save_form(*form.root) == text);
 }

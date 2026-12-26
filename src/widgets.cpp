@@ -387,10 +387,10 @@ void RadioButton::paint(Painter &p) {
     text_beside(*this, p, text_, how, in, box);
 }
 void RadioButton::describe(Fields &f) {
-    f.text("text", text_);
-    if (f.reading() || !value_.empty()) f.text("value", value_);
     RadioGroupRef group = group_;
     f.group("group", group);
+    f.text("text", text_);
+    if (f.reading() || !value_.empty()) f.text("value", value_);
     bool on = !value().empty() && group->value() == value();
     if (f.reading()) {
         set_group(group);

@@ -7,8 +7,10 @@
 #include <fstream>
 #include <map>
 
+#include "finlet/choices.hpp"
 #include "finlet/fields.hpp"
-#include "finlet/popups.hpp"
+#include "finlet/lists.hpp"
+#include "finlet/panes.hpp"
 #include "json.hpp"
 
 namespace finlet {
@@ -31,7 +33,9 @@ Vector<Kind> &kinds() {
         kind_of<Checkbox>(), kind_of<Toggle>(), kind_of<RadioButton>(), kind_of<Slider>(), kind_of<RangeSlider>(),
         kind_of<ProgressBar>(), kind_of<Spinner>(), kind_of<Separator>(), kind_of<Picture>(),
         kind_of<TextInput>(), kind_of<NumberField>(), kind_of<SpinBox>(), kind_of<DragNumber>(), kind_of<AngleField>(),
-        kind_of<VectorField>(), kind_of<Dropdown>(), kind_of<MenuButton>(), kind_of<MenuBar>()};
+        kind_of<VectorField>(), kind_of<Dropdown>(), kind_of<MenuButton>(), kind_of<MenuBar>(),
+        kind_of<ComboBox>(), kind_of<Split>(), kind_of<TabPage>(), kind_of<Tabs>(), kind_of<Collapsing>(),
+        kind_of<InnerWindow>(), kind_of<ZoomView>(), kind_of<ListView>(), kind_of<TreeView>()};
     return all;
 }
 const Kind *find_kind(std::string_view name) noexcept {
@@ -400,7 +404,9 @@ void Fields::general(Widget &w) {
     Control &c = w.control();
     const auto refuse = [&](std::string_view name) { fail(name, "a control cannot have that"); };
     const auto omit = [&](std::string_view name) {
-        return !reading_ && std::find(left_out_.begin(), left_out_.end(), name) != left_out_.end();
+        // (Reading: when the widget took it itself. Another one is read as usual.)
+        return std::find(left_out_.begin(), left_out_.end(), name) != left_out_.end() &&
+               (!reading_ || std::find(known_.begin(), known_.end(), name) != known_.end());
     };
     const Styles &names = w.ui().styles();
 

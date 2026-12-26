@@ -415,6 +415,7 @@ TEST(panes_in_a_file) {
     CHECK(w && !w->resizable() && !w->collapsible());
     InnerWindow *f = parts[2]->children()[1]->as<InnerWindow>();
     CHECK(f && f->folded());
+    if (f) CHECK(is(f->control().size(), 90, 0));    // (only its title)
     if (f) {
         f->fold(false);
         CHECK_EQ(static_cast<int>(as<basic::Vec2>((*f)->size()).x), 90);
