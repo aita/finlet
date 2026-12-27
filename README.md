@@ -102,9 +102,9 @@ int main(void) {
 `samples/form.cpp` reads its window from a JSON file, which the Python widgets can write.
 The build below makes the samples too: `finlet_hello`, `finlet_hello_c` and `finlet_form`.
 
-[docs/python.md](docs/python.md) is the guide for programs, and `python/samples` has a gallery of the
+[docs/python.md](https://github.com/aita/finlet/blob/main/docs/python.md) is the guide for programs, and `python/samples` has a gallery of the
 widgets and a sketch pad (layers, a pen's pressure, undo, files, a second window). The
-[design](docs/design.md) says how it is made, and what is left.
+[design](https://github.com/aita/finlet/blob/main/docs/design.md) says how it is made, and what is left.
 
 ## What is where
 
@@ -127,6 +127,26 @@ The core needs nothing but `finlet::finlet`. These headers need more:
 | `app.hpp` | `finlet::app` | both of these |
 | `sdl3.hpp` | `finlet::sdl3`, and SDL3 | `FINLET_SDL3` (off) |
 
+## Install for Python
+
+Finlet is not on PyPI yet. From a checkout, with a C++20 compiler and CPython 3.12 or later:
+
+```bash
+pip install .
+```
+
+The distribution is called `finlet-ui`, and programs `import finlet`. This is for CPython; a program
+compiled by Snakehead uses the build below.
+
+To make wheels for others (one for each system, for CPython 3.12 and later):
+
+```bash
+python -m cibuildwheel                  # with every renderer; on Linux it needs Docker or Podman
+python tools/test_wheel.py              # the Python tests, on the Finlet that is installed
+```
+
+`pip install .` has the Vulkan renderer where Vulkan's headers are found (the Vulkan SDK).
+
 ## Build
 
 ```bash
@@ -136,8 +156,8 @@ ctest --test-dir build --output-on-failure    # -C Debug with Visual Studio
 python tools/check_independent.py             # nothing outside finlet/ is used
 ```
 
-For Python programs, `python/build` gets the library `finlet_c`, and with `FINLET_PYTHON=ON`
-CPython's module (which needs `pip install cffi`; Python 3.12 or later):
+To work on the Python package without installing it, `python/build` gets the library `finlet_c`, and
+with `FINLET_PYTHON=ON` CPython's module (which needs `pip install cffi`; Python 3.12 or later):
 
 ```bash
 cmake -S . -B build/python -DFINLET_PYTHON=ON -DFINLET_TESTS=OFF
@@ -167,5 +187,5 @@ python tools/build_web.py python/samples/gallery.py -o build/page --serve 8000
 
 ## Licence
 
-[0BSD](LICENSE): use it for anything, without attribution. `third_party/stb` is not Finlet's own; it is
-public domain or MIT, as [its licence](third_party/stb/LICENSE) says.
+[0BSD](https://github.com/aita/finlet/blob/main/LICENSE): use it for anything, without attribution. `third_party/stb` is not Finlet's own; it is
+public domain or MIT, as [its licence](https://github.com/aita/finlet/blob/main/third_party/stb/LICENSE) says.
