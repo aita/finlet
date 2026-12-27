@@ -1,0 +1,74 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "cffi>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "finlet-ui"
+version = "0.1.0.dev0"
+description = "A UI library with windows, widgets and renderers of its own, for Python, C++ and C"
+readme = "README.md"
+# stb, which is compiled in, is MIT or public domain.
+license = "0BSD AND (MIT OR Unlicense)"
+license-files = ["LICENSE", "third_party/stb/LICENSE"]
+authors = [{ name = "aita" }]
+requires-python = ">=3.12"
+dependencies = ["cffi>=1.17"]
+keywords = ["gui", "ui", "widgets", "toolkit"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: C++",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: User Interfaces",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/aita/finlet"
+Documentation = "https://github.com/aita/finlet/blob/main/docs/python.md"
+Issues = "https://github.com/aita/finlet/issues"
+
+# The wheel: the package finlet, and beside it cffi's module _finlet with all of Finlet in it.
+# One wheel for each system serves CPython 3.12 and later.
+[tool.scikit-build]
+minimum-version = "0.11"
+build-dir = "build/wheel/{wheel_tag}"
+cmake.build-type = "Release"
+cmake.define.FINLET_PYTHON = true
+cmake.define.FINLET_C = false
+cmake.define.FINLET_TESTS = false
+cmake.define.FINLET_SAMPLES = false
+build.targets = ["_finlet"]
+install.components = ["python"]
+wheel.packages = ["python/finlet"]
+wheel.py-api = "cp312"
+sdist.exclude = [".github", ".gitignore"]
+
+# The C++ runtime goes into the module: CPython brings C's with it, not msvcp140.dll.
+[[tool.scikit-build.overrides]]
+if.platform-system = "win32"
+inherit.cmake.define = "append"
+cmake.define.CMAKE_MSVC_RUNTIME_LIBRARY = "MultiThreaded"
+
+# Wheels to give to others: python -m cibuildwheel (on Linux it needs Docker or Podman).
+[tool.cibuildwheel]
+build = ["cp312-win_amd64", "cp312-manylinux_x86_64"]
+before-all = "git clone -q --depth 1 --branch v1.4.341 https://github.com/KhronosGroup/Vulkan-Headers {project}/build/vulkan-headers"
+config-settings = { "cmake.define.FINLET_NEED_VULKAN" = "ON", "cmake.define.FINLET_VULKAN_HEADERS" = "build/vulkan-headers/include" }
+test-command = "python {project}/tools/test_wheel.py"
+
+[tool.cibuildwheel.windows]
+repair-wheel-command = ""    # (All it would add is Windows' own d3dcompiler_47.dll and msvcp_win.dll.)
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501", "E701", "E702"]

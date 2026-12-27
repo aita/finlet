@@ -352,20 +352,38 @@ if(FINLET_C)
     endif()
 endif()
 
-# The Python package (python/finlet) on CPython: the module _finlet, made by cffi, and the C API's
-# library beside it, both in python/build, where the package's snakehead.build files look for the
-# library too. Build it as Release: CPython's own library is one.
+# The Python package (python/finlet) on CPython: the module _finlet, made by cffi. pip builds it with
+# all of Finlet inside (pyproject.toml). Otherwise it and the C API's library are both in python/build,
+# where the package's snakehead.build files look for the library too. Build it as Release: CPython's
+# own library is one.
 option(FINLET_PYTHON "Build the Python package's module (needs cffi)" OFF)
-if(FINLET_PYTHON AND TARGET finlet_c)
+if(FINLET_PYTHON AND (SKBUILD OR TARGET finlet_c))
     enable_language(C)
-    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module Development.SABIModule)
+    set(FINLET_SABI USE_SABI 3.12)
+    set(FINLET_SABI_COMPONENT Development.SABIModule)
+    if(SKBUILD AND NOT SKBUILD_SABI_VERSION)    # (a free-threaded CPython has no stable ABI)
+        set(FINLET_SABI "")
+        set(FINLET_SABI_COMPONENT "")
+    endif()
+    find_package(Python 3.12 REQUIRED COMPONENTS Interpreter Development.Module ${FINLET_SABI_COMPONENT})
     set(FINLET_PYTHON_DIR ${CMAKE_CURRENT_SOURCE_DIR}/python)
     add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/_finlet.c
         COMMAND ${Python_EXECUTABLE} finlet_build.py --emit ${CMAKE_CURRENT_BINARY_DIR}/_finlet.c
         WORKING_DIRECTORY ${FINLET_PYTHON_DIR}
         DEPENDS python/finlet_build.py capi/finlet.h
         VERBATIM)
-    Python_add_library(_finlet MODULE USE_SABI 3.12 WITH_SOABI ${CMAKE_CURRENT_BINARY_DIR}/_finlet.c)
+    Python_add_library(_finlet MODULE ${FINLET_SABI} WITH_SOABI ${CMAKE_CURRENT_BINARY_DIR}/_finlet.c)
+endif()
+if(TARGET _finlet AND SKBUILD)
+    add_library(finlet_c_inside STATIC capi/finlet_c.cpp)
+    target_include_directories(finlet_c_inside PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/capi)
+    target_compile_definitions(finlet_c_inside PRIVATE FINLET_C_APP)
+    target_link_libraries(finlet_c_inside PUBLIC finlet_app PRIVATE finlet_flags)
+    set_target_properties(finlet finlet_window finlet_renderers finlet_app finlet_c_inside PROPERTIES
+        POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+    target_link_libraries(_finlet PRIVATE finlet_c_inside)
+    install(TARGETS _finlet LIBRARY DESTINATION . COMPONENT python)
+elseif(TARGET _finlet)
     target_link_libraries(_finlet PRIVATE finlet_c)
     # (A generator expression, so that a multi-configuration build adds no folder of its own.)
     set_target_properties(_finlet finlet_c PROPERTIES
